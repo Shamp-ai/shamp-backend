@@ -3,17 +3,14 @@
 
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
-import { MongoClient } from "mongodb";
 import { APIError } from "better-auth/api";
 import bcrypt from "bcryptjs";
 import User from "../models/user.model";
-
-const client = new MongoClient(process.env.MONGODB_URI || "mongodb://localhost:27017/shamp");
-const db = client.db();
+import { getNativeDb } from "../lib/mongo";
 
 // Properly initialize betterAuth as a function with options
 export const auth = betterAuth({
-  database: mongodbAdapter(db),
+  database: mongodbAdapter(getNativeDb()),
   emailAndPassword: {
     enabled: true,
   },
