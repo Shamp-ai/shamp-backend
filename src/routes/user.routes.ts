@@ -6,6 +6,7 @@ import {
   updateUser,
   deleteUser,
   getCurrentUser,
+  googleOAuthCallback,
 } from "../controllers/user.controller";
 
 const router = Router();
@@ -14,6 +15,7 @@ const router = Router();
 router.post("/create-account", createUserAccount);
 
 // TODO: Add authentication middleware
+router.post("/auth/google/callback", googleOAuthCallback);
 router.post("/", createUserAccount);
 router.get("/", getUsers);
 router.get("/me", getCurrentUser);
