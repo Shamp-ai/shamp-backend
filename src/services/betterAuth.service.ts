@@ -69,12 +69,12 @@ function getAuth() {
 export const betterAuthService = {
   async emailSignup({ firstName, lastName, email, password, profilePicture, provider }: { firstName: string; lastName: string; email: string; password: string; profilePicture?: string; provider?: string }) {
     try {
-      // Hash the password before sending to Better Auth
-      const hashedPassword = await bcrypt.hash(password, 10);
-      const response = await getAuth().api.signUpEmail({
+      // Send the raw password to Better Auth (do not hash)
+      const auth = getAuth();
+      const response = await auth.api.signUpEmail({
         body: {
           email,
-          password: hashedPassword,
+          password, // send raw password
           name: firstName + " " + lastName,
           ...(profilePicture ? { image: profilePicture } : {}),
         },

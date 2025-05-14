@@ -19,6 +19,11 @@ export const createUserAccount = async (req: Request, res: Response) => {
     // Capitalize first and last names
     firstName = capitalizeName(firstName);
     lastName = capitalizeName(lastName);
+    // Check if user already exists
+    const existingUser = await User.findOne({ email });
+    if (existingUser) {
+      return res.status(409).json({ error: "An account with this email already exists." });
+    }
     // Ensure provider is set to 'email'
     const result = await betterAuthService.emailSignup({ firstName, lastName, email, password, profilePicture, provider: 'email' });
     if (result.error) {
