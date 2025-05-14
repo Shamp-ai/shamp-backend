@@ -8,13 +8,21 @@ import bcrypt from "bcryptjs";
 import User from "../models/user.model";
 import { getNativeDb } from "../lib/mongo";
 
-// Properly initialize betterAuth as a function with options
-export const auth = betterAuth({
-  database: mongodbAdapter(getNativeDb()),
-  emailAndPassword: {
-    enabled: true,
-  },
-});
+let authInstance: ReturnType<typeof betterAuth> | null = null;
+
+function getAuth() {
+  if (!authInstance) {
+    const db = getNativeDb();
+    if (!db) throw new Error("MongoDB is not connected yet.");
+    authInstance = betterAuth({
+      database: mongodbAdapter(db),
+      emailAndPassword: {
+        enabled: true,
+      },
+    });
+  }
+  return authInstance;
+}
 
 // According to docs, betterAuth is a configuration object, not a function
 // Use betterAuth.api directly if available
@@ -33,7 +41,7 @@ export const betterAuthService = {
     try {
       // Hash the password before sending to Better Auth
       const hashedPassword = await bcrypt.hash(password, 10);
-      const response = await auth.api.signUpEmail({
+      const response = await getAuth().api.signUpEmail({
         body: {
           email,
           password: hashedPassword,
