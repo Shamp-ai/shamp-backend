@@ -79,16 +79,4 @@ export const getCurrentUser = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
-};
-
-export const googleOAuthCallback = async (req: Request, res: Response) => {
-  const { idToken, accessToken } = req.body;
-  if (!idToken || !accessToken) {
-    return res.status(400).json({ error: "Missing idToken or accessToken" });
-  }
-  const result = await betterAuthService.googleOAuthCallback({ idToken, accessToken });
-  if (result.error) {
-    return res.status(400).json({ error: result.error.message });
-  }
-  return res.status(200).json(result);
 }; 

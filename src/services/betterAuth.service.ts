@@ -67,43 +67,6 @@ function getAuth() {
 // Use betterAuth.api directly if available
 
 export const betterAuthService = {
-  async googleOAuthCallback({ idToken, accessToken }: { idToken: string; accessToken: string }) {
-    try {
-      const auth = getAuth();
-      // Use the Better Auth SDK's signIn.social for Google
-      const response = await auth.api.signInSocial({
-        body: {
-          provider: "google",
-          idToken: {
-            token: idToken,
-            accessToken: accessToken,
-          },
-        },
-      });
-      // Handle redirect or missing user/token
-      if ((response as any).redirect || !(response as any).user || !(response as any).token) {
-        return { error: { message: "Google sign-in did not return user and token. Additional redirect or manual handling may be required." } };
-      }
-      const { user, token } = response as any;
-      // Upsert user in local MongoDB
-      await User.findOneAndUpdate(
-        { email: user.email },
-        {
-          email: user.email,
-          provider: 'google',
-          firstName: user.firstName || user.name?.split(' ')[0] || '',
-          lastName: user.lastName || user.name?.split(' ')[1] || '',
-          profilePicture: user.profilePicture || user.image || '',
-          role: 'admin',
-        },
-        { upsert: true, new: true }
-      );
-      return { user, token };
-    } catch (error: any) {
-      return { error: { message: error.message } };
-    }
-  },
-
   async emailSignup({ firstName, lastName, email, password, profilePicture, provider }: { firstName: string; lastName: string; email: string; password: string; profilePicture?: string; provider?: string }) {
     try {
       // Hash the password before sending to Better Auth
