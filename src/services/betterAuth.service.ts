@@ -104,9 +104,27 @@ export const betterAuthService = {
   },
 
   async emailLogin({ email, password }: { email: string; password: string }) {
-    // Call Better Auth API to authenticate user
-    // 1. POST to Better Auth /login endpoint
-    // 2. Handle response, return session info
+    try {
+      const auth = getAuth();
+      // Use Better Auth SDK's signInEmail method
+      const response = await auth.api.signInEmail({
+        body: {
+          email,
+          password,
+        },
+      });
+      const { user, token } = response as any;
+      // Check if emailVerified is false
+      if (!user.emailVerified) {
+        return { error: { message: "Please verify your email address before logging in." } };
+      }
+      return { user, token };
+    } catch (error: any) {
+      if (error instanceof APIError) {
+        return { error: { message: error.message, status: error.status } };
+      }
+      return { error: { message: error.message } };
+    }
   },
 
   async getSession(token: string) {

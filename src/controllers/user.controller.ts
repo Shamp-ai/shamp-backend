@@ -79,4 +79,16 @@ export const getCurrentUser = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+export const emailLogin = async (req: Request, res: Response) => {
+  const { email, password } = req.body;
+  if (!email || !password) {
+    return res.status(400).json({ error: "Email and password are required." });
+  }
+  const result = await betterAuthService.emailLogin({ email, password });
+  if (result.error) {
+    return res.status(400).json({ error: result.error.message });
+  }
+  return res.status(200).json(result);
 }; 
