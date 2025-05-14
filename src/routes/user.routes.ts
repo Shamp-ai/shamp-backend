@@ -7,6 +7,7 @@ import {
   deleteUser,
   getCurrentUser,
   emailLogin,
+  syncUser,
 } from "../controllers/user.controller";
 
 const router = Router();
@@ -16,6 +17,7 @@ router.post("/create-account", createUserAccount);
 
 // TODO: Add authentication middleware
 router.post("/login", emailLogin);
+router.post("/sync", syncUser);
 router.post("/", createUserAccount);
 router.get("/", getUsers);
 router.get("/me", getCurrentUser);

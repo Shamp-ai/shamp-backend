@@ -96,4 +96,34 @@ export const emailLogin = async (req: Request, res: Response) => {
     return res.status(400).json({ error: result.error.message });
   }
   return res.status(200).json(result);
+};
+
+export const syncUser = async (req: Request, res: Response) => {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      return res.status(401).json({ error: "No token provided" });
+    }
+    const token = authHeader.split(" ")[1];
+    const userInfo = await betterAuthService.getSession(token);
+    if (!userInfo) {
+      return res.status(401).json({ error: "Invalid or expired token" });
+    }
+    // Upsert user in MongoDB
+    const user = await User.findOneAndUpdate(
+      { email: userInfo.email },
+      {
+        email: userInfo.email,
+        firstName: userInfo.name?.split(" ")[0] || "",
+        lastName: userInfo.name?.split(" ")[1] || "",
+        profilePicture: userInfo.image,
+        provider: "google",
+        role: "admin", // or logic to determine role
+      },
+      { upsert: true, new: true }
+    );
+    res.json({ user });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 

@@ -128,9 +128,18 @@ export const betterAuthService = {
   },
 
   async getSession(token: string) {
-    // Validate session token with Better Auth
-    // 1. GET /session or similar endpoint
-    // 2. Return user info if valid
+    try {
+      const auth = getAuth();
+      // Use the built-in Headers class for the headers property
+      const headers = new Headers({ cookie: `session=${token}` });
+      const response = await auth.api.getSession({
+        headers
+      });
+      if (!response || !response.user) return null;
+      return response.user;
+    } catch (error: any) {
+      return null;
+    }
   },
 
   async verifyEmailToken(token: string) {
