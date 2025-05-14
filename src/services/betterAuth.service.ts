@@ -1,13 +1,12 @@
 // Service for Better Auth integration
 // See: https://www.better-auth.com/docs/introduction
 
-import axios from "axios";
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { MongoClient } from "mongodb";
-import User from "../models/user.model";
 import { APIError } from "better-auth/api";
 import bcrypt from "bcryptjs";
+import User from "../models/user.model";
 
 const client = new MongoClient(process.env.MONGODB_URI || "mongodb://localhost:27017/shamp");
 const db = client.db();
@@ -33,7 +32,7 @@ export const betterAuthService = {
     // 5. Return session info
   },
 
-  async emailSignup({ firstName, lastName, email, password, profilePicture }: { firstName: string; lastName: string; email: string; password: string; profilePicture?: string }) {
+  async emailSignup({ firstName, lastName, email, password, profilePicture, provider }: { firstName: string; lastName: string; email: string; password: string; profilePicture?: string; provider?: string }) {
     try {
       // Hash the password before sending to Better Auth
       const hashedPassword = await bcrypt.hash(password, 10);
@@ -46,6 +45,19 @@ export const betterAuthService = {
         },
       });
       const { user, token } = response;
+      // Upsert user in local MongoDB with provider and role
+      await User.findOneAndUpdate(
+        { email },
+        {
+          email,
+          provider: provider || 'email',
+          firstName,
+          lastName,
+          profilePicture,
+          role: 'admin',
+        },
+        { upsert: true, new: true }
+      );
       return { user, token };
     } catch (error) {
       if (error instanceof APIError) {
