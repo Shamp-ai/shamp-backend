@@ -116,4 +116,14 @@ export const betterAuthService = {
     // 1. GET /session or similar endpoint
     // 2. Return user info if valid
   },
+
+  async verifyEmailToken(token: string) {
+    try {
+      const auth = getAuth();
+      const result = await auth.api.verifyEmail({ query: { token } });
+      return { success: true, result };
+    } catch (error: any) {
+      return { error: { message: error.message } };
+    }
+  },
 }; 
