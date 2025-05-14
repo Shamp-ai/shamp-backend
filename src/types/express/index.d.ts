@@ -5,6 +5,7 @@ declare global {
     interface Request {
       user: {
         _id: string;
+        role: string;
         // Add other user properties as needed
       };
     }

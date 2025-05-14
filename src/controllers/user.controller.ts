@@ -36,20 +36,16 @@ export const createUserAccount = async (req: Request, res: Response) => {
   }
 };
 
-export const getUsers = async (_req: Request, res: Response) => {
+export const getUsers = async (req: Request, res: Response) => {
   try {
+    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
+    // Fetch the user from DB to check role
+    const currentUser = await User.findById(req.user._id);
+    if (!currentUser || currentUser.role !== "admin") {
+      return res.status(403).json({ error: "Forbidden: Admins only." });
+    }
     const users = await User.find();
     res.json(users);
-  } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
-  }
-};
-
-export const getUserById = async (req: Request, res: Response) => {
-  try {
-    const user = await User.findById(req.params.id);
-    if (!user) return res.status(404).json({ error: "User not found" });
-    res.json(user);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -80,7 +76,9 @@ export const getCurrentUser = async (req: Request, res: Response) => {
     if (!req.user) return res.status(401).json({ error: "Not authenticated" });
     const user = await User.findById(req.user._id);
     if (!user) return res.status(404).json({ error: "User not found" });
-    res.json(user);
+    const userObj = user.toObject();
+    delete userObj.password;
+    res.json(userObj);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
