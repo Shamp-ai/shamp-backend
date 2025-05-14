@@ -7,6 +7,27 @@ import { APIError } from "better-auth/api";
 import bcrypt from "bcryptjs";
 import User from "../models/user.model";
 import { getNativeDb } from "../lib/mongo";
+import { Resend } from "resend";
+
+// Send email using Resend
+async function sendEmail({ to, subject, text, html }: { to: string; subject: string; text?: string; html?: string }) {
+  const resend = new Resend(process.env.RESEND_API_KEY!);
+  const EMAIL_FROM = process.env.EMAIL_FROM || "onboarding@resend.dev";
+  // Only include html or text if they are defined
+  const emailOptions: any = {
+    from: EMAIL_FROM,
+    to: [to],
+    subject,
+  };
+  if (html) emailOptions.html = html;
+  if (text) emailOptions.text = text;
+
+  const { error } = await resend.emails.send(emailOptions);
+  if (error) {
+    console.error("Resend email error:", error);
+    throw new Error("Failed to send verification email");
+  }
+}
 
 let authInstance: ReturnType<typeof betterAuth> | null = null;
 
@@ -18,6 +39,17 @@ function getAuth() {
       database: mongodbAdapter(db),
       emailAndPassword: {
         enabled: true,
+      },
+      emailVerification: {
+        sendOnSignUp: true,
+        sendVerificationEmail: async ({ user, url, token }, request) => {
+          await sendEmail({
+            to: user.email,
+            subject: "Verify your email address",
+            text: `Click the link to verify your email: ${url}`,
+            html: `<p>Click the link to verify your email: <a href='${url}'>Verify Email</a></p>`
+          });
+        },
       },
     });
   }
