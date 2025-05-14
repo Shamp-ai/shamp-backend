@@ -1,0 +1,70 @@
+// Service for Better Auth integration
+// See: https://www.better-auth.com/docs/introduction
+
+import axios from "axios";
+import { betterAuth } from "better-auth";
+import { mongodbAdapter } from "better-auth/adapters/mongodb";
+import { MongoClient } from "mongodb";
+import User from "../models/user.model";
+import { APIError } from "better-auth/api";
+import bcrypt from "bcryptjs";
+
+const client = new MongoClient(process.env.MONGODB_URI || "mongodb://localhost:27017/shamp");
+const db = client.db();
+
+// Properly initialize betterAuth as a function with options
+export const auth = betterAuth({
+  database: mongodbAdapter(db),
+  emailAndPassword: {
+    enabled: true,
+  },
+});
+
+// According to docs, betterAuth is a configuration object, not a function
+// Use betterAuth.api directly if available
+
+export const betterAuthService = {
+  async googleOAuthCallback(code: string) {
+    // Exchange code for tokens and user info using Better Auth API
+    // 1. POST to Better Auth /oauth/google/token endpoint
+    // 2. Retrieve user info and tokens
+    // 3. Return user info (firstName, lastName, email, profilePicture)
+    // 4. Upsert user in DB
+    // 5. Return session info
+  },
+
+  async emailSignup({ firstName, lastName, email, password, profilePicture }: { firstName: string; lastName: string; email: string; password: string; profilePicture?: string }) {
+    try {
+      // Hash the password before sending to Better Auth
+      const hashedPassword = await bcrypt.hash(password, 10);
+      const response = await auth.api.signUpEmail({
+        body: {
+          email,
+          password: hashedPassword,
+          name: firstName + " " + lastName,
+          ...(profilePicture ? { image: profilePicture } : {}),
+        },
+      });
+      const { user, token } = response;
+      return { user, token };
+    } catch (error) {
+      if (error instanceof APIError) {
+        // Return a structured error for the controller to handle
+        return { error: { message: error.message, status: error.status } };
+      }
+      throw error;
+    }
+  },
+
+  async emailLogin({ email, password }: { email: string; password: string }) {
+    // Call Better Auth API to authenticate user
+    // 1. POST to Better Auth /login endpoint
+    // 2. Handle response, return session info
+  },
+
+  async getSession(token: string) {
+    // Validate session token with Better Auth
+    // 1. GET /session or similar endpoint
+    // 2. Return user info if valid
+  },
+}; 
