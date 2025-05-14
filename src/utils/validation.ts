@@ -1,0 +1,21 @@
+// Utility functions for validation and formatting
+
+/**
+ * Validates a password to ensure it is at least 8 characters and includes lowercase, uppercase, number, and special character.
+ * @param password - The password string to validate
+ * @returns boolean
+ */
+export function validatePassword(password: string): boolean {
+  const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]).{8,}$/;
+  return passwordRegex.test(password);
+}
+
+/**
+ * Capitalizes the first letter of a name and lowercases the rest.
+ * @param name - The name string to capitalize
+ * @returns string
+ */
+export function capitalizeName(name: string): string {
+  if (!name) return '';
+  return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+} 

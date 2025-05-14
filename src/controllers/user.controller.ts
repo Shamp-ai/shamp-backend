@@ -1,14 +1,24 @@
 import { Request, Response } from "express";
 import User from "../models/user.model";
 import { betterAuthService } from "../services/betterAuth.service";
+import { validatePassword, capitalizeName } from "../utils/validation";
 
 export const createUserAccount = async (req: Request, res: Response) => {
   try {
-    const { firstName, lastName, email, password, profilePicture } = req.body;
+    let { firstName, lastName, email, password, profilePicture } = req.body;
     // Input validation
     if (!firstName || !lastName || !email || !password) {
       return res.status(400).json({ error: "firstName, lastName, email, and password are required." });
     }
+    // Password validation
+    if (!validatePassword(password)) {
+      return res.status(400).json({
+        error: "Password must be at least 8 characters and include lowercase, uppercase, number, and special character."
+      });
+    }
+    // Capitalize first and last names
+    firstName = capitalizeName(firstName);
+    lastName = capitalizeName(lastName);
     // Ensure provider is set to 'email'
     const result = await betterAuthService.emailSignup({ firstName, lastName, email, password, profilePicture, provider: 'email' });
     if (result.error) {
