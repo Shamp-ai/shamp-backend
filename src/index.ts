@@ -5,7 +5,6 @@ import userRoutes from "./routes/user.routes";
 
 // Load environment variables from .env file in backend directory
 dotenv.config({ path: __dirname + '/../.env' });
-console.log("Loaded MONGODB_URI:", process.env.MONGODB_URI);
 
 const app = express();
 const PORT = process.env.PORT || 4000;
