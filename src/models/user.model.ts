@@ -17,7 +17,7 @@ const UserSchema = new Schema<IUser>({
   email: { type: String, required: true, unique: true },
   password: { type: String },
   provider: { type: String, enum: ["google", "email"], required: true },
-  role: { type: String, enum: ["admin", "member"], default: "member" },
+  role: { type: String, enum: ["admin", "member"], default: "admin" },
   firstName: { type: String, required: true },
   lastName: { type: String, required: true },
   profilePicture: { type: String },
