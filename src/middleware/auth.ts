@@ -19,4 +19,12 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
   }
   req.user = { _id: user._id.toString(), role: user.role };
   next();
-}; 
+};
+
+export function extractBearerToken(req: Request, res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    req.token = authHeader.substring(7); // Remove "Bearer "
+  }
+  next();
+} 

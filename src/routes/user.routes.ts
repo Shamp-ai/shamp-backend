@@ -9,6 +9,7 @@ import {
   syncUser,
 } from "../controllers/user.controller";
 import { requireAuth } from "../middleware/auth";
+import { extractBearerToken } from "../middleware/auth";
 
 const router = Router();
 
@@ -17,7 +18,7 @@ router.post("/create-account", createUserAccount);
 
 // TODO: Add authentication middleware
 router.post("/login", emailLogin);
-router.post("/sync", syncUser);
+router.post("/sync", extractBearerToken, syncUser);
 router.get("/", requireAuth, getUsers);
 router.get("/me", requireAuth, getCurrentUser);
 router.put("/:id", requireAuth, updateUser);

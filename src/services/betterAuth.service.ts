@@ -130,8 +130,8 @@ export const betterAuthService = {
   async getSession(token: string) {
     try {
       const auth = getAuth();
-      // Use the built-in Headers class for the headers property
-      const headers = new Headers({ cookie: `session=${token}` });
+      // Use the Authorization header for Bearer token
+      const headers = new Headers({ Authorization: `Bearer ${token}` });
       const response = await auth.api.getSession({
         headers
       });

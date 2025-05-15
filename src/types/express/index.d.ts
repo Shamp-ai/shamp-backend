@@ -8,6 +8,7 @@ declare global {
         role: string;
         // Add other user properties as needed
       };
+      token?: string;
     }
   }
 } 
