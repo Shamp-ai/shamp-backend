@@ -1,14 +1,11 @@
 import { Request, Response, NextFunction } from "express";
 import { betterAuthService } from "../services/betterAuth.service";
 import User from "../models/user.model";
+import { fromNodeHeaders } from "better-auth/node";
 
 export const requireAuth = async (req: Request, res: Response, next: NextFunction) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res.status(401).json({ error: "Not authenticated" });
-  }
-  const token = authHeader.split(" ")[1];
-  const userInfo = await betterAuthService.getSession(token);
+  const headers = fromNodeHeaders(req.headers);
+  const userInfo = await betterAuthService.getSession(headers);
   if (!userInfo || !userInfo.email) {
     return res.status(401).json({ error: "Invalid or expired token" });
   }

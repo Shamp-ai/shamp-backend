@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import User from "../models/user.model";
 import { betterAuthService } from "../services/betterAuth.service";
 import { validatePassword, capitalizeName } from "../utils/validation";
+import { fromNodeHeaders } from "better-auth/node";
 
 export const createUserAccount = async (req: Request, res: Response) => {
   try {
@@ -98,10 +99,8 @@ export const emailLogin = async (req: Request, res: Response) => {
 
 export const syncUser = async (req: Request, res: Response) => {
   try {
-    if (!req.token) {
-      return res.status(401).json({ error: "No token provided" });
-    }
-    const userInfo = await betterAuthService.getSession(req.token);
+    const headers = fromNodeHeaders(req.headers);
+    const userInfo = await betterAuthService.getSession(headers);
     if (!userInfo) {
       return res.status(401).json({ error: "Invalid or expired token" });
     }

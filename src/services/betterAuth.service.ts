@@ -127,14 +127,10 @@ export const betterAuthService = {
     }
   },
 
-  async getSession(token: string) {
+  async getSession(headers: Headers) {
     try {
       const auth = getAuth();
-      // Use the Authorization header for Bearer token
-      const headers = new Headers({ Authorization: `Bearer ${token}` });
-      const response = await auth.api.getSession({
-        headers
-      });
+      const response = await auth.api.getSession({ headers });
       if (!response || !response.user) return null;
       return response.user;
     } catch (error: any) {
