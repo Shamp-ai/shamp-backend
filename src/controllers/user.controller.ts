@@ -94,6 +94,8 @@ export const emailLogin = async (req: Request, res: Response) => {
   if (result.error) {
     return res.status(400).json({ error: result.error.message });
   }
+  // Set the token in a custom header
+  res.setHeader("set-auth-token", result.token);
   return res.status(200).json(result);
 };
 

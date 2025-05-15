@@ -8,6 +8,7 @@ import bcrypt from "bcryptjs";
 import User from "../models/user.model";
 import { getNativeDb } from "../lib/mongo";
 import { Resend } from "resend";
+import { bearer } from "better-auth/plugins";
 
 // Send email using Resend
 async function sendEmail({ to, subject, text, html }: { to: string; subject: string; text?: string; html?: string }) {
@@ -36,10 +37,10 @@ function getAuth() {
     const db = getNativeDb();
     if (!db) throw new Error("MongoDB is not connected yet.");
     authInstance = betterAuth({
-      database: mongodbAdapter(db),
-      emailAndPassword: {
-        enabled: true,
-      },
+  database: mongodbAdapter(db),
+  emailAndPassword: {
+    enabled: true,
+  },
       emailVerification: {
         sendOnSignUp: true,
         sendVerificationEmail: async ({ user, url, token }, request) => {
@@ -58,6 +59,7 @@ function getAuth() {
           prompt: "select_account",
         },
       },
+      plugins: [bearer()],
     });
   }
   return authInstance;

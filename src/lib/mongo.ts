@@ -12,7 +12,7 @@ export const connectDB = async () => {
     console.error("MongoDB connection error:", err);
     process.exit(1);
   }
-};
+}; 
 
 // Export a function to get the native MongoDB database instance from Mongoose
 export function getNativeDb() {
