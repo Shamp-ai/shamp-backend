@@ -3,6 +3,7 @@ import dotenv from "dotenv";
 import { connectDB } from "./lib/mongo";
 import userRoutes from "./routes/user.routes";
 import { betterAuthService } from "./services/betterAuth.service";
+import projectRoutes from "./routes/project.routes";
 
 // Load environment variables from .env file in backend directory
 dotenv.config({ path: __dirname + '/../.env' });
@@ -17,6 +18,7 @@ app.get("/health", (_req: Request, res: Response) => {
 });
 
 app.use("/api/users", userRoutes);
+app.use("/api/projects", projectRoutes);
 
 // Add email verification endpoint
 app.get("/api/auth/verify-email", async (req: Request, res: Response) => {
