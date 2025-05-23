@@ -102,11 +102,11 @@ export const startTest = async (req: Request, res: Response) => {
       Perform the following test: \"${test.name}\"${test.description ? ` - ${test.description}` : ""}.
     `;
 
-    // Run Laminar agent
-    let laminarResult, artifact;
+    let laminarResult = null;
+    let artifact = null;
+    let errorDetails = null;
     try {
       laminarResult = await runBrowserAgent({ prompt });
-      // Save artifact
       artifact = await Artifact.create({
         test: test._id,
         type: "session",
@@ -117,18 +117,36 @@ export const startTest = async (req: Request, res: Response) => {
         },
         createdBy: req.user._id,
       });
-      // Link artifact to test
       test.artifacts.push(artifact._id);
       test.status = "completed";
       await test.save();
     } catch (err) {
+      errorDetails = (err as Error).message;
+      // Even on failure, create an artifact with error info
+      artifact = await Artifact.create({
+        test: test._id,
+        type: "session",
+        url: (laminarResult && laminarResult.traceUrl) || "",
+        metadata: {
+          laminarTraceId: laminarResult && laminarResult.traceId,
+          laminarResult: laminarResult && laminarResult.result,
+          error: errorDetails,
+        },
+        createdBy: req.user._id,
+      });
+      test.artifacts.push(artifact._id);
       test.status = "failed";
       await test.save();
-      return res.status(500).json({ error: "Laminar agent failed", details: (err as Error).message });
+      return res.status(500).json({
+        error: "Laminar agent failed",
+        details: errorDetails,
+        artifact,
+        status: test.status,
+      });
     }
 
     res.json({
-      message: "Test started and Laminar agent executed.",
+      message: "Test started.",
       laminarResult: laminarResult.result,
       artifact,
       status: test.status,
