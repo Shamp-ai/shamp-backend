@@ -34,8 +34,6 @@ export const createTest = async (req: Request, res: Response) => {
       project,
       persona,
       createdBy: req.user._id,
-      artifacts: [],
-      status: "pending",
     });
     res.status(201).json(test);
   } catch (err) {
@@ -68,9 +66,6 @@ export const startTest = async (req: Request, res: Response) => {
       createdBy: req.user._id,
       startedAt: new Date(),
     });
-    if (!Array.isArray(test.runs)) test.runs = [];
-    test.runs.push(testRun._id);
-    await test.save();
 
     // Build prompt
     let personaDesc = `${persona.name}`;
@@ -125,6 +120,10 @@ export const startTest = async (req: Request, res: Response) => {
         type: 'result',
         timestamp: new Date(),
       });
+      // Add run to test after completion
+      if (!Array.isArray(test.runs)) test.runs = [];
+      test.runs.push(testRun._id);
+      await test.save();
     } catch (err) {
       errorDetails = (err as Error).message;
       // Even on failure, create an artifact with error info
@@ -154,6 +153,10 @@ export const startTest = async (req: Request, res: Response) => {
         type: 'error',
         timestamp: new Date(),
       });
+      // Add run to test after failure
+      if (!Array.isArray(test.runs)) test.runs = [];
+      test.runs.push(testRun._id);
+      await test.save();
       return res.status(500).json({
         error: "Laminar agent failed",
         details: errorDetails,
