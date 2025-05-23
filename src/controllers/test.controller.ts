@@ -109,7 +109,7 @@ export const startTest = async (req: Request, res: Response) => {
         createdBy: req.user._id,
       });
       testRun.artifacts.push(artifact._id);
-      testRun.status = "completed";
+      testRun.status = "succeeded";
       testRun.finishedAt = new Date();
       await testRun.save();
       // Store agent's experience as memory (success)

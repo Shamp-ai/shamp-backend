@@ -1,6 +1,6 @@
 import mongoose, { Schema, Document } from "mongoose";
 
-export type TestRunStatus = "running" | "completed" | "failed";
+export type TestRunStatus = "pending" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface ITestRun extends Document {
   test: mongoose.Types.ObjectId;
@@ -17,7 +17,7 @@ export interface ITestRun extends Document {
 const TestRunSchema: Schema = new Schema(
   {
     test: { type: Schema.Types.ObjectId, ref: "Test", required: true },
-    status: { type: String, enum: ["running", "completed", "failed"], required: true },
+    status: { type: String, enum: ["pending", "running", "succeeded", "failed", "cancelled"], required: true },
     artifacts: [{ type: Schema.Types.ObjectId, ref: "Artifact" }],
     startedAt: { type: Date, default: Date.now },
     finishedAt: { type: Date },
