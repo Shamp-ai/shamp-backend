@@ -28,25 +28,20 @@ export const createPersona = async (req: Request, res: Response) => {
   }
 };
 
-// Get all personas (admin: all, member: own)
+// Get all personas (admin and members: all)
 export const getPersonas = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    let personas;
-    if (req.user.role === "admin") {
-      personas = await Persona.find();
-    } else {
-      personas = await Persona.find({ createdBy: req.user._id });
-    }
+    const personas = await Persona.find();
     res.json(personas);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
 };
 
-// Get a single persona by ID (admin: any, member: own)
+// Get a single persona by ID (admin and members: any)
 export const getPersona = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user._id) {
@@ -54,16 +49,13 @@ export const getPersona = async (req: Request, res: Response) => {
     }
     const persona = await Persona.findById(req.params.id);
     if (!persona) return res.status(404).json({ error: "Persona not found" });
-    if (req.user.role !== "admin" && String(persona.createdBy) !== String(req.user._id)) {
-      return res.status(403).json({ error: "Forbidden: Not your persona" });
-    }
     res.json(persona);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
 };
 
-// Update a persona (admin: any, member: own)
+// Update a persona (admin and members: any)
 export const updatePersona = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user._id) {
@@ -71,9 +63,6 @@ export const updatePersona = async (req: Request, res: Response) => {
     }
     const persona = await Persona.findById(req.params.id);
     if (!persona) return res.status(404).json({ error: "Persona not found" });
-    if (req.user.role !== "admin" && String(persona.createdBy) !== String(req.user._id)) {
-      return res.status(403).json({ error: "Forbidden: Not your persona" });
-    }
     const { name, description, goals, frustrations, traits, background, preferredDevices, gender } = req.body;
     if (name !== undefined) persona.name = name;
     if (description !== undefined) persona.description = description;
@@ -90,7 +79,7 @@ export const updatePersona = async (req: Request, res: Response) => {
   }
 };
 
-// Delete a persona (admin: any, member: own)
+// Delete a persona (admin and members: any)
 export const deletePersona = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user._id) {
@@ -98,9 +87,6 @@ export const deletePersona = async (req: Request, res: Response) => {
     }
     const persona = await Persona.findById(req.params.id);
     if (!persona) return res.status(404).json({ error: "Persona not found" });
-    if (req.user.role !== "admin" && String(persona.createdBy) !== String(req.user._id)) {
-      return res.status(403).json({ error: "Forbidden: Not your persona" });
-    }
     await persona.deleteOne();
     res.json({ message: "Persona deleted" });
   } catch (err) {
