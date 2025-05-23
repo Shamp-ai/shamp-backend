@@ -88,6 +88,7 @@ export const startTest = async (req: Request, res: Response) => {
       Go to ${project.url}.
       ${loginStep}
       ${test.description ? `Perform the following test: ${test.description}.` : "Perform the test as described."}
+      As you perform this test, be very expressive and detailed about your experience, thoughts, and feelings, narrating everything as the persona would. Share your reasoning, reactions, and any challenges or surprises you encounter, so that a human can later understand exactly what you went through during this test.
     `;
 
     let laminarResult = null;
