@@ -25,15 +25,7 @@ export const createTest = async (req: Request, res: Response) => {
     if (!personaDoc) {
       return res.status(404).json({ error: "Persona not found" });
     }
-    // If not admin, check that user owns the project and persona
-    if (req.user.role !== "admin") {
-      if (String(projectDoc.createdBy) !== String(req.user._id)) {
-        return res.status(403).json({ error: "Forbidden: Not your project" });
-      }
-      if (String(personaDoc.createdBy) !== String(req.user._id)) {
-        return res.status(403).json({ error: "Forbidden: Not your persona" });
-      }
-    }
+    // No ownership checks
     const test = await Test.create({
       name,
       description,
@@ -63,18 +55,7 @@ export const startTest = async (req: Request, res: Response) => {
     const persona = await Persona.findById(test.persona);
     if (!persona) return res.status(404).json({ error: "Persona not found" });
 
-    // Permission check
-    if (req.user.role !== "admin") {
-      if (String(test.createdBy) !== String(req.user._id)) {
-        return res.status(403).json({ error: "Forbidden: Not your test" });
-      }
-      if (String(project.createdBy) !== String(req.user._id)) {
-        return res.status(403).json({ error: "Forbidden: Not your project" });
-      }
-      if (String(persona.createdBy) !== String(req.user._id)) {
-        return res.status(403).json({ error: "Forbidden: Not your persona" });
-      }
-    }
+    // No ownership checks
 
     // Set status to running
     test.status = "running";
@@ -99,7 +80,7 @@ export const startTest = async (req: Request, res: Response) => {
       You are ${personaDesc}.
       Go to ${project.url}.
       ${loginStep}
-      Perform the following test: \"${test.name}\"${test.description ? ` - ${test.description}` : ""}.
+      ${test.description ? `Perform the following test: ${test.description}.` : "Perform the test as described."}
     `;
 
     let laminarResult = null;
