@@ -24,25 +24,20 @@ export const createProject = async (req: Request, res: Response) => {
   }
 };
 
-// Get all projects for the authenticated user (admin: all, member: own)
+// Get all projects (admin and members: all)
 export const getProjects = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    let projects;
-    if (req.user.role === "admin") {
-      projects = await Project.find();
-    } else {
-      projects = await Project.find({ createdBy: req.user._id });
-    }
+    const projects = await Project.find();
     res.json(projects);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
 };
 
-// Get a single project by ID (admin: any, member: own)
+// Get a single project by ID (admin and members: any)
 export const getProject = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user._id) {
@@ -50,16 +45,13 @@ export const getProject = async (req: Request, res: Response) => {
     }
     const project = await Project.findById(req.params.id);
     if (!project) return res.status(404).json({ error: "Project not found" });
-    if (req.user.role !== "admin" && String(project.createdBy) !== String(req.user._id)) {
-      return res.status(403).json({ error: "Forbidden: Not your project" });
-    }
     res.json(project);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
 };
 
-// Update a project (admin: any, member: own)
+// Update a project (admin and members: any)
 export const updateProject = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user._id) {
@@ -67,9 +59,6 @@ export const updateProject = async (req: Request, res: Response) => {
     }
     const project = await Project.findById(req.params.id);
     if (!project) return res.status(404).json({ error: "Project not found" });
-    if (req.user.role !== "admin" && String(project.createdBy) !== String(req.user._id)) {
-      return res.status(403).json({ error: "Forbidden: Not your project" });
-    }
     const { name, description, url, testCredentials } = req.body;
     if (name !== undefined) project.name = name;
     if (description !== undefined) project.description = description;
@@ -87,7 +76,7 @@ export const updateProject = async (req: Request, res: Response) => {
   }
 };
 
-// Delete a project (admin: any, member: own)
+// Delete a project (admin and members: any)
 export const deleteProject = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user._id) {
@@ -95,9 +84,6 @@ export const deleteProject = async (req: Request, res: Response) => {
     }
     const project = await Project.findById(req.params.id);
     if (!project) return res.status(404).json({ error: "Project not found" });
-    if (req.user.role !== "admin" && String(project.createdBy) !== String(req.user._id)) {
-      return res.status(403).json({ error: "Forbidden: Not your project" });
-    }
     await project.deleteOne();
     res.json({ message: "Project deleted" });
   } catch (err) {
