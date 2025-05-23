@@ -5,6 +5,7 @@ import Persona from "../models/persona.model";
 import { runBrowserAgent } from "../services/laminar.service";
 import Artifact from "../models/artifact.model";
 import TestRun from "../models/testrun.model";
+import { addMemory } from '../services/agentMemory.service';
 
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
@@ -108,6 +109,14 @@ export const startTest = async (req: Request, res: Response) => {
       testRun.status = "completed";
       testRun.finishedAt = new Date();
       await testRun.save();
+      // Store agent's experience as memory (success)
+      await addMemory({
+        testRunId: testRun._id.toString(),
+        personaId: persona._id.toString(),
+        text: typeof laminarResult.result === 'string' ? laminarResult.result : JSON.stringify(laminarResult.result),
+        type: 'result',
+        timestamp: new Date(),
+      });
     } catch (err) {
       errorDetails = (err as Error).message;
       // Even on failure, create an artifact with error info
@@ -127,6 +136,14 @@ export const startTest = async (req: Request, res: Response) => {
       testRun.finishedAt = new Date();
       testRun.error = errorDetails;
       await testRun.save();
+      // Store agent's experience as memory (failure)
+      await addMemory({
+        testRunId: testRun._id.toString(),
+        personaId: persona._id.toString(),
+        text: errorDetails,
+        type: 'error',
+        timestamp: new Date(),
+      });
       return res.status(500).json({
         error: "Laminar agent failed",
         details: errorDetails,
