@@ -46,6 +46,9 @@ export const createTest = async (req: Request, res: Response) => {
 // Start a test using Laminar Index
 export const startTest = async (req: Request, res: Response) => {
   try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
     const { testId } = req.body;
     if (!testId) return res.status(400).json({ error: "testId is required" });
 
@@ -65,6 +68,7 @@ export const startTest = async (req: Request, res: Response) => {
       createdBy: req.user._id,
       startedAt: new Date(),
     });
+    if (!Array.isArray(test.runs)) test.runs = [];
     test.runs.push(testRun._id);
     await test.save();
 
@@ -95,14 +99,17 @@ export const startTest = async (req: Request, res: Response) => {
     let artifact = null;
     let errorDetails = null;
     try {
-      laminarResult = await runBrowserAgent({ prompt });
+      laminarResult = await runBrowserAgent({ prompt, start_url: project.url });
+      const laminarOutput = laminarResult && laminarResult.result ? laminarResult.result : "";
       artifact = await Artifact.create({
         test: test._id,
         type: "session",
-        url: laminarResult.traceUrl || "",
+        // @ts-ignore
+        url: laminarResult && laminarResult.trace_url ? laminarResult.trace_url : "",
         metadata: {
-          laminarTraceId: laminarResult.traceId,
-          laminarResult: laminarResult.result,
+          // @ts-ignore
+          laminarTraceId: laminarResult && laminarResult.trace_id,
+          laminarResult: laminarOutput,
         },
         createdBy: req.user._id,
       });
@@ -114,7 +121,7 @@ export const startTest = async (req: Request, res: Response) => {
       await addMemory({
         testRunId: testRun._id.toString(),
         personaId: persona._id.toString(),
-        text: typeof laminarResult.result === 'string' ? laminarResult.result : JSON.stringify(laminarResult.result),
+        text: typeof laminarOutput === 'string' ? laminarOutput : JSON.stringify(laminarOutput),
         type: 'result',
         timestamp: new Date(),
       });
@@ -124,10 +131,12 @@ export const startTest = async (req: Request, res: Response) => {
       artifact = await Artifact.create({
         test: test._id,
         type: "session",
-        url: (laminarResult && laminarResult.traceUrl) || "",
+        // @ts-ignore
+        url: (laminarResult && laminarResult.trace_url) || "",
         metadata: {
-          laminarTraceId: laminarResult && laminarResult.traceId,
-          laminarResult: laminarResult && laminarResult.result,
+          // @ts-ignore
+          laminarTraceId: laminarResult && laminarResult.trace_id,
+          laminarResult: laminarResult && laminarResult.result ? laminarResult.result : "",
           error: errorDetails,
         },
         createdBy: req.user._id,
@@ -155,7 +164,7 @@ export const startTest = async (req: Request, res: Response) => {
 
     res.json({
       message: "Test started.",
-      laminarResult: laminarResult.result,
+      laminarResult: laminarResult && laminarResult.result ? laminarResult.result : "",
       artifact,
       testRun,
     });
