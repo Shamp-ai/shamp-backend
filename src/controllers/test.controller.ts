@@ -39,6 +39,7 @@ export const createTest = async (req: Request, res: Response) => {
       persona,
       createdBy: req.user._id,
       artifacts: [],
+      status: "pending",
     });
     res.status(201).json(test);
   } catch (err) {

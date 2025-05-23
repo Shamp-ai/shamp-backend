@@ -8,6 +8,7 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
+    "@lmnr-ai/lmnr": "^0.6.3",
     "@types/axios": "^0.9.36",
     "@types/bcryptjs": "^2.4.6",
     "axios": "^1.9.0",
