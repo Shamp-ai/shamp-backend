@@ -94,7 +94,7 @@ export const startTest = async (req: Request, res: Response) => {
     let artifact = null;
     let errorDetails = null;
     try {
-      laminarResult = await runBrowserAgent({ prompt, start_url: project.url });
+      laminarResult = await runBrowserAgent({ prompt, start_url: project.url, returnScreenshots: false });
       const laminarOutput = laminarResult && laminarResult.result ? laminarResult.result : "";
       artifact = await Artifact.create({
         test: test._id,
@@ -171,6 +171,145 @@ export const startTest = async (req: Request, res: Response) => {
       artifact,
       testRun,
     });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+export const startTestStream = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      res.status(401).json({ error: "Not authenticated" });
+      return;
+    }
+    const { testId } = req.body;
+    if (!testId) {
+      res.status(400).json({ error: "testId is required" });
+      return;
+    }
+
+    // Fetch test, project, persona
+    const test = await Test.findById(testId);
+    if (!test) {
+      res.status(404).json({ error: "Test not found" });
+      return;
+    }
+    const project = await Project.findById(test.project);
+    if (!project) {
+      res.status(404).json({ error: "Project not found" });
+      return;
+    }
+    const persona = await Persona.findById(test.persona);
+    if (!persona) {
+      res.status(404).json({ error: "Persona not found" });
+      return;
+    }
+
+    // Create a new TestRun
+    const testRun = await TestRun.create({
+      test: test._id,
+      status: "running",
+      artifacts: [],
+      createdBy: req.user._id,
+      startedAt: new Date(),
+    });
+
+    // Build prompt
+    let personaDesc = `${persona.name}`;
+    if (persona.traits) personaDesc += ` (${JSON.stringify(persona.traits)})`;
+    if (persona.goals && persona.goals.length) personaDesc += `. Goals: ${persona.goals.join(", ")}`;
+    if (persona.frustrations && persona.frustrations.length) personaDesc += `. Frustrations: ${persona.frustrations.join(", ")}`;
+    if (persona.background) personaDesc += `. Background: ${persona.background}`;
+    if (persona.gender) personaDesc += `. Gender: ${persona.gender}`;
+    if (persona.preferredDevices && persona.preferredDevices.length) personaDesc += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
+
+    let loginStep = "";
+    if (project.testCredentials && Object.keys(project.testCredentials).length) {
+      loginStep = "Log in with the following credentials: " +
+        Object.entries(project.testCredentials).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
+    }
+
+    const prompt = `
+      You are ${personaDesc}.
+      Go to ${project.url}.
+      ${loginStep}
+      ${test.description ? `Perform the following test: ${test.description}.` : "Perform the test as described."}
+      As you perform this test, be very expressive and detailed about your experience, thoughts, and feelings, narrating everything as the persona would. Share your reasoning, reactions, and any challenges or surprises you encounter, so that a human can later understand exactly what you went through during this test.
+    `;
+
+    // Set up SSE headers
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders();
+
+    // Start streaming agent
+    let errorDetails = null;
+    let lastChunk = null;
+    try {
+      const stream = runBrowserAgent({
+        prompt,
+        stream: true,
+        returnScreenshots: true,
+        start_url: project.url,
+      });
+      for await (const chunk of stream as AsyncIterable<any>) {
+        lastChunk = chunk;
+        // If the chunk contains a screenshot or step artifact, store it
+        if (chunk.screenshot) {
+          const artifact = await Artifact.create({
+            test: test._id,
+            type: "screenshot",
+            url: chunk.screenshot, // could be a URL or base64
+            metadata: {
+              step: chunk.step,
+              agentOutput: chunk.text || chunk.result,
+            },
+            createdBy: req.user._id,
+          });
+          testRun.artifacts.push(artifact._id);
+        }
+        // Optionally, store agent memory for each step here
+        res.write(`data: ${JSON.stringify(chunk)}\n\n`);
+      }
+      // On stream completion, mark run as succeeded
+      testRun.status = "succeeded";
+      testRun.finishedAt = new Date();
+      await testRun.save();
+      if (!Array.isArray(test.runs)) test.runs = [];
+      test.runs.push(testRun._id);
+      await test.save();
+      // Store agent's experience as memory (success, use last chunk)
+      if (lastChunk) {
+        await addMemory({
+          testRunId: testRun._id.toString(),
+          personaId: persona._id.toString(),
+          text: typeof lastChunk.result === 'string' ? lastChunk.result : JSON.stringify(lastChunk.result || lastChunk.text || ''),
+          type: 'result',
+          timestamp: new Date(),
+        });
+      }
+      res.end();
+    } catch (err) {
+      errorDetails = (err as Error).message;
+      testRun.status = "failed";
+      testRun.finishedAt = new Date();
+      testRun.error = errorDetails;
+      await testRun.save();
+      if (!Array.isArray(test.runs)) test.runs = [];
+      test.runs.push(testRun._id);
+      await test.save();
+      // Store agent's experience as memory (failure)
+      await addMemory({
+        testRunId: testRun._id.toString(),
+        personaId: persona._id.toString(),
+        text: errorDetails,
+        type: 'error',
+        timestamp: new Date(),
+      });
+      res.write(`event: error\ndata: ${JSON.stringify({ error: errorDetails })}\n\n`);
+      res.end();
+    }
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
