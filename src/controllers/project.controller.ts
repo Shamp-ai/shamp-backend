@@ -74,7 +74,12 @@ export const updateProject = async (req: Request, res: Response) => {
     if (name !== undefined) project.name = name;
     if (description !== undefined) project.description = description;
     if (url !== undefined) project.url = url;
-    if (testCredentials !== undefined) project.testCredentials = testCredentials;
+    if (testCredentials !== undefined) {
+      project.testCredentials = {
+        ...(project.testCredentials || {}),
+        ...testCredentials
+      };
+    }
     await project.save();
     res.json(project);
   } catch (err) {
