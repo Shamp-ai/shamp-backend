@@ -17,7 +17,7 @@ router.get("/", requireAuth, getProjects);
 // Get a single project by ID
 router.get("/:id", requireAuth, getProject);
 // Update a project
-router.put("/:id", requireAuth, updateProject);
+router.patch("/:id", requireAuth, updateProject);
 // Delete a project
 router.delete("/:id", requireAuth, deleteProject);
 
