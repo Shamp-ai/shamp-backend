@@ -4,6 +4,7 @@ import Project from "../models/project.model";
 import Persona from "../models/persona.model";
 import { runBrowserAgent } from "../services/laminar.service";
 import Artifact from "../models/artifact.model";
+import TestRun from "../models/testrun.model";
 
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
@@ -55,10 +56,15 @@ export const startTest = async (req: Request, res: Response) => {
     const persona = await Persona.findById(test.persona);
     if (!persona) return res.status(404).json({ error: "Persona not found" });
 
-    // No ownership checks
-
-    // Set status to running
-    test.status = "running";
+    // Create a new TestRun
+    const testRun = await TestRun.create({
+      test: test._id,
+      status: "running",
+      artifacts: [],
+      createdBy: req.user._id,
+      startedAt: new Date(),
+    });
+    test.runs.push(testRun._id);
     await test.save();
 
     // Build prompt
@@ -98,9 +104,10 @@ export const startTest = async (req: Request, res: Response) => {
         },
         createdBy: req.user._id,
       });
-      test.artifacts.push(artifact._id);
-      test.status = "completed";
-      await test.save();
+      testRun.artifacts.push(artifact._id);
+      testRun.status = "completed";
+      testRun.finishedAt = new Date();
+      await testRun.save();
     } catch (err) {
       errorDetails = (err as Error).message;
       // Even on failure, create an artifact with error info
@@ -115,14 +122,16 @@ export const startTest = async (req: Request, res: Response) => {
         },
         createdBy: req.user._id,
       });
-      test.artifacts.push(artifact._id);
-      test.status = "failed";
-      await test.save();
+      testRun.artifacts.push(artifact._id);
+      testRun.status = "failed";
+      testRun.finishedAt = new Date();
+      testRun.error = errorDetails;
+      await testRun.save();
       return res.status(500).json({
         error: "Laminar agent failed",
         details: errorDetails,
         artifact,
-        status: test.status,
+        testRun,
       });
     }
 
@@ -130,7 +139,7 @@ export const startTest = async (req: Request, res: Response) => {
       message: "Test started.",
       laminarResult: laminarResult.result,
       artifact,
-      status: test.status,
+      testRun,
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

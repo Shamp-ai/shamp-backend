@@ -1,7 +1,5 @@
 import mongoose, { Schema, Document } from "mongoose";
 
-export type TestStatus = "pending" | "running" | "completed" | "failed";
-
 export interface ITest extends Document {
   name: string;
   description?: string;
@@ -9,7 +7,7 @@ export interface ITest extends Document {
   persona: mongoose.Types.ObjectId;
   artifacts: mongoose.Types.ObjectId[];
   createdBy: mongoose.Types.ObjectId;
-  status: TestStatus;
+  runs: mongoose.Types.ObjectId[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -22,7 +20,7 @@ const TestSchema: Schema = new Schema(
     persona: { type: Schema.Types.ObjectId, ref: "Persona", required: true },
     artifacts: [{ type: Schema.Types.ObjectId, ref: "Artifact" }],
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
-    status: { type: String, enum: ["pending", "running", "completed", "failed"], default: "pending" },
+    runs: [{ type: Schema.Types.ObjectId, ref: "TestRun" }],
   },
   { timestamps: true }
 );
