@@ -1,6 +1,6 @@
 import mongoose, { Schema, Document } from "mongoose";
 
-export type ArtifactType = "session" | "screenshot" | "log" | "step";
+export type ArtifactType = "video" | "screenshot" | "log" | "step";
 
 export interface IArtifact extends Document {
   testRun: mongoose.Types.ObjectId;
@@ -18,7 +18,7 @@ export interface IArtifact extends Document {
 const ArtifactSchema: Schema = new Schema(
   {
     testRun: { type: Schema.Types.ObjectId, ref: "TestRun", required: true },
-    type: { type: String, enum: ["session", "screenshot", "log", "step"], required: true },
+    type: { type: String, enum: ["video", "screenshot", "log", "step"], required: true },
     url: { type: String },
     text: { type: String },
     screenshot: { type: String },

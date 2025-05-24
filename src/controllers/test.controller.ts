@@ -97,7 +97,7 @@ export const startTest = async (req: Request, res: Response) => {
       laminarResult = await runBrowserAgent({ prompt, start_url: project.url, returnScreenshots: false });
       const laminarOutput = laminarResult && laminarResult.result ? laminarResult.result : "";
       artifact = await Artifact.create({
-        type: "session",
+        type: "video",
         // @ts-ignore
         url: laminarResult && laminarResult.trace_url ? laminarResult.trace_url : "",
         metadata: {
@@ -127,7 +127,7 @@ export const startTest = async (req: Request, res: Response) => {
       errorDetails = (err as Error).message;
       // Even on failure, create an artifact with error info
       artifact = await Artifact.create({
-        type: "session",
+        type: "video",
         // @ts-ignore
         url: (laminarResult && laminarResult.trace_url) || "",
         metadata: {
