@@ -20,45 +20,61 @@ function extractBasicStats(agentOutput: string) {
  */
 export async function analyzeTestRunOutput(agentOutput: string, personaContext?: string) {
   const basicStats = extractBasicStats(agentOutput);
-  const personaLine = personaContext ? `\nPersona context: ${personaContext}\n` : '';
-  const prompt = `Analyze the following usability test output from a digital agent.
+  const prompt = `INSTRUCTIONS:
+You are an expert usability analyst. Analyze the following digital agent test run and output ONLY a valid JSON object as specified below. Do NOT include any explanations or extra text.
 
-- Was the task completed successfully, partially, or not at all?
-- What was the overall sentiment and emotion (e.g., frustration, satisfaction)?
-- List any major frustrations, blockers, or UI/UX issues.
-- Did the agent backtrack, get confused, or request help?
-- Did the agent encounter accessibility issues?
-- Did the agent's actions align with the persona's goals?
-- Suggest up to 3 actionable improvements for the product or test flow.
-- Summarize the key findings in 2-3 sentences.
-- Estimate the confidence in your sentiment assessment (0-1).
-- Estimate the number of goals achieved, steps taken, errors detected, help requests, and backtracks if possible.
-${personaLine}
-Respond ONLY in valid JSON with these keys:
+PERSONA CONTEXT:
+${personaContext || ''}
+
+AGENT OUTPUT:
+${agentOutput}
+
+RESPONSE FORMAT:
+Return a single JSON object with ALL of these keys (never omit any key, use null, 0, or [] if not applicable):
 {
-  "success": "yes" | "partial" | "no",
-  "sentiment": "positive" | "neutral" | "negative",
-  "sentimentConfidence": number,
-  "emotion": string,
-  "frustrations": string[],
-  "blockers": string[],
-  "uiIssues": string[],
-  "accessibilityIssues": string[],
-  "helpRequests": number,
-  "backtracks": number,
-  "personaAlignment": string,
-  "improvementSuggestions": string[],
-  "summary": string,
-  "goalsAchieved": number,
-  "stepsCount": number,
-  "errorsDetected": number
+  "success": "yes" | "partial" | "no", // Was the task completed?
+  "sentiment": "positive" | "neutral" | "negative", // Overall sentiment
+  "sentimentConfidence": number, // 0-1
+  "emotion": string, // e.g., frustration, satisfaction
+  "frustrations": string[], // List of frustrations
+  "blockers": string[], // List of blockers
+  "uiIssues": string[], // UI/UX issues
+  "accessibilityIssues": string[], // Accessibility issues
+  "helpRequests": number, // Number of help requests
+  "backtracks": number, // Number of backtracks
+  "personaAlignment": string, // Did actions align with persona goals?
+  "improvementSuggestions": string[], // Up to 3 suggestions
+  "summary": string, // 2-3 sentence summary
+  "goalsAchieved": number, // Number of goals achieved
+  "stepsCount": number, // Number of steps
+  "errorsDetected": number // Number of errors
 }
 
-Example:
+EXAMPLES:
+// Example 1
+{
+  "success": "yes",
+  "sentiment": "positive",
+  "sentimentConfidence": 0.95,
+  "emotion": "satisfaction",
+  "frustrations": [],
+  "blockers": [],
+  "uiIssues": [],
+  "accessibilityIssues": [],
+  "helpRequests": 0,
+  "backtracks": 0,
+  "personaAlignment": "Actions fully aligned with persona goals.",
+  "improvementSuggestions": ["No improvements needed."],
+  "summary": "The agent completed the task smoothly and efficiently.",
+  "goalsAchieved": 2,
+  "stepsCount": 5,
+  "errorsDetected": 0
+}
+// Example 2
 {
   "success": "partial",
   "sentiment": "negative",
-  "sentimentConfidence": 0.7,
+  "sentimentConfidence": 0.6,
   "emotion": "frustration",
   "frustrations": ["Could not find the submit button"],
   "blockers": ["Form validation unclear"],
@@ -66,32 +82,28 @@ Example:
   "accessibilityIssues": ["No keyboard navigation"],
   "helpRequests": 2,
   "backtracks": 1,
-  "personaAlignment": "The agent's actions were mostly aligned with the persona's goals, but some steps were missed.",
+  "personaAlignment": "Some actions aligned, but key goals were missed.",
   "improvementSuggestions": ["Make the submit button more prominent", "Improve form validation messages"],
-  "summary": "The agent struggled to complete the task due to UI and accessibility issues.",
+  "summary": "The agent struggled due to UI and accessibility issues.",
   "goalsAchieved": 1,
   "stepsCount": 6,
   "errorsDetected": 2
 }
-
-Agent Output:
-${agentOutput}
 `;
 
   let llmAnalysis: any = {};
   let llmRaw = '';
   try {
-    // Use OpenAI JSON mode if available
     const completion = await openai.chat.completions.create({
       model: 'gpt-4.1',
       messages: [{ role: 'system', content: prompt }],
-      max_tokens: 600,
-      response_format: { type: 'json_object' } // JSON mode
+      max_tokens: 700,
+      temperature: 0.3,
+      response_format: { type: 'json_object' }
     });
     llmRaw = completion.choices[0].message.content || '';
     llmAnalysis = JSON.parse(llmRaw);
   } catch (err) {
-    // Fallback: try to parse any JSON in the response
     try {
       const jsonStart = llmRaw.indexOf('{');
       const jsonEnd = llmRaw.lastIndexOf('}');
@@ -102,14 +114,11 @@ ${agentOutput}
       }
     } catch (parseErr) {
       llmAnalysis = { raw: llmRaw, error: 'Failed to parse LLM output', parseErr: String(parseErr) };
-      // Log error for monitoring
       console.error('LLM analysis parse error:', parseErr, 'Raw:', llmRaw);
     }
-    // Log LLM call error for monitoring
     console.error('LLM analysis error:', err);
   }
 
-  // Merge in basic stats if LLM didn't provide them
   if (typeof llmAnalysis.goalsAchieved !== 'number') llmAnalysis.goalsAchieved = basicStats.goalsAchieved;
   if (typeof llmAnalysis.stepsCount !== 'number') llmAnalysis.stepsCount = basicStats.stepsCount;
   if (typeof llmAnalysis.errorsDetected !== 'number') llmAnalysis.errorsDetected = basicStats.errorsDetected;
