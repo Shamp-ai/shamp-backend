@@ -19,7 +19,8 @@ async function getCollection() {
   return client.db(DB_NAME).collection(COLLECTION);
 }
 
-export async function addMemory({ testRunId, personaId, text, type, timestamp }: {
+export async function addMemory({ testId, testRunId, personaId, text, type, timestamp }: {
+  testId: string;
   testRunId: string;
   personaId: string;
   text: string;
@@ -32,6 +33,7 @@ export async function addMemory({ testRunId, personaId, text, type, timestamp }:
   });
   const embedding = embeddingRes.data[0].embedding;
   const doc = {
+    testId,
     testRunId,
     personaId,
     text,
@@ -44,8 +46,9 @@ export async function addMemory({ testRunId, personaId, text, type, timestamp }:
   return doc;
 }
 
-export async function searchMemories({ testRunId, query, topK = 5 }: {
-  testRunId: string;
+export async function searchMemories({ testId, testRunId, query, topK = 5 }: {
+  testId?: string;
+  testRunId?: string;
   query: string;
   topK?: number;
 }) {
@@ -55,6 +58,10 @@ export async function searchMemories({ testRunId, query, topK = 5 }: {
   });
   const embedding = embeddingRes.data[0].embedding;
   const col = await getCollection();
+  // Build filter
+  const filter: any = {};
+  if (testId) filter.testId = testId;
+  if (testRunId) filter.testRunId = testRunId;
   // MongoDB Atlas Vector Search aggregation
   const pipeline = [
     { $search: {
@@ -63,7 +70,7 @@ export async function searchMemories({ testRunId, query, topK = 5 }: {
           vector: embedding,
           path: 'embedding',
           k: topK,
-          filter: { testRunId },
+          filter,
         },
       },
     },
@@ -74,7 +81,8 @@ export async function searchMemories({ testRunId, query, topK = 5 }: {
   return results;
 }
 
-export async function addChatMessage({ testRunId, personaId, text, role = 'user', timestamp }: {
+export async function addChatMessage({ testId, testRunId, personaId, text, role = 'user', timestamp }: {
+  testId: string;
   testRunId: string;
   personaId: string;
   text: string;
@@ -87,6 +95,7 @@ export async function addChatMessage({ testRunId, personaId, text, role = 'user'
   });
   const embedding = embeddingRes.data[0].embedding;
   const doc = {
+    testId,
     testRunId,
     personaId,
     text,

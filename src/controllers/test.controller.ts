@@ -118,6 +118,7 @@ export const startTest = async (req: Request, res: Response) => {
       await testRun.save();
       // Store agent's experience as memory (success)
       await addMemory({
+        testId: test._id.toString(),
         testRunId: testRun._id.toString(),
         personaId: persona._id.toString(),
         text: typeof laminarOutput === 'string' ? laminarOutput : JSON.stringify(laminarOutput),
@@ -152,6 +153,7 @@ export const startTest = async (req: Request, res: Response) => {
       await testRun.save();
       // Store agent's experience as memory (failure)
       await addMemory({
+        testId: test._id.toString(),
         testRunId: testRun._id.toString(),
         personaId: persona._id.toString(),
         text: errorDetails,
@@ -301,6 +303,7 @@ export const startTestStream = async (req: Request, res: Response) => {
       // Store agent's experience as memory (success, use last chunk)
       if (lastChunk) {
         await addMemory({
+          testId: test._id.toString(),
           testRunId: testRun._id.toString(),
           personaId: persona._id.toString(),
           text: typeof lastChunk.result === 'string' ? lastChunk.result : JSON.stringify(lastChunk.result || lastChunk.text || ''),
@@ -320,6 +323,7 @@ export const startTestStream = async (req: Request, res: Response) => {
       await test.save();
       // Store agent's experience as memory (failure)
       await addMemory({
+        testId: test._id.toString(),
         testRunId: testRun._id.toString(),
         personaId: persona._id.toString(),
         text: errorDetails,
@@ -362,9 +366,9 @@ export const chatWithAgent = async (req: Request, res: Response) => {
     const testDescription = typeof test.description === 'string' ? test.description : '';
     const personaId = personaAny._id ? personaAny._id.toString() : '';
     // Save user message
-    await addChatMessage({ testRunId, personaId, text: message, role: 'user' });
+    await addChatMessage({ testId: test._id.toString(), testRunId, personaId, text: message, role: 'user' });
     // Retrieve relevant memories
-    const memories = await searchMemories({ testRunId, query: message, topK: 5 });
+    const memories = await searchMemories({ testId: test._id.toString(), query: message, topK: 5 });
     // Build prompt
     const prompt = `
 You are ${personaName}${personaTraits ? ', ' + personaTraits : ''}.
@@ -381,7 +385,7 @@ Answer as the persona, referencing your experience.
     });
     const agentResponse = completion.choices[0].message.content || '';
     // Save agent response
-    await addChatMessage({ testRunId, personaId, text: agentResponse, role: 'agent' });
+    await addChatMessage({ testId: test._id.toString(), testRunId, personaId, text: agentResponse, role: 'agent' });
     res.json({ answer: agentResponse });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
