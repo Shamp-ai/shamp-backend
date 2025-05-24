@@ -248,6 +248,9 @@ export const startTestStream = async (req: Request, res: Response) => {
     // Start streaming agent
     let errorDetails = null;
     let lastChunk = null;
+    let sessionUrl = null;
+    let traceId = null;
+    let isFirstChunk = true;
     try {
       const stream = runBrowserAgent({
         prompt,
@@ -257,15 +260,23 @@ export const startTestStream = async (req: Request, res: Response) => {
       });
       for await (const chunk of stream as AsyncIterable<any>) {
         lastChunk = chunk;
-        // Save every step as an Artifact
+        // On first chunk, extract and save session info to TestRun
+        if (isFirstChunk) {
+          sessionUrl = chunk.trace_url || chunk.sessionUrl || null;
+          traceId = chunk.trace_id || chunk.traceId || null;
+          if (sessionUrl) testRun.laminarSessionUrl = sessionUrl;
+          if (traceId) testRun.laminarTraceId = traceId;
+          await testRun.save();
+          // console.log('Saved Laminar session info to TestRun:', sessionUrl, traceId);
+          isFirstChunk = false;
+        }
+        // Save every step as an Artifact (without sessionUrl/traceId)
         const artifact = await Artifact.create({
           testRun: testRun._id,
           type: "step",
           text: chunk.text || chunk.result || "",
           screenshot: chunk.screenshot || null,
           step: chunk.step ?? null,
-          laminarSessionUrl: chunk.trace_url || chunk.sessionUrl || undefined,
-          laminarTraceId: chunk.trace_id || chunk.traceId || undefined,
           metadata: {
             agentOutput: chunk.text || chunk.result,
             ...chunk,

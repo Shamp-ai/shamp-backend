@@ -12,6 +12,8 @@ export interface ITestRun extends Document {
   createdBy: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
+  laminarSessionUrl?: string;
+  laminarTraceId?: string;
 }
 
 const TestRunSchema: Schema = new Schema(
@@ -23,6 +25,8 @@ const TestRunSchema: Schema = new Schema(
     finishedAt: { type: Date },
     error: { type: String },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    laminarSessionUrl: { type: String },
+    laminarTraceId: { type: String },
   },
   { timestamps: true }
 );
