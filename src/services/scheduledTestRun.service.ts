@@ -26,7 +26,9 @@ export async function processScheduledTestRuns() {
       if (!test) throw new Error('Test not found');
       const project = await Project.findById(test.project);
       if (!project) throw new Error('Project not found');
-      const persona = await Persona.findById(test.persona);
+      // Prefer persona from run, fallback to test
+      let personaId = run.persona || test.persona;
+      const persona = await Persona.findById(personaId);
       if (!persona) throw new Error('Persona not found');
       // Run the test (no SSE streaming, just backend logic)
       await runTestStreamCore({
@@ -48,21 +50,40 @@ export async function processScheduledTestRuns() {
 export async function processRecurringSchedules() {
   const now = new Date();
   const schedules = await TestSchedule.find({ active: true, nextRun: { $lte: now } });
+
   for (const schedule of schedules) {
-    // Create a new TestRun for this schedule
-    await TestRun.create({
-      test: schedule.test,
-      status: 'pending',
-      artifacts: [],
-      createdBy: schedule.createdBy,
-      scheduledFor: now,
-      // Optionally link to schedule
-      // parentScheduleId: schedule._id,
-    });
-    // Calculate next run
-    const interval = cronParser.parse(schedule.recurrenceRule, { currentDate: now });
-    schedule.nextRun = interval.next().toDate();
-    await schedule.save();
+    try {
+      let nextRun = schedule.nextRun;
+      // Loop to catch up on all missed runs
+      while (nextRun <= now) {
+        // Check for existing TestRun to avoid duplicates
+        const existingRun = await TestRun.findOne({
+          test: schedule.test,
+          persona: schedule.persona,
+          scheduledFor: nextRun,
+          parentScheduleId: schedule._id,
+        });
+        if (!existingRun) {
+          await TestRun.create({
+            test: schedule.test,
+            persona: schedule.persona,
+            status: 'pending',
+            artifacts: [],
+            createdBy: schedule.createdBy,
+            scheduledFor: nextRun,
+            parentScheduleId: schedule._id,
+          });
+        }
+        // Calculate next run
+        const interval = cronParser.parse(schedule.recurrenceRule, { currentDate: nextRun });
+        nextRun = interval.next().toDate();
+      }
+      schedule.nextRun = nextRun;
+      await schedule.save();
+    } catch (err) {
+      // Log error but continue with other schedules
+      console.error(`Failed to process schedule ${schedule._id}:`, err);
+    }
   }
 }
 
