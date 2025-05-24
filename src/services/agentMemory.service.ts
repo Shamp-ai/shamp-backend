@@ -58,7 +58,7 @@ export async function searchMemories({ testRunId, query, topK = 5 }: {
   // MongoDB Atlas Vector Search aggregation
   const pipeline = [
     { $search: {
-        index: 'default', // or your vector index name
+        index: 'agent-memories', // or your vector index name
         knnBeta: {
           vector: embedding,
           path: 'embedding',
