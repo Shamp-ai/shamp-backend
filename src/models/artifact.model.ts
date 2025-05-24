@@ -13,6 +13,8 @@ export interface IArtifact extends Document {
   createdBy: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
+  laminarSessionUrl?: string;
+  laminarTraceId?: string;
 }
 
 const ArtifactSchema: Schema = new Schema(
@@ -25,6 +27,8 @@ const ArtifactSchema: Schema = new Schema(
     step: { type: Schema.Types.Mixed },
     metadata: { type: Schema.Types.Mixed },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    laminarSessionUrl: { type: String },
+    laminarTraceId: { type: String },
   },
   { timestamps: true }
 );

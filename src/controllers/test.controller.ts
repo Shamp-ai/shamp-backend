@@ -100,6 +100,8 @@ export const startTest = async (req: Request, res: Response) => {
         type: "video",
         // @ts-ignore
         url: laminarResult && laminarResult.trace_url ? laminarResult.trace_url : "",
+        laminarSessionUrl: laminarResult && laminarResult.trace_url ? laminarResult.trace_url : "",
+        laminarTraceId: laminarResult && laminarResult.trace_id ? laminarResult.trace_id : "",
         metadata: {
           // @ts-ignore
           laminarTraceId: laminarResult && laminarResult.trace_id,
@@ -130,6 +132,8 @@ export const startTest = async (req: Request, res: Response) => {
         type: "video",
         // @ts-ignore
         url: (laminarResult && laminarResult.trace_url) || "",
+        laminarSessionUrl: laminarResult && laminarResult.trace_url ? laminarResult.trace_url : "",
+        laminarTraceId: laminarResult && laminarResult.trace_id ? laminarResult.trace_id : "",
         metadata: {
           // @ts-ignore
           laminarTraceId: laminarResult && laminarResult.trace_id,
@@ -260,6 +264,8 @@ export const startTestStream = async (req: Request, res: Response) => {
           text: chunk.text || chunk.result || "",
           screenshot: chunk.screenshot || null,
           step: chunk.step ?? null,
+          laminarSessionUrl: chunk.trace_url || chunk.sessionUrl || undefined,
+          laminarTraceId: chunk.trace_id || chunk.traceId || undefined,
           metadata: {
             agentOutput: chunk.text || chunk.result,
             ...chunk,
