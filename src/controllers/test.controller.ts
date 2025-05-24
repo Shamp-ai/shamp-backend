@@ -93,11 +93,15 @@ export const startTest = async (req: Request, res: Response) => {
       As you perform this test, be very expressive and detailed about your experience, thoughts, and feelings, narrating everything as the persona would. Share your reasoning, reactions, and any challenges or surprises you encounter, so that a human can later understand exactly what you went through during this test.
     `;
 
+    // In startTest, before calling runBrowserAgent, retrieve previous agentState and storageState if available
+    let previousRun = await TestRun.findOne({ test: test._id }).sort({ finishedAt: -1 });
+    let agentState = previousRun?.agentState;
+    let storageState = previousRun?.storageState;
     let laminarResult = null;
     let artifact = null;
     let errorDetails = null;
     try {
-      laminarResult = await runBrowserAgent({ prompt, start_url: project.url, returnScreenshots: false });
+      laminarResult = await runBrowserAgent({ prompt, start_url: project.url, returnScreenshots: false, agentState, storageState });
       const laminarOutput = laminarResult && laminarResult.result ? laminarResult.result : "";
       artifact = await Artifact.create({
         type: "video",
@@ -115,6 +119,9 @@ export const startTest = async (req: Request, res: Response) => {
       testRun.artifacts.push(artifact._id);
       testRun.status = "succeeded";
       testRun.finishedAt = new Date();
+      // Save agentState and storageState for session continuity
+      if (laminarResult && laminarResult.agentState) testRun.agentState = laminarResult.agentState;
+      if (laminarResult && laminarResult.storageState) testRun.storageState = laminarResult.storageState;
       await testRun.save();
       // Store agent's experience as memory (success)
       await addMemory({
@@ -150,6 +157,9 @@ export const startTest = async (req: Request, res: Response) => {
       testRun.status = "failed";
       testRun.finishedAt = new Date();
       testRun.error = errorDetails;
+      // In startTest error block, also save agentState and storageState if present
+      if (laminarResult && laminarResult.agentState) testRun.agentState = laminarResult.agentState;
+      if (laminarResult && laminarResult.storageState) testRun.storageState = laminarResult.storageState;
       await testRun.save();
       // Store agent's experience as memory (failure)
       await addMemory({
@@ -244,6 +254,11 @@ export const startTestStream = async (req: Request, res: Response) => {
       As you perform this test, be very expressive and detailed about your experience, thoughts, and feelings, narrating everything as the persona would. Share your reasoning, reactions, and any challenges or surprises you encounter, so that a human can later understand exactly what you went through during this test.
     `;
 
+    // In startTestStream, before calling runBrowserAgent, retrieve previous agentState and storageState if available
+    let previousRun = await TestRun.findOne({ test: test._id }).sort({ finishedAt: -1 });
+    let agentState = previousRun?.agentState;
+    let storageState = previousRun?.storageState;
+
     // Set up SSE headers
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
@@ -262,6 +277,8 @@ export const startTestStream = async (req: Request, res: Response) => {
         stream: true,
         returnScreenshots: true,
         start_url: project.url,
+        agentState,
+        storageState,
       });
       for await (const chunk of stream as AsyncIterable<any>) {
         lastChunk = chunk;
@@ -311,6 +328,10 @@ export const startTestStream = async (req: Request, res: Response) => {
           timestamp: new Date(),
         });
       }
+      // On stream completion, after marking run as succeeded, save agentState and storageState if present in lastChunk
+      if (lastChunk && lastChunk.agentState) testRun.agentState = lastChunk.agentState;
+      if (lastChunk && lastChunk.storageState) testRun.storageState = lastChunk.storageState;
+      await testRun.save();
       res.end();
     } catch (err) {
       errorDetails = (err as Error).message;
@@ -330,6 +351,10 @@ export const startTestStream = async (req: Request, res: Response) => {
         type: 'error',
         timestamp: new Date(),
       });
+      // In startTestStream error block, also save agentState and storageState if present in lastChunk
+      if (lastChunk && lastChunk.agentState) testRun.agentState = lastChunk.agentState;
+      if (lastChunk && lastChunk.storageState) testRun.storageState = lastChunk.storageState;
+      await testRun.save();
       res.write(`event: error\ndata: ${JSON.stringify({ error: errorDetails })}\n\n`);
       res.end();
     }

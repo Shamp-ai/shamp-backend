@@ -14,6 +14,8 @@ export interface ITestRun extends Document {
   updatedAt: Date;
   laminarSessionUrl?: string;
   laminarTraceId?: string;
+  agentState?: any;
+  storageState?: any;
 }
 
 const TestRunSchema: Schema = new Schema(
@@ -27,6 +29,8 @@ const TestRunSchema: Schema = new Schema(
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     laminarSessionUrl: { type: String },
     laminarTraceId: { type: String },
+    agentState: { type: Schema.Types.Mixed },
+    storageState: { type: Schema.Types.Mixed },
   },
   { timestamps: true }
 );
