@@ -340,43 +340,76 @@ export const startTestStream = async (req: Request, res: Response) => {
 
 export const chatWithAgent = async (req: Request, res: Response) => {
   try {
-    const { testRunId, message } = req.body;
-    if (!testRunId || !message) {
-      return res.status(400).json({ error: "testRunId and message are required." });
+    const { testId, testRunId, message } = req.body;
+    if (!message || (!testId && !testRunId)) {
+      return res.status(400).json({ error: "testId or testRunId and message are required." });
     }
-    // Retrieve testRun, persona, and test
-    const testRun = await TestRun.findById(testRunId).populate({
-      path: 'test',
-      populate: { path: 'persona' }
-    });
-    if (!testRun) return res.status(404).json({ error: "TestRun not found" });
-    // @ts-ignore
-    const test = testRun.test;
-    if (!test || typeof test !== 'object' || !('description' in test) || !('persona' in test)) {
-      return res.status(500).json({ error: "TestRun.test is not populated correctly." });
+
+    let test, persona, personaId, personaName, personaTraits, testDescription;
+    let effectiveTestId = testId;
+    if (testRunId) {
+      // Chat about a specific run
+      const testRun = await TestRun.findById(testRunId).populate({
+        path: 'test',
+        populate: { path: 'persona' }
+      });
+      if (!testRun) return res.status(404).json({ error: "TestRun not found" });
+      // @ts-ignore
+      test = testRun.test;
+      if (!test || typeof test !== 'object' || !('description' in test) || !('persona' in test)) {
+        return res.status(500).json({ error: "TestRun.test is not populated correctly." });
+      }
+      // @ts-ignore
+      persona = test.persona;
+      if (!persona || typeof persona !== 'object' || !('name' in persona)) {
+        return res.status(500).json({ error: "TestRun.test.persona is not populated correctly." });
+      }
+      const personaAny = persona as any;
+      personaName = typeof personaAny.name === 'string' ? personaAny.name : 'the persona';
+      personaTraits = personaAny.traits ? (typeof personaAny.traits === 'string' ? personaAny.traits : JSON.stringify(personaAny.traits)) : '';
+      testDescription = typeof test.description === 'string' ? test.description : '';
+      personaId = personaAny._id ? personaAny._id.toString() : '';
+      effectiveTestId = test._id.toString();
+    } else {
+      // Chat about the whole test (aggregate)
+      test = await Test.findById(testId).populate('persona');
+      if (!test) return res.status(404).json({ error: "Test not found" });
+      persona = test.persona;
+      if (!persona || typeof persona !== 'object' || !('name' in persona)) {
+        return res.status(500).json({ error: "Test.persona is not populated correctly." });
+      }
+      const personaAny = persona as any;
+      personaName = typeof personaAny.name === 'string' ? personaAny.name : 'the persona';
+      personaTraits = personaAny.traits ? (typeof personaAny.traits === 'string' ? personaAny.traits : JSON.stringify(personaAny.traits)) : '';
+      testDescription = typeof test.description === 'string' ? test.description : '';
+      personaId = personaAny._id ? personaAny._id.toString() : '';
     }
-    // @ts-ignore
-    const persona = test.persona;
-    if (!persona || typeof persona !== 'object' || !('name' in persona)) {
-      return res.status(500).json({ error: "TestRun.test.persona is not populated correctly." });
-    }
-    const personaAny = persona as any;
-    const personaName = typeof personaAny.name === 'string' ? personaAny.name : 'the persona';
-    const personaTraits = personaAny.traits ? (typeof personaAny.traits === 'string' ? personaAny.traits : JSON.stringify(personaAny.traits)) : '';
-    const testDescription = typeof test.description === 'string' ? test.description : '';
-    const personaId = personaAny._id ? personaAny._id.toString() : '';
+
     // Save user message
-    await addChatMessage({ testId: test._id.toString(), testRunId, personaId, text: message, role: 'user' });
+    await addChatMessage({ testId: effectiveTestId, testRunId, personaId, text: message, role: 'user' });
+
     // Retrieve relevant memories
-    const memories = await searchMemories({ testId: test._id.toString(), query: message, topK: 5 });
+    const memories = await searchMemories({
+      testId: effectiveTestId,
+      testRunId,
+      query: message,
+      topK: 5
+    });
+
     // Build prompt
+    const contextLine = testRunId
+      ? `You are chatting about a specific test run.`
+      : `You are chatting about the overall test, which may include multiple runs.`;
+
     const prompt = `
+${contextLine}
 You are ${personaName}${personaTraits ? ', ' + personaTraits : ''}.
 You just completed the following usability test: ${testDescription}.
 Here are some of your experiences during the test:\n${memories.map(m => `- ${m.text}`).join('\n')}
 The user asks: "${message}"
 Answer as the persona, referencing your experience.
     `;
+
     // Get LLM response
     const completion = await openai.chat.completions.create({
       model: 'gpt-4.1',
@@ -385,7 +418,7 @@ Answer as the persona, referencing your experience.
     });
     const agentResponse = completion.choices[0].message.content || '';
     // Save agent response
-    await addChatMessage({ testId: test._id.toString(), testRunId, personaId, text: agentResponse, role: 'agent' });
+    await addChatMessage({ testId: effectiveTestId, testRunId, personaId, text: agentResponse, role: 'agent' });
     res.json({ answer: agentResponse });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
