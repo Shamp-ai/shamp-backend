@@ -72,4 +72,30 @@ export async function searchMemories({ testRunId, query, topK = 5 }: {
   ];
   const results = await col.aggregate(pipeline).toArray();
   return results;
+}
+
+export async function addChatMessage({ testRunId, personaId, text, role = 'user', timestamp }: {
+  testRunId: string;
+  personaId: string;
+  text: string;
+  role?: 'user' | 'agent';
+  timestamp?: Date;
+}) {
+  const embeddingRes = await openai.embeddings.create({
+    model: EMBEDDING_MODEL,
+    input: text,
+  });
+  const embedding = embeddingRes.data[0].embedding;
+  const doc = {
+    testRunId,
+    personaId,
+    text,
+    embedding,
+    type: 'chat',
+    role,
+    timestamp: timestamp || new Date(),
+  };
+  const col = await getCollection();
+  await col.insertOne(doc);
+  return doc;
 } 
