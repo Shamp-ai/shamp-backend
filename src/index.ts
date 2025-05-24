@@ -6,6 +6,7 @@ import { betterAuthService } from "./services/betterAuth.service";
 import projectRoutes from "./routes/project.routes";
 import personaRoutes from "./routes/persona.routes";
 import { startScheduledTestRunWorker } from './services/scheduledTestRun.service';
+import testScheduleRoutes from "./routes/testSchedule.routes";
 
 // Load environment variables from .env file in backend directory
 dotenv.config({ path: __dirname + '/../.env' });
@@ -23,6 +24,7 @@ app.get("/health", (_req: Request, res: Response) => {
 app.use("/api/users", userRoutes);
 app.use("/api/projects", projectRoutes);
 app.use("/api/personas", personaRoutes);
+app.use("/api/schedules", testScheduleRoutes);
 
 // Add email verification endpoint
 app.get("/api/auth/verify-email", async (req: Request, res: Response) => {
