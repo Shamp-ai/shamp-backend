@@ -448,4 +448,33 @@ Answer as the persona, referencing your experience.
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+export const scheduleTestRun = async (req: Request, res: Response) => {
+  try {
+    const { testId, personaId, scheduledFor } = req.body;
+    if (!testId || !personaId || !scheduledFor) {
+      return res.status(400).json({ error: "testId, personaId, and scheduledFor are required." });
+    }
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    // Optionally validate test and persona exist
+    const test = await Test.findById(testId);
+    if (!test) return res.status(404).json({ error: "Test not found" });
+    const persona = await Persona.findById(personaId);
+    if (!persona) return res.status(404).json({ error: "Persona not found" });
+
+    const testRun = await TestRun.create({
+      test: testId,
+      status: "pending",
+      artifacts: [],
+      createdBy: req.user._id,
+      scheduledFor: new Date(scheduledFor),
+      startedAt: null,
+    });
+    res.status(201).json(testRun);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 

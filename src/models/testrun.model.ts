@@ -16,6 +16,7 @@ export interface ITestRun extends Document {
   laminarTraceId?: string;
   agentState?: any;
   storageState?: any;
+  scheduledFor?: Date;
 }
 
 const TestRunSchema: Schema = new Schema(
@@ -31,6 +32,7 @@ const TestRunSchema: Schema = new Schema(
     laminarTraceId: { type: String },
     agentState: { type: Schema.Types.Mixed },
     storageState: { type: Schema.Types.Mixed },
+    scheduledFor: { type: Date },
   },
   { timestamps: true }
 );
