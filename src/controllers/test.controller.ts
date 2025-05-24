@@ -7,6 +7,7 @@ import Artifact from "../models/artifact.model";
 import TestRun from "../models/testrun.model";
 import { addMemory, searchMemories, addChatMessage } from '../services/agentMemory.service';
 import OpenAI from 'openai';
+import { analyzeTestRunOutput } from '../services/analysis.service';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
@@ -133,6 +134,12 @@ export const startTest = async (req: Request, res: Response) => {
         type: 'result',
         timestamp: new Date(),
       });
+      // Automated analysis
+      if (typeof laminarOutput === 'string' && laminarOutput.length > 0) {
+        const analysis = await analyzeTestRunOutput(laminarOutput);
+        testRun.analysis = analysis;
+        await testRun.save();
+      }
       // Add run to test after completion
       if (!Array.isArray(test.runs)) test.runs = [];
       test.runs.push(testRun._id);
@@ -171,6 +178,12 @@ export const startTest = async (req: Request, res: Response) => {
         type: 'error',
         timestamp: new Date(),
       });
+      // Automated analysis (on errorDetails)
+      if (typeof errorDetails === 'string' && errorDetails.length > 0) {
+        const analysis = await analyzeTestRunOutput(errorDetails);
+        testRun.analysis = analysis;
+        await testRun.save();
+      }
       // Add run to test after failure
       if (!Array.isArray(test.runs)) test.runs = [];
       test.runs.push(testRun._id);
@@ -188,6 +201,7 @@ export const startTest = async (req: Request, res: Response) => {
       laminarResult: laminarResult && laminarResult.result ? laminarResult.result : "",
       artifact,
       testRun,
+      analysis: testRun.analysis,
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -290,6 +304,13 @@ export async function runTestStreamCore({ testRun, test, project, persona, onStr
         type: 'result',
         timestamp: new Date(),
       });
+      // Automated analysis (on lastChunk.result or lastChunk.text)
+      const output = lastChunk.result || lastChunk.text;
+      if (typeof output === 'string' && output.length > 0) {
+        const analysis = await analyzeTestRunOutput(output);
+        testRun.analysis = analysis;
+        await testRun.save();
+      }
     }
     // On stream completion, after marking run as succeeded, save agentState and storageState if present in lastChunk
     if (lastChunk && lastChunk.agentState) testRun.agentState = lastChunk.agentState;
@@ -300,7 +321,7 @@ export async function runTestStreamCore({ testRun, test, project, persona, onStr
       testRun.persona = persona._id;
       await testRun.save();
     }
-    return { success: true };
+    return { success: true, analysis: testRun.analysis };
   } catch (err) {
     errorDetails = (err as Error).message;
     testRun.status = "failed";
@@ -319,6 +340,12 @@ export async function runTestStreamCore({ testRun, test, project, persona, onStr
       type: 'error',
       timestamp: new Date(),
     });
+    // Automated analysis (on errorDetails)
+    if (typeof errorDetails === 'string' && errorDetails.length > 0) {
+      const analysis = await analyzeTestRunOutput(errorDetails);
+      testRun.analysis = analysis;
+      await testRun.save();
+    }
     // In error block, also save agentState and storageState if present in lastChunk
     if (lastChunk && lastChunk.agentState) testRun.agentState = lastChunk.agentState;
     if (lastChunk && lastChunk.storageState) testRun.storageState = lastChunk.storageState;
@@ -328,7 +355,7 @@ export async function runTestStreamCore({ testRun, test, project, persona, onStr
       testRun.persona = persona._id;
       await testRun.save();
     }
-    return { success: false, error: errorDetails };
+    return { success: false, error: errorDetails, analysis: testRun.analysis };
   }
 }
 
@@ -378,12 +405,16 @@ export const startTestStream = async (req: Request, res: Response) => {
     res.flushHeaders();
 
     // Use the reusable core function
-    await runTestStreamCore({
+    const result = await runTestStreamCore({
       testRun, test, project, persona,
       onStreamChunk: async (chunk) => {
         res.write(`data: ${JSON.stringify(chunk)}\n\n`);
       }
     });
+    // After stream, send analysis as a final SSE event
+    if (result && result.analysis) {
+      res.write(`data: ${JSON.stringify({ analysis: result.analysis })}\n\n`);
+    }
     res.end();
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

@@ -19,6 +19,7 @@ export interface ITestRun extends Document {
   storageState?: any;
   scheduledFor?: Date;
   parentScheduleId?: mongoose.Types.ObjectId;
+  analysis?: any;
 }
 
 const TestRunSchema: Schema = new Schema(
@@ -37,6 +38,7 @@ const TestRunSchema: Schema = new Schema(
     storageState: { type: Schema.Types.Mixed },
     scheduledFor: { type: Date },
     parentScheduleId: { type: Schema.Types.ObjectId, ref: "TestSchedule" },
+    analysis: { type: Schema.Types.Mixed },
   },
   { timestamps: true }
 );
