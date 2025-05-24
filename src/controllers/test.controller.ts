@@ -97,7 +97,6 @@ export const startTest = async (req: Request, res: Response) => {
       laminarResult = await runBrowserAgent({ prompt, start_url: project.url, returnScreenshots: false });
       const laminarOutput = laminarResult && laminarResult.result ? laminarResult.result : "";
       artifact = await Artifact.create({
-        test: test._id,
         type: "session",
         // @ts-ignore
         url: laminarResult && laminarResult.trace_url ? laminarResult.trace_url : "",
@@ -128,7 +127,6 @@ export const startTest = async (req: Request, res: Response) => {
       errorDetails = (err as Error).message;
       // Even on failure, create an artifact with error info
       artifact = await Artifact.create({
-        test: test._id,
         type: "session",
         // @ts-ignore
         url: (laminarResult && laminarResult.trace_url) || "",
@@ -255,21 +253,22 @@ export const startTestStream = async (req: Request, res: Response) => {
       });
       for await (const chunk of stream as AsyncIterable<any>) {
         lastChunk = chunk;
-        // If the chunk contains a screenshot or step artifact, store it
-        if (chunk.screenshot) {
-          const artifact = await Artifact.create({
-            test: test._id,
-            type: "screenshot",
-            url: chunk.screenshot, // could be a URL or base64
-            metadata: {
-              step: chunk.step,
-              agentOutput: chunk.text || chunk.result,
-            },
-            createdBy: req.user._id,
-          });
-          testRun.artifacts.push(artifact._id);
-        }
-        // Optionally, store agent memory for each step here
+        // Save every step as an Artifact
+        const artifact = await Artifact.create({
+          testRun: testRun._id,
+          type: "step",
+          text: chunk.text || chunk.result || "",
+          screenshot: chunk.screenshot || null,
+          step: chunk.step ?? null,
+          metadata: {
+            agentOutput: chunk.text || chunk.result,
+            ...chunk,
+          },
+          createdBy: req.user._id,
+          timestamp: new Date(),
+        });
+        testRun.artifacts.push(artifact._id);
+        await testRun.save();
         res.write(`data: ${JSON.stringify(chunk)}\n\n`);
       }
       // On stream completion, mark run as succeeded
