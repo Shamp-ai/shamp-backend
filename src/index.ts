@@ -7,6 +7,7 @@ import projectRoutes from "./routes/project.routes";
 import personaRoutes from "./routes/persona.routes";
 import { startScheduledTestRunWorker } from './services/scheduledTestRun.service';
 import testScheduleRoutes from "./routes/testSchedule.routes";
+import testRunRoutes from "./routes/testRun.routes";
 
 // Load environment variables from .env file in backend directory
 dotenv.config({ path: __dirname + '/../.env' });
@@ -25,6 +26,7 @@ app.use("/api/users", userRoutes);
 app.use("/api/projects", projectRoutes);
 app.use("/api/personas", personaRoutes);
 app.use("/api/schedules", testScheduleRoutes);
+app.use("/api/testruns", testRunRoutes);
 
 // Add email verification endpoint
 app.get("/api/auth/verify-email", async (req: Request, res: Response) => {

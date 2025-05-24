@@ -141,4 +141,39 @@ export const deleteScheduledTestRun = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+// Cancel a scheduled test run (pending)
+export const cancelScheduledTestRun = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const testRun = await TestRun.findById(id);
+    if (!testRun) return res.status(404).json({ error: "Scheduled test run not found" });
+    if (testRun.status !== 'pending') {
+      return res.status(400).json({ error: "Only pending scheduled test runs can be cancelled" });
+    }
+    testRun.status = 'cancelled';
+    testRun.finishedAt = new Date();
+    await testRun.save();
+    res.json({ success: true, testRun });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Cancel a recurring schedule (set active to false)
+export const cancelRecurringSchedule = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const schedule = await TestSchedule.findById(id);
+    if (!schedule) return res.status(404).json({ error: "Recurring schedule not found" });
+    if (!schedule.active) {
+      return res.status(400).json({ error: "Recurring schedule is already inactive" });
+    }
+    schedule.active = false;
+    await schedule.save();
+    res.json({ success: true, schedule });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 

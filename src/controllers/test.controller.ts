@@ -475,4 +475,34 @@ Answer as the persona, referencing your experience.
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+// Cancel a running test
+export const cancelTestRun = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const testRun = await TestRun.findById(id);
+    if (!testRun) return res.status(404).json({ error: "Test run not found" });
+    if (testRun.status !== 'running') {
+      return res.status(400).json({ error: "Test run is not running and cannot be cancelled" });
+    }
+    testRun.status = 'cancelled';
+    testRun.finishedAt = new Date();
+    await testRun.save();
+    res.json({ success: true, testRun });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Delete a test run
+export const deleteTestRun = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const testRun = await TestRun.findByIdAndDelete(id);
+    if (!testRun) return res.status(404).json({ error: "Test run not found" });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 

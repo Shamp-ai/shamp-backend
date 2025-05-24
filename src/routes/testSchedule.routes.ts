@@ -6,7 +6,9 @@ import {
   getRecurringSchedules,
   scheduleTestRun,
   updateScheduledTestRun,
-  deleteScheduledTestRun
+  deleteScheduledTestRun,
+  cancelScheduledTestRun,
+  cancelRecurringSchedule
 } from '../controllers/testSchedule.controller';
 import { requireAuth } from '../middleware/auth';
 
@@ -22,5 +24,10 @@ router.post('/recurring', requireAuth, createRecurringSchedule);
 router.patch('/recurring/:id', requireAuth, updateRecurringSchedule);
 router.delete('/recurring/:id', requireAuth, deleteRecurringSchedule);
 router.get('/recurring', requireAuth, getRecurringSchedules);
+
+// Cancel a scheduled test run
+router.patch('/schedule/:id/cancel', requireAuth, cancelScheduledTestRun);
+// Cancel a recurring schedule
+router.patch('/recurring/:id/cancel', requireAuth, cancelRecurringSchedule);
 
 export default router; 

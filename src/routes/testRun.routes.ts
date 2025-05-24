@@ -1,0 +1,24 @@
+import express from 'express';
+import {
+  startTest,
+  startTestStream,
+  chatWithAgent,
+  cancelTestRun,
+  deleteTestRun
+} from '../controllers/test.controller';
+import { requireAuth } from '../middleware/auth';
+
+const router = express.Router();
+
+// Start a test run
+router.post('/start', requireAuth, startTest);
+// Start a test run with streaming
+router.post('/start-stream', requireAuth, startTestStream);
+// Chat with agent about a test run
+router.post('/chat', requireAuth, chatWithAgent);
+// Cancel a running test run
+router.patch('/:id/cancel', requireAuth, cancelTestRun);
+// Delete a test run
+router.delete('/:id', requireAuth, deleteTestRun);
+
+export default router; 
