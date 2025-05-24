@@ -5,6 +5,7 @@ import userRoutes from "./routes/user.routes";
 import { betterAuthService } from "./services/betterAuth.service";
 import projectRoutes from "./routes/project.routes";
 import personaRoutes from "./routes/persona.routes";
+import { startScheduledTestRunWorker } from './services/scheduledTestRun.service';
 
 // Load environment variables from .env file in backend directory
 dotenv.config({ path: __dirname + '/../.env' });
@@ -50,4 +51,7 @@ connectDB().then(() => {
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
   });
-}); 
+});
+
+// Start the scheduled test run worker
+startScheduledTestRunWorker(); 

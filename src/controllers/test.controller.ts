@@ -193,6 +193,134 @@ export const startTest = async (req: Request, res: Response) => {
   }
 };
 
+// Reusable core function for running a test stream
+export async function runTestStreamCore({ testRun, test, project, persona, onStreamChunk }: {
+  testRun: any;
+  test: any;
+  project: any;
+  persona: any;
+  onStreamChunk?: (chunk: any) => Promise<void> | void;
+}) {
+  // Build prompt
+  let personaDesc = `${persona.name}`;
+  if (persona.traits) personaDesc += ` (${JSON.stringify(persona.traits)})`;
+  if (persona.goals && persona.goals.length) personaDesc += `. Goals: ${persona.goals.join(", ")}`;
+  if (persona.frustrations && persona.frustrations.length) personaDesc += `. Frustrations: ${persona.frustrations.join(", ")}`;
+  if (persona.background) personaDesc += `. Background: ${persona.background}`;
+  if (persona.gender) personaDesc += `. Gender: ${persona.gender}`;
+  if (persona.preferredDevices && persona.preferredDevices.length) personaDesc += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
+
+  let loginStep = "";
+  if (project.testCredentials && Object.keys(project.testCredentials).length) {
+    loginStep = "Log in with the following credentials: " +
+      Object.entries(project.testCredentials).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
+  }
+
+  const prompt = `
+    You are ${personaDesc}.
+    Go to ${project.url}.
+    ${loginStep}
+    ${test.description ? `Perform the following test: ${test.description}.` : "Perform the test as described."}
+    As you perform this test, be very expressive and detailed about your experience, thoughts, and feelings, narrating everything as the persona would. Share your reasoning, reactions, and any challenges or surprises you encounter, so that a human can later understand exactly what you went through during this test.
+  `;
+
+  // Retrieve previous agentState and storageState if available
+  let previousRun = await TestRun.findOne({ test: test._id }).sort({ finishedAt: -1 });
+  let agentState = previousRun?.agentState;
+  let storageState = previousRun?.storageState;
+
+  let errorDetails = null;
+  let lastChunk = null;
+  let sessionUrl = null;
+  let traceId = null;
+  let isFirstChunk = true;
+  try {
+    const stream = runBrowserAgent({
+      prompt,
+      stream: true,
+      returnScreenshots: true,
+      start_url: project.url,
+      agentState,
+      storageState,
+    });
+    for await (const chunk of stream as AsyncIterable<any>) {
+      lastChunk = chunk;
+      // On first chunk, extract and save session info to TestRun
+      if (isFirstChunk) {
+        sessionUrl = chunk.trace_url || chunk.sessionUrl || null;
+        traceId = chunk.trace_id || chunk.traceId || null;
+        if (sessionUrl) testRun.laminarSessionUrl = sessionUrl;
+        if (traceId) testRun.laminarTraceId = traceId;
+        await testRun.save();
+        isFirstChunk = false;
+      }
+      // Save every step as an Artifact (without sessionUrl/traceId)
+      const artifact = await Artifact.create({
+        testRun: testRun._id,
+        type: "step",
+        text: chunk.text || chunk.result || "",
+        screenshot: chunk.screenshot || null,
+        step: chunk.step ?? null,
+        metadata: {
+          agentOutput: chunk.text || chunk.result,
+          ...chunk,
+        },
+        createdBy: testRun.createdBy,
+        timestamp: new Date(),
+      });
+      testRun.artifacts.push(artifact._id);
+      await testRun.save();
+      if (onStreamChunk) await onStreamChunk(chunk);
+    }
+    // On stream completion, mark run as succeeded
+    testRun.status = "succeeded";
+    testRun.finishedAt = new Date();
+    await testRun.save();
+    if (!Array.isArray(test.runs)) test.runs = [];
+    test.runs.push(testRun._id);
+    await test.save();
+    // Store agent's experience as memory (success, use last chunk)
+    if (lastChunk) {
+      await addMemory({
+        testId: test._id.toString(),
+        testRunId: testRun._id.toString(),
+        personaId: persona._id.toString(),
+        text: typeof lastChunk.result === 'string' ? lastChunk.result : JSON.stringify(lastChunk.result || lastChunk.text || ''),
+        type: 'result',
+        timestamp: new Date(),
+      });
+    }
+    // On stream completion, after marking run as succeeded, save agentState and storageState if present in lastChunk
+    if (lastChunk && lastChunk.agentState) testRun.agentState = lastChunk.agentState;
+    if (lastChunk && lastChunk.storageState) testRun.storageState = lastChunk.storageState;
+    await testRun.save();
+    return { success: true };
+  } catch (err) {
+    errorDetails = (err as Error).message;
+    testRun.status = "failed";
+    testRun.finishedAt = new Date();
+    testRun.error = errorDetails;
+    await testRun.save();
+    if (!Array.isArray(test.runs)) test.runs = [];
+    test.runs.push(testRun._id);
+    await test.save();
+    // Store agent's experience as memory (failure)
+    await addMemory({
+      testId: test._id.toString(),
+      testRunId: testRun._id.toString(),
+      personaId: persona._id.toString(),
+      text: errorDetails,
+      type: 'error',
+      timestamp: new Date(),
+    });
+    // In error block, also save agentState and storageState if present in lastChunk
+    if (lastChunk && lastChunk.agentState) testRun.agentState = lastChunk.agentState;
+    if (lastChunk && lastChunk.storageState) testRun.storageState = lastChunk.storageState;
+    await testRun.save();
+    return { success: false, error: errorDetails };
+  }
+}
+
 export const startTestStream = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user._id) {
@@ -231,133 +359,20 @@ export const startTestStream = async (req: Request, res: Response) => {
       startedAt: new Date(),
     });
 
-    // Build prompt
-    let personaDesc = `${persona.name}`;
-    if (persona.traits) personaDesc += ` (${JSON.stringify(persona.traits)})`;
-    if (persona.goals && persona.goals.length) personaDesc += `. Goals: ${persona.goals.join(", ")}`;
-    if (persona.frustrations && persona.frustrations.length) personaDesc += `. Frustrations: ${persona.frustrations.join(", ")}`;
-    if (persona.background) personaDesc += `. Background: ${persona.background}`;
-    if (persona.gender) personaDesc += `. Gender: ${persona.gender}`;
-    if (persona.preferredDevices && persona.preferredDevices.length) personaDesc += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
-
-    let loginStep = "";
-    if (project.testCredentials && Object.keys(project.testCredentials).length) {
-      loginStep = "Log in with the following credentials: " +
-        Object.entries(project.testCredentials).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
-    }
-
-    const prompt = `
-      You are ${personaDesc}.
-      Go to ${project.url}.
-      ${loginStep}
-      ${test.description ? `Perform the following test: ${test.description}.` : "Perform the test as described."}
-      As you perform this test, be very expressive and detailed about your experience, thoughts, and feelings, narrating everything as the persona would. Share your reasoning, reactions, and any challenges or surprises you encounter, so that a human can later understand exactly what you went through during this test.
-    `;
-
-    // In startTestStream, before calling runBrowserAgent, retrieve previous agentState and storageState if available
-    let previousRun = await TestRun.findOne({ test: test._id }).sort({ finishedAt: -1 });
-    let agentState = previousRun?.agentState;
-    let storageState = previousRun?.storageState;
-
     // Set up SSE headers
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders();
 
-    // Start streaming agent
-    let errorDetails = null;
-    let lastChunk = null;
-    let sessionUrl = null;
-    let traceId = null;
-    let isFirstChunk = true;
-    try {
-      const stream = runBrowserAgent({
-        prompt,
-        stream: true,
-        returnScreenshots: true,
-        start_url: project.url,
-        agentState,
-        storageState,
-      });
-      for await (const chunk of stream as AsyncIterable<any>) {
-        lastChunk = chunk;
-        // On first chunk, extract and save session info to TestRun
-        if (isFirstChunk) {
-          sessionUrl = chunk.trace_url || chunk.sessionUrl || null;
-          traceId = chunk.trace_id || chunk.traceId || null;
-          if (sessionUrl) testRun.laminarSessionUrl = sessionUrl;
-          if (traceId) testRun.laminarTraceId = traceId;
-          await testRun.save();
-          // console.log('Saved Laminar session info to TestRun:', sessionUrl, traceId);
-          isFirstChunk = false;
-        }
-        // Save every step as an Artifact (without sessionUrl/traceId)
-        const artifact = await Artifact.create({
-          testRun: testRun._id,
-          type: "step",
-          text: chunk.text || chunk.result || "",
-          screenshot: chunk.screenshot || null,
-          step: chunk.step ?? null,
-          metadata: {
-            agentOutput: chunk.text || chunk.result,
-            ...chunk,
-          },
-          createdBy: req.user._id,
-          timestamp: new Date(),
-        });
-        testRun.artifacts.push(artifact._id);
-        await testRun.save();
+    // Use the reusable core function
+    await runTestStreamCore({
+      testRun, test, project, persona,
+      onStreamChunk: async (chunk) => {
         res.write(`data: ${JSON.stringify(chunk)}\n\n`);
       }
-      // On stream completion, mark run as succeeded
-      testRun.status = "succeeded";
-      testRun.finishedAt = new Date();
-      await testRun.save();
-      if (!Array.isArray(test.runs)) test.runs = [];
-      test.runs.push(testRun._id);
-      await test.save();
-      // Store agent's experience as memory (success, use last chunk)
-      if (lastChunk) {
-        await addMemory({
-          testId: test._id.toString(),
-          testRunId: testRun._id.toString(),
-          personaId: persona._id.toString(),
-          text: typeof lastChunk.result === 'string' ? lastChunk.result : JSON.stringify(lastChunk.result || lastChunk.text || ''),
-          type: 'result',
-          timestamp: new Date(),
-        });
-      }
-      // On stream completion, after marking run as succeeded, save agentState and storageState if present in lastChunk
-      if (lastChunk && lastChunk.agentState) testRun.agentState = lastChunk.agentState;
-      if (lastChunk && lastChunk.storageState) testRun.storageState = lastChunk.storageState;
-      await testRun.save();
-      res.end();
-    } catch (err) {
-      errorDetails = (err as Error).message;
-      testRun.status = "failed";
-      testRun.finishedAt = new Date();
-      testRun.error = errorDetails;
-      await testRun.save();
-      if (!Array.isArray(test.runs)) test.runs = [];
-      test.runs.push(testRun._id);
-      await test.save();
-      // Store agent's experience as memory (failure)
-      await addMemory({
-        testId: test._id.toString(),
-        testRunId: testRun._id.toString(),
-        personaId: persona._id.toString(),
-        text: errorDetails,
-        type: 'error',
-        timestamp: new Date(),
-      });
-      // In startTestStream error block, also save agentState and storageState if present in lastChunk
-      if (lastChunk && lastChunk.agentState) testRun.agentState = lastChunk.agentState;
-      if (lastChunk && lastChunk.storageState) testRun.storageState = lastChunk.storageState;
-      await testRun.save();
-      res.write(`event: error\ndata: ${JSON.stringify({ error: errorDetails })}\n\n`);
-      res.end();
-    }
+    });
+    res.end();
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
