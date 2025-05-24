@@ -136,7 +136,7 @@ export const startTest = async (req: Request, res: Response) => {
       });
       // Automated analysis
       if (typeof laminarOutput === 'string' && laminarOutput.length > 0) {
-        const analysis = await analyzeTestRunOutput(laminarOutput);
+        const analysis = await analyzeTestRunOutput(laminarOutput, buildPersonaContext(persona));
         testRun.analysis = analysis;
         await testRun.save();
       }
@@ -180,7 +180,7 @@ export const startTest = async (req: Request, res: Response) => {
       });
       // Automated analysis (on errorDetails)
       if (typeof errorDetails === 'string' && errorDetails.length > 0) {
-        const analysis = await analyzeTestRunOutput(errorDetails);
+        const analysis = await analyzeTestRunOutput(errorDetails, buildPersonaContext(persona));
         testRun.analysis = analysis;
         await testRun.save();
       }
@@ -307,7 +307,7 @@ export async function runTestStreamCore({ testRun, test, project, persona, onStr
       // Automated analysis (on lastChunk.result or lastChunk.text)
       const output = lastChunk.result || lastChunk.text;
       if (typeof output === 'string' && output.length > 0) {
-        const analysis = await analyzeTestRunOutput(output);
+        const analysis = await analyzeTestRunOutput(output, buildPersonaContext(persona));
         testRun.analysis = analysis;
         await testRun.save();
       }
@@ -342,7 +342,7 @@ export async function runTestStreamCore({ testRun, test, project, persona, onStr
     });
     // Automated analysis (on errorDetails)
     if (typeof errorDetails === 'string' && errorDetails.length > 0) {
-      const analysis = await analyzeTestRunOutput(errorDetails);
+      const analysis = await analyzeTestRunOutput(errorDetails, buildPersonaContext(persona));
       testRun.analysis = analysis;
       await testRun.save();
     }
@@ -536,4 +536,16 @@ export const deleteTestRun = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
-}; 
+};
+
+// Helper to build persona context string
+function buildPersonaContext(persona: any): string {
+  let context = `${persona.name}`;
+  if (persona.traits) context += ` (${JSON.stringify(persona.traits)})`;
+  if (persona.goals && persona.goals.length) context += `. Goals: ${persona.goals.join(", ")}`;
+  if (persona.frustrations && persona.frustrations.length) context += `. Frustrations: ${persona.frustrations.join(", ")}`;
+  if (persona.background) context += `. Background: ${persona.background}`;
+  if (persona.gender) context += `. Gender: ${persona.gender}`;
+  if (persona.preferredDevices && persona.preferredDevices.length) context += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
+  return context;
+} 
