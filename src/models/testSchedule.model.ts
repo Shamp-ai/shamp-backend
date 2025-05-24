@@ -1,0 +1,21 @@
+import mongoose, { Schema, Document } from "mongoose";
+
+export interface ITestSchedule extends Document {
+  test: mongoose.Types.ObjectId;
+  persona: mongoose.Types.ObjectId;
+  recurrenceRule: string; // cron string
+  nextRun: Date;
+  active: boolean;
+  createdBy: mongoose.Types.ObjectId;
+}
+
+const TestScheduleSchema = new Schema({
+  test: { type: Schema.Types.ObjectId, ref: "Test", required: true },
+  persona: { type: Schema.Types.ObjectId, ref: "Persona", required: true },
+  recurrenceRule: { type: String, required: true },
+  nextRun: { type: Date, required: true },
+  active: { type: Boolean, default: true },
+  createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+}, { timestamps: true });
+
+export default mongoose.model<ITestSchedule>("TestSchedule", TestScheduleSchema); 
