@@ -1,5 +1,6 @@
-import express, { Request, Response } from "express";
 import dotenv from "dotenv";
+dotenv.config({ path: __dirname + '/../.env' });
+import express, { Request, Response } from "express";
 import { connectDB } from "./lib/mongo";
 import userRoutes from "./routes/user.routes";
 import { betterAuthService } from "./services/betterAuth.service";
@@ -8,9 +9,6 @@ import personaRoutes from "./routes/persona.routes";
 import { startScheduledTestRunWorker } from './services/scheduledTestRun.service';
 import testScheduleRoutes from "./routes/testSchedule.routes";
 import testRunRoutes from "./routes/testRun.routes";
-
-// Load environment variables from .env file in backend directory
-dotenv.config({ path: __dirname + '/../.env' });
 
 const app = express();
 const PORT = process.env.PORT || 4000;
