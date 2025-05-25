@@ -25,6 +25,7 @@ app.use("/api/projects", projectRoutes);
 app.use("/api/personas", personaRoutes);
 app.use("/api/schedules", testScheduleRoutes);
 app.use("/api/testruns", testRunRoutes);
+app.use("/api/test", testRunRoutes);
 
 // Add email verification endpoint
 app.get("/api/auth/verify-email", async (req: Request, res: Response) => {

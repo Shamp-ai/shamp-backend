@@ -4,11 +4,15 @@ import {
   startTestStream,
   chatWithAgent,
   cancelTestRun,
-  deleteTestRun
+  deleteTestRun,
+  createTest
 } from '../controllers/test.controller';
 import { requireAuth } from '../middleware/auth';
 
 const router = express.Router();
+
+// Create a test
+router.post('/', requireAuth, createTest);
 
 // Start a test run
 router.post('/start', requireAuth, startTest);
