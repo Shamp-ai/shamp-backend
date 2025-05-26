@@ -62,16 +62,6 @@ export const startTest = async (req: Request, res: Response) => {
     const persona = await Persona.findById(test.persona);
     if (!persona) return res.status(404).json({ error: "Persona not found" });
 
-    // Create a new TestRun
-    const testRun = await TestRun.create({
-      test: test._id,
-      persona: persona._id,
-      status: "running",
-      artifacts: [],
-      createdBy: req.user._id,
-      startedAt: new Date(),
-    });
-
     // Build prompt
     let personaDesc = `${persona.name}`;
     if (persona.traits) personaDesc += ` (${JSON.stringify(persona.traits)})`;
@@ -95,114 +85,16 @@ export const startTest = async (req: Request, res: Response) => {
       As you perform this test, be very expressive and detailed about your experience, thoughts, and feelings, narrating everything as the persona would. Share your reasoning, reactions, and any challenges or surprises you encounter, so that a human can later understand exactly what you went through during this test.
     `;
 
-    // In startTest, before calling runBrowserAgent, retrieve previous agentState and storageState if available
-    let previousRun = await TestRun.findOne({ test: test._id }).sort({ finishedAt: -1 });
-    let agentState = previousRun?.agentState;
-    let storageState = previousRun?.storageState;
-    let laminarResult = null;
-    let artifact = null;
-    let errorDetails = null;
+    // Run Laminar agent in streaming mode and log chunks
     try {
-      laminarResult = await runBrowserAgent({ prompt, start_url: project.url, returnScreenshots: false, agentState, storageState });
-      const laminarOutput = laminarResult && laminarResult.result ? laminarResult.result : "";
-      artifact = await Artifact.create({
-        type: "video",
-        // @ts-ignore
-        url: laminarResult && laminarResult.trace_url ? laminarResult.trace_url : "",
-        laminarSessionUrl: laminarResult && laminarResult.trace_url ? laminarResult.trace_url : "",
-        laminarTraceId: laminarResult && laminarResult.trace_id ? laminarResult.trace_id : "",
-        metadata: {
-          // @ts-ignore
-          laminarTraceId: laminarResult && laminarResult.trace_id,
-          laminarResult: laminarOutput,
-        },
-        createdBy: req.user._id,
-      });
-      testRun.artifacts.push(artifact._id);
-      testRun.status = "succeeded";
-      testRun.finishedAt = new Date();
-      // Save agentState and storageState for session continuity
-      if (laminarResult && laminarResult.agentState) testRun.agentState = laminarResult.agentState;
-      if (laminarResult && laminarResult.storageState) testRun.storageState = laminarResult.storageState;
-      await testRun.save();
-      // Store agent's experience as memory (success)
-      await addMemory({
-        testId: test._id.toString(),
-        testRunId: testRun._id.toString(),
-        personaId: persona._id.toString(),
-        text: typeof laminarOutput === 'string' ? laminarOutput : JSON.stringify(laminarOutput),
-        type: 'result',
-        timestamp: new Date(),
-      });
-      // Automated analysis
-      if (typeof laminarOutput === 'string' && laminarOutput.length > 0) {
-        const analysis = await analyzeTestRunOutput(laminarOutput, buildPersonaContext(persona));
-        testRun.analysis = analysis;
-        await testRun.save();
+      const stream = await runBrowserAgent({ prompt, start_url: project.url, stream: true });
+      for await (const chunk of stream) {
+        console.log(chunk);
       }
-      // Add run to test after completion
-      if (!Array.isArray(test.runs)) test.runs = [];
-      test.runs.push(testRun._id);
-      await test.save();
+      return res.json({ message: "Test run completed. See server logs for output chunks." });
     } catch (err) {
-      errorDetails = (err as Error).message;
-      // Even on failure, create an artifact with error info
-      artifact = await Artifact.create({
-        type: "video",
-        // @ts-ignore
-        url: (laminarResult && laminarResult.trace_url) || "",
-        laminarSessionUrl: laminarResult && laminarResult.trace_url ? laminarResult.trace_url : "",
-        laminarTraceId: laminarResult && laminarResult.trace_id ? laminarResult.trace_id : "",
-        metadata: {
-          // @ts-ignore
-          laminarTraceId: laminarResult && laminarResult.trace_id,
-          laminarResult: laminarResult && laminarResult.result ? laminarResult.result : "",
-          error: errorDetails,
-        },
-        createdBy: req.user._id,
-      });
-      testRun.artifacts.push(artifact._id);
-      testRun.status = "failed";
-      testRun.finishedAt = new Date();
-      testRun.error = errorDetails;
-      // In startTest error block, also save agentState and storageState if present
-      if (laminarResult && laminarResult.agentState) testRun.agentState = laminarResult.agentState;
-      if (laminarResult && laminarResult.storageState) testRun.storageState = laminarResult.storageState;
-      await testRun.save();
-      // Store agent's experience as memory (failure)
-      await addMemory({
-        testId: test._id.toString(),
-        testRunId: testRun._id.toString(),
-        personaId: persona._id.toString(),
-        text: errorDetails,
-        type: 'error',
-        timestamp: new Date(),
-      });
-      // Automated analysis (on errorDetails)
-      if (typeof errorDetails === 'string' && errorDetails.length > 0) {
-        const analysis = await analyzeTestRunOutput(errorDetails, buildPersonaContext(persona));
-        testRun.analysis = analysis;
-        await testRun.save();
-      }
-      // Add run to test after failure
-      if (!Array.isArray(test.runs)) test.runs = [];
-      test.runs.push(testRun._id);
-      await test.save();
-      return res.status(500).json({
-        error: "Laminar agent failed",
-        details: errorDetails,
-        artifact,
-        testRun,
-      });
+      return res.status(500).json({ error: (err as Error).message });
     }
-
-    res.json({
-      message: "Test started.",
-      laminarResult: laminarResult && laminarResult.result ? laminarResult.result : "",
-      artifact,
-      testRun,
-      analysis: testRun.analysis,
-    });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
