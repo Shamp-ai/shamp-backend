@@ -13,13 +13,20 @@ export interface ITestRun extends Document {
   createdBy: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
-  laminarSessionUrl?: string;
-  laminarTraceId?: string;
   agentState?: any;
   storageState?: any;
   scheduledFor?: Date;
   parentScheduleId?: mongoose.Types.ObjectId;
   analysis?: any;
+  // Browser Use integration fields
+  browserUseTaskId?: string;
+  browserUseLiveUrl?: string;
+  browserUseOutput?: string;
+  browserUseSteps?: any[];
+  browserUseBrowserData?: any;
+  browserUseStatus?: string;
+  browserUseCreatedAt?: Date;
+  browserUseFinishedAt?: Date;
 }
 
 const TestRunSchema: Schema = new Schema(
@@ -32,13 +39,20 @@ const TestRunSchema: Schema = new Schema(
     finishedAt: { type: Date },
     error: { type: String },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
-    laminarSessionUrl: { type: String },
-    laminarTraceId: { type: String },
     agentState: { type: Schema.Types.Mixed },
     storageState: { type: Schema.Types.Mixed },
     scheduledFor: { type: Date },
     parentScheduleId: { type: Schema.Types.ObjectId, ref: "TestSchedule" },
     analysis: { type: Schema.Types.Mixed },
+    // Browser Use integration fields
+    browserUseTaskId: { type: String },
+    browserUseLiveUrl: { type: String },
+    browserUseOutput: { type: String },
+    browserUseSteps: { type: [Schema.Types.Mixed] },
+    browserUseBrowserData: { type: Schema.Types.Mixed },
+    browserUseStatus: { type: String },
+    browserUseCreatedAt: { type: Date },
+    browserUseFinishedAt: { type: Date },
   },
   { timestamps: true }
 );
