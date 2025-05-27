@@ -1,0 +1,100 @@
+import axios from 'axios';
+
+const BROWSER_USE_API_KEY = process.env.BROWSER_USE_API_KEY!;
+const BASE_URL = 'https://api.browser-use.com/api/v1';
+
+function getHeaders() {
+  return {
+    'Authorization': `Bearer ${BROWSER_USE_API_KEY}`,
+    'Content-Type': 'application/json',
+  };
+}
+
+// Helper to handle system message logic
+function applySystemMessageOptions(payload: any, extendSystemMessage?: string, overrideSystemMessage?: string) {
+  if (overrideSystemMessage) {
+    payload.override_system_message = overrideSystemMessage;
+    // If override is set, do not set extend
+    delete payload.extend_system_message;
+  } else if (extendSystemMessage) {
+    payload.extend_system_message = extendSystemMessage;
+  }
+}
+
+// Start a new browser automation task
+export async function runBrowserUseTask({
+  task,
+  model = 'gpt-4o-mini',
+  useVision = true,
+  extendSystemMessage,
+  overrideSystemMessage,
+  messageContext,
+  // Add more options as needed
+}: {
+  task: string;
+  model?: string;
+  useVision?: boolean;
+  extendSystemMessage?: string;
+  overrideSystemMessage?: string;
+  messageContext?: string;
+  // Add more options as needed
+}) {
+  const payload: any = {
+    task,
+    model,
+    use_vision: useVision,
+  };
+  applySystemMessageOptions(payload, extendSystemMessage, overrideSystemMessage);
+  if (messageContext) payload.message_context = messageContext;
+  // Add more options as needed
+
+  const response = await axios.post(`${BASE_URL}/run-task`, payload, { headers: getHeaders() });
+  return response.data; // Contains taskId, live_url, etc.
+}
+
+// Get task status/details
+export async function getBrowserUseTask(taskId: string) {
+  const response = await axios.get(`${BASE_URL}/task/${taskId}`, { headers: getHeaders() });
+  return response.data;
+}
+
+// Get task status (status only)
+export async function getBrowserUseTaskStatus(taskId: string) {
+  const response = await axios.get(`${BASE_URL}/task/${taskId}/status`, { headers: getHeaders() });
+  return response.data;
+}
+
+// Get task screenshots (correct endpoint)
+export async function getBrowserUseTaskScreenshots(taskId: string) {
+  const response = await axios.get(`${BASE_URL}/task/${taskId}/screenshots`, { headers: getHeaders() });
+  return response.data;
+}
+
+// Get task GIF
+export async function getBrowserUseTaskGif(taskId: string) {
+  const response = await axios.get(`${BASE_URL}/task/${taskId}/gif`, { headers: getHeaders() });
+  return response.data;
+}
+
+// Get task media
+export async function getBrowserUseTaskMedia(taskId: string) {
+  const response = await axios.get(`${BASE_URL}/task/${taskId}/media`, { headers: getHeaders() });
+  return response.data;
+}
+
+// Stop a running task (correct endpoint)
+export async function stopBrowserUseTask(taskId: string) {
+  return axios.put(`${BASE_URL}/task/${taskId}/stop`, {}, { headers: getHeaders() });
+}
+
+// Pause a running task (correct endpoint)
+export async function pauseBrowserUseTask(taskId: string) {
+  return axios.put(`${BASE_URL}/task/${taskId}/pause`, {}, { headers: getHeaders() });
+}
+
+// Resume a paused task (correct endpoint)
+export async function resumeBrowserUseTask(taskId: string) {
+  return axios.put(`${BASE_URL}/task/${taskId}/resume`, {}, { headers: getHeaders() });
+}
+
+// You can add more functions for other endpoints as needed (e.g., scheduling, etc.) 
