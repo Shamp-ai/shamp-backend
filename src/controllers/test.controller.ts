@@ -83,6 +83,19 @@ export const startTest = async (req: Request, res: Response) => {
       ${loginStep}
       ${test.description ? `Perform the following test: ${test.description}.` : "Perform the test as described."}
       As you perform this test, be very expressive and detailed about your experience, thoughts, and feelings, narrating everything as the persona would. Share your reasoning, reactions, and any challenges or surprises you encounter, so that a human can later understand exactly what you went through during this test.
+
+      For every step you take, always include a summary string describing what you did, your thoughts, and your experience for that step. Never leave the summary empty or null.
+
+      At the end, output ONLY a valid JSON object in the following format:
+      {
+        "action": {
+          "name": "done",
+          "params": {
+            "output": "A summary of what happened in the test, as the persona."
+          }
+        }
+      }
+      Do not include any other fields, parameters, or text.
     `;
 
     // Run Laminar agent in streaming mode and log chunks
@@ -129,6 +142,19 @@ export async function runTestStreamCore({ testRun, test, project, persona, onStr
     ${loginStep}
     ${test.description ? `Perform the following test: ${test.description}.` : "Perform the test as described."}
     As you perform this test, be very expressive and detailed about your experience, thoughts, and feelings, narrating everything as the persona would. Share your reasoning, reactions, and any challenges or surprises you encounter, so that a human can later understand exactly what you went through during this test.
+
+    For every step you take, always include a summary string describing what you did, your thoughts, and your experience for that step. Never leave the summary empty or null.
+
+    At the end, output ONLY a valid JSON object in the following format:
+    {
+      "action": {
+        "name": "done",
+        "params": {
+          "output": "A summary of what happened in the test, as the persona."
+        }
+      }
+    }
+    Do not include any other fields, parameters, or text.
   `;
 
   // Retrieve previous agentState and storageState if available
@@ -441,3 +467,165 @@ function buildPersonaContext(persona: any): string {
   if (persona.preferredDevices && persona.preferredDevices.length) context += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
   return context;
 } 
+
+export const startTest2 = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const { testId } = req.body;
+    if (!testId) return res.status(400).json({ error: "testId is required" });
+
+    // Fetch test, project, persona
+    const test = await Test.findById(testId);
+    if (!test) return res.status(404).json({ error: "Test not found" });
+    const project = await Project.findById(test.project);
+    if (!project) return res.status(404).json({ error: "Project not found" });
+    const persona = await Persona.findById(test.persona);
+    if (!persona) return res.status(404).json({ error: "Persona not found" });
+
+    // Create a new TestRun
+    const testRun = await TestRun.create({
+      test: test._id,
+      persona: persona._id,
+      status: "running",
+      artifacts: [],
+      createdBy: req.user._id,
+      startedAt: new Date(),
+    });
+
+    // Build prompt
+    let personaDesc = `${persona.name}`;
+    if (persona.traits) personaDesc += ` (${JSON.stringify(persona.traits)})`;
+    if (persona.goals && persona.goals.length) personaDesc += `. Goals: ${persona.goals.join(", ")}`;
+    if (persona.frustrations && persona.frustrations.length) personaDesc += `. Frustrations: ${persona.frustrations.join(", ")}`;
+    if (persona.background) personaDesc += `. Background: ${persona.background}`;
+    if (persona.gender) personaDesc += `. Gender: ${persona.gender}`;
+    if (persona.preferredDevices && persona.preferredDevices.length) personaDesc += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
+
+    let loginStep = "";
+    if (project.testCredentials && Object.keys(project.testCredentials).length) {
+      loginStep = "Log in with the following credentials: " +
+        Object.entries(project.testCredentials).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
+    }
+
+    const prompt = `
+      You are ${personaDesc}.
+      Go to ${project.url}.
+      ${loginStep}
+      ${test.description ? `Perform the following test: ${test.description}.` : "Perform the test as described."}
+      As you perform this test, be very expressive and detailed about your experience, thoughts, and feelings, narrating everything as the persona would. Share your reasoning, reactions, and any challenges or surprises you encounter, so that a human can later understand exactly what you went through during this test.
+    `;
+
+    // In startTest, before calling runBrowserAgent, retrieve previous agentState and storageState if available
+    let previousRun = await TestRun.findOne({ test: test._id }).sort({ finishedAt: -1 });
+    let agentState = previousRun?.agentState;
+    let storageState = previousRun?.storageState;
+    let laminarResult = null;
+    let artifact = null;
+    let errorDetails = null;
+    try {
+      laminarResult = await runBrowserAgent({ prompt, start_url: project.url, returnScreenshots: false, agentState, storageState });
+      const laminarOutput = laminarResult && laminarResult.result ? laminarResult.result : "";
+      artifact = await Artifact.create({
+        type: "video",
+        // @ts-ignore
+        url: laminarResult && laminarResult.trace_url ? laminarResult.trace_url : "",
+        laminarSessionUrl: laminarResult && laminarResult.trace_url ? laminarResult.trace_url : "",
+        laminarTraceId: laminarResult && laminarResult.trace_id ? laminarResult.trace_id : "",
+        metadata: {
+          // @ts-ignore
+          laminarTraceId: laminarResult && laminarResult.trace_id,
+          laminarResult: laminarOutput,
+        },
+        createdBy: req.user._id,
+      });
+      testRun.artifacts.push(artifact._id);
+      testRun.status = "succeeded";
+      testRun.finishedAt = new Date();
+      // Save agentState and storageState for session continuity
+      if (laminarResult && laminarResult.agentState) testRun.agentState = laminarResult.agentState;
+      if (laminarResult && laminarResult.storageState) testRun.storageState = laminarResult.storageState;
+      await testRun.save();
+      // Store agent's experience as memory (success)
+      await addMemory({
+        testId: test._id.toString(),
+        testRunId: testRun._id.toString(),
+        personaId: persona._id.toString(),
+        text: typeof laminarOutput === 'string' ? laminarOutput : JSON.stringify(laminarOutput),
+        type: 'result',
+        timestamp: new Date(),
+      });
+      // Automated analysis
+      if (typeof laminarOutput === 'string' && laminarOutput.length > 0) {
+        const analysis = await analyzeTestRunOutput(laminarOutput, buildPersonaContext(persona));
+        testRun.analysis = analysis;
+        await testRun.save();
+      }
+      // Add run to test after completion
+      if (!Array.isArray(test.runs)) test.runs = [];
+      test.runs.push(testRun._id);
+      await test.save();
+    } catch (err) {
+      errorDetails = (err as Error).message;
+      // Even on failure, create an artifact with error info
+      artifact = await Artifact.create({
+        type: "video",
+        // @ts-ignore
+        url: (laminarResult && laminarResult.trace_url) || "",
+        laminarSessionUrl: laminarResult && laminarResult.trace_url ? laminarResult.trace_url : "",
+        laminarTraceId: laminarResult && laminarResult.trace_id ? laminarResult.trace_id : "",
+        metadata: {
+          // @ts-ignore
+          laminarTraceId: laminarResult && laminarResult.trace_id,
+          laminarResult: laminarResult && laminarResult.result ? laminarResult.result : "",
+          error: errorDetails,
+        },
+        createdBy: req.user._id,
+      });
+      testRun.artifacts.push(artifact._id);
+      testRun.status = "failed";
+      testRun.finishedAt = new Date();
+      testRun.error = errorDetails;
+      // In startTest error block, also save agentState and storageState if present
+      if (laminarResult && laminarResult.agentState) testRun.agentState = laminarResult.agentState;
+      if (laminarResult && laminarResult.storageState) testRun.storageState = laminarResult.storageState;
+      await testRun.save();
+      // Store agent's experience as memory (failure)
+      await addMemory({
+        testId: test._id.toString(),
+        testRunId: testRun._id.toString(),
+        personaId: persona._id.toString(),
+        text: errorDetails,
+        type: 'error',
+        timestamp: new Date(),
+      });
+      // Automated analysis (on errorDetails)
+      if (typeof errorDetails === 'string' && errorDetails.length > 0) {
+        const analysis = await analyzeTestRunOutput(errorDetails, buildPersonaContext(persona));
+        testRun.analysis = analysis;
+        await testRun.save();
+      }
+      // Add run to test after failure
+      if (!Array.isArray(test.runs)) test.runs = [];
+      test.runs.push(testRun._id);
+      await test.save();
+      return res.status(500).json({
+        error: "Laminar agent failed",
+        details: errorDetails,
+        artifact,
+        testRun,
+      });
+    }
+
+    res.json({
+      message: "Test started.",
+      laminarResult: laminarResult && laminarResult.result ? laminarResult.result : "",
+      artifact,
+      testRun,
+      analysis: testRun.analysis,
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
