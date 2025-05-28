@@ -182,6 +182,14 @@ At the end, provide a detailed summary of the experience in the first person as 
           type: 'result',
           timestamp: new Date(),
         });
+        // Analyze the output and save to testRun.analysis
+        const personaContext = buildPersonaContext(persona);
+        const analysis = await analyzeTestRunOutput(
+          typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
+          personaContext
+        );
+        testRun.analysis = analysis;
+        await testRun.save();
       }
     }
 
@@ -254,7 +262,7 @@ At the end, provide a detailed summary of the experience in the first person as 
       await testRun.save();
     }
 
-    return res.status(201).json({ testRun, screenshotArtifacts, recordingArtifacts, stepArtifacts });
+    return res.status(201).json({ testRun, screenshotArtifacts, recordingArtifacts, stepArtifacts, analysis: testRun.analysis });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
