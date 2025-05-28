@@ -2,14 +2,11 @@ import { Request, Response } from "express";
 import Test from "../models/test.model";
 import Project from "../models/project.model";
 import Persona from "../models/persona.model";
-import { runBrowserAgent } from "../services/laminar.service";
 import Artifact from "../models/artifact.model";
 import TestRun from "../models/testrun.model";
 import { addMemory, searchMemories, addChatMessage } from '../services/agentMemory.service';
 import OpenAI from 'openai';
-import { analyzeTestRunOutput } from '../services/analysis.service';
-import { runBrowserUseTask, getBrowserUseTask, getBrowserUseTaskScreenshots, getBrowserUseTaskMedia, getBrowserUseTaskStatus } from "../services/browseruse.service";
-
+import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask } from "../services/browseruse.service";
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
 // Create a new test
@@ -401,24 +398,6 @@ Answer as the persona, referencing your experience.
   }
 };
 
-// Cancel a running test
-export const cancelTestRun = async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const testRun = await TestRun.findById(id);
-    if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    if (testRun.status !== 'running') {
-      return res.status(400).json({ error: "Test run is not running and cannot be cancelled" });
-    }
-    testRun.status = 'cancelled';
-    testRun.finishedAt = new Date();
-    await testRun.save();
-    res.json({ success: true, testRun });
-  } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
-  }
-};
-
 // Delete a test run
 export const deleteTestRun = async (req: Request, res: Response) => {
   try {
@@ -451,6 +430,53 @@ export const getTestRunStatus = async (req: Request, res: Response) => {
     if (!testRun) return res.status(404).json({ error: "TestRun not found" });
     const artifacts = await Artifact.find({ testRun: id });
     res.json({ testRun, artifacts, analysis: testRun.analysis });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Add stopTestRun, pauseTestRun, resumeTestRun
+export const stopTestRun = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const testRun = await TestRun.findById(id);
+    if (!testRun) return res.status(404).json({ error: "Test run not found" });
+    if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
+    await stopBrowserUseTask(testRun.browserUseTaskId);
+    testRun.status = 'cancelled'; // Use 'cancelled' for stopped
+    testRun.finishedAt = new Date();
+    await testRun.save();
+    res.json({ success: true, testRun });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+export const pauseTestRun = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const testRun = await TestRun.findById(id);
+    if (!testRun) return res.status(404).json({ error: "Test run not found" });
+    if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
+    await pauseBrowserUseTask(testRun.browserUseTaskId);
+    testRun.status = 'cancelled'; // Use 'cancelled' for paused (no explicit paused status)
+    await testRun.save();
+    res.json({ success: true, testRun });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+export const resumeTestRun = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const testRun = await TestRun.findById(id);
+    if (!testRun) return res.status(404).json({ error: "Test run not found" });
+    if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
+    await resumeBrowserUseTask(testRun.browserUseTaskId);
+    testRun.status = 'running';
+    await testRun.save();
+    res.json({ success: true, testRun });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

@@ -2,7 +2,9 @@ import express from 'express';
 import {
   startTest,
   chatWithAgent,
-  cancelTestRun,
+  stopTestRun,
+  pauseTestRun,
+  resumeTestRun,
   deleteTestRun,
   createTest
 } from '../controllers/test.controller';
@@ -18,7 +20,9 @@ router.post('/start', requireAuth, startTest);
 // Chat with agent about a test run
 router.post('/chat', requireAuth, chatWithAgent);
 // Cancel a running test run
-router.patch('/:id/cancel', requireAuth, cancelTestRun);
+router.patch('/:id/stop', requireAuth, stopTestRun);
+router.patch('/:id/pause', requireAuth, pauseTestRun);
+router.patch('/:id/resume', requireAuth, resumeTestRun);
 // Delete a test run
 router.delete('/:id', requireAuth, deleteTestRun);
 
