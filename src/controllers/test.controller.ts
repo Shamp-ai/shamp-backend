@@ -121,10 +121,10 @@ At the end, provide a detailed summary of the experience in the first person as 
       return res.status(500).json({ error: "No task ID returned from Browser Use" });
     }
 
-    // Fetch Browser Use task status
+    // Fetch Browser Use task status (lightweight)
     let browserUseStatus = 'unknown';
     try {
-      const statusData = await getBrowserUseTaskStatus(browserUseTaskId);
+      const statusData = await getBrowserUseTaskStatus(browserUseTaskId ?? '');
       if (statusData && statusData.status) {
         browserUseStatus = statusData.status;
       }
@@ -132,11 +132,11 @@ At the end, provide a detailed summary of the experience in the first person as 
       browserUseStatus = 'unknown';
     }
 
-    // Create TestRun with status 'running' and browserUseTaskId
+    // Create TestRun with status 'pending' or 'running' and browserUseTaskId
     const testRun = await TestRun.create({
       test: test._id,
       persona: persona._id,
-      status: "running",
+      status: browserUseStatus === 'finished' ? 'succeeded' : 'running',
       artifacts: [],
       createdBy: req.user._id,
       startedAt: new Date(),
@@ -145,128 +145,169 @@ At the end, provide a detailed summary of the experience in the first person as 
       browserUseCreatedAt: new Date(),
     });
 
-    // Add context memory
+    // Add context memory immediately
     await addMemory({
-      testId: test._id.toString(),
-      testRunId: testRun._id.toString(),
-      personaId: persona._id.toString(),
+      testId: test && test._id ? String(test._id) : '',
+      testRunId: testRun && testRun._id ? String(testRun._id) : '',
+      personaId: persona && persona._id ? String(persona._id) : '',
       text: `Test started for persona: ${persona.name}${persona.traits ? ` (${JSON.stringify(persona.traits)})` : ''}. Test description: ${test.description || "N/A"}. Project URL: ${project.url}${persona.goals ? `. Goals: ${persona.goals.join(", ")}` : ''}${persona.frustrations ? `. Frustrations: ${persona.frustrations.join(", ")}` : ''}${persona.background ? `. Background: ${persona.background}` : ''}${persona.gender ? `. Gender: ${persona.gender}` : ''}${persona.preferredDevices ? `. Preferred devices: ${persona.preferredDevices.join(", ")}` : ''}`,
       type: 'context',
       timestamp: new Date(),
     });
 
-    // Fetch task details (live_url, status, etc.)
-    let taskDetails;
-    try {
-      taskDetails = await getBrowserUseTask(browserUseTaskId);
-    } catch (err) {
-      // Continue, but log error
-      taskDetails = null;
-    }
-    if (taskDetails) {
-      testRun.browserUseLiveUrl = taskDetails.live_url || taskDetails.liveUrl || null;
-      testRun.browserUseStatus = taskDetails.status || null;
-      testRun.browserUseOutput = taskDetails.output || null;
-      testRun.browserUseSteps = taskDetails.steps || null;
-      testRun.browserUseBrowserData = taskDetails.browser_data || null;
-      if (taskDetails.created_at) testRun.browserUseCreatedAt = new Date(taskDetails.created_at);
-      if (taskDetails.finished_at) testRun.browserUseFinishedAt = new Date(taskDetails.finished_at);
-      await testRun.save();
-      // Add result memory if output exists
-      if (taskDetails.output) {
-        await addMemory({
-          testId: test._id.toString(),
-          testRunId: testRun._id.toString(),
-          personaId: persona._id.toString(),
-          text: typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
-          type: 'result',
-          timestamp: new Date(),
-        });
-        // Analyze the output and save to testRun.analysis
-        const personaContext = buildPersonaContext(persona);
-        const analysis = await analyzeTestRunOutput(
-          typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
-          personaContext
-        );
-        testRun.analysis = analysis;
-        await testRun.save();
-      }
-    }
+    // Start background polling for task completion and artifact fetching
+    finalizeTestRun(testRun._id, test, project, persona);
 
-    // Fetch screenshots and create screenshot artifacts
-    let screenshots = [];
-    try {
-      const screenshotsData = await getBrowserUseTaskScreenshots(browserUseTaskId);
-      if (Array.isArray(screenshotsData)) {
-        screenshots = screenshotsData;
-      } else if (screenshotsData && Array.isArray(screenshotsData.screenshots)) {
-        screenshots = screenshotsData.screenshots;
-      }
-    } catch (err) {
-      screenshots = [];
-    }
-    const screenshotArtifacts = [];
-    for (const url of screenshots) {
-      const artifact = await Artifact.create({
-        testRun: testRun._id,
-        type: "screenshot",
-        url,
-        createdBy: req.user._id,
-        source: "browseruse",
-      });
-      testRun.artifacts.push(artifact._id);
-      screenshotArtifacts.push(artifact);
-    }
-    await testRun.save();
-
-    // Fetch media (recordings) and create recording artifacts
-    let media = [];
-    try {
-      const mediaData = await getBrowserUseTaskMedia(browserUseTaskId);
-      if (Array.isArray(mediaData)) {
-        media = mediaData;
-      } else if (mediaData && Array.isArray(mediaData.media)) {
-        media = mediaData.media;
-      }
-    } catch (err) {
-      media = [];
-    }
-    const recordingArtifacts = [];
-    for (const url of media) {
-      const artifact = await Artifact.create({
-        testRun: testRun._id,
-        type: "recording",
-        url,
-        createdBy: req.user._id,
-        source: "browseruse",
-      });
-      testRun.artifacts.push(artifact._id);
-      recordingArtifacts.push(artifact);
-    }
-    await testRun.save();
-
-    // Optionally, create step artifacts from steps (if available)
-    const stepArtifacts = [];
-    if (Array.isArray(testRun.browserUseSteps)) {
-      for (const step of testRun.browserUseSteps) {
-        const artifact = await Artifact.create({
-          testRun: testRun._id,
-          type: "step",
-          metadata: step,
-          createdBy: req.user._id,
-          source: "browseruse",
-        });
-        testRun.artifacts.push(artifact._id);
-        stepArtifacts.push(artifact);
-      }
-      await testRun.save();
-    }
-
-    return res.status(201).json({ testRun, screenshotArtifacts, recordingArtifacts, stepArtifacts, analysis: testRun.analysis });
+    // Respond immediately with the TestRun (frontend should poll for updates)
+    return res.status(201).json({ testRun, message: 'Test started. Results will be available when the task is finished.' });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
 };
+
+// Background function to poll for task completion and fetch artifacts/output
+async function finalizeTestRun(
+  testRunId: string,
+  test: any,
+  project: any,
+  persona: any
+) {
+  const TestRun = (await import('../models/testrun.model')).default;
+  const Artifact = (await import('../models/artifact.model')).default;
+  const { addMemory } = await import('../services/agentMemory.service');
+  const { analyzeTestRunOutput } = await import('../services/analysis.service');
+  const { getBrowserUseTask, getBrowserUseTaskScreenshots, getBrowserUseTaskMedia, getBrowserUseTaskStatus } = await import('../services/browseruse.service');
+
+  let polling = true;
+  let pollInterval = 5000; // 5 seconds
+  let maxAttempts = 120; // up to 10 minutes
+  let attempts = 0;
+  let testRun = await TestRun.findById(testRunId);
+  if (!testRun) return;
+
+  while (polling && attempts < maxAttempts) {
+    attempts++;
+    let status = 'unknown';
+    try {
+      const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId ?? '');
+      if (statusData && statusData.status) status = statusData.status;
+    } catch (err) {
+      status = 'unknown';
+    }
+    if (status === 'finished' || status === 'stopped') {
+      polling = false;
+      // Fetch task details (output, steps, etc.)
+      let taskDetails = null;
+      try {
+        taskDetails = await getBrowserUseTask(testRun.browserUseTaskId ?? '');
+      } catch (err) {
+        taskDetails = null;
+      }
+      if (taskDetails) {
+        testRun.browserUseLiveUrl = taskDetails.live_url || taskDetails.liveUrl || null;
+        testRun.browserUseStatus = taskDetails.status || null;
+        testRun.browserUseOutput = taskDetails.output || null;
+        testRun.browserUseSteps = taskDetails.steps || null;
+        testRun.browserUseBrowserData = taskDetails.browser_data || null;
+        if (taskDetails.created_at) testRun.browserUseCreatedAt = new Date(taskDetails.created_at);
+        if (taskDetails.finished_at) testRun.browserUseFinishedAt = new Date(taskDetails.finished_at);
+        await testRun.save();
+        // Add result memory if output exists
+        if (taskDetails.output) {
+          await addMemory({
+            testId: test && test._id ? String(test._id) : '',
+            testRunId: testRun && testRun._id ? String(testRun._id) : '',
+            personaId: persona && persona._id ? String(persona._id) : '',
+            text: typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
+            type: 'result',
+            timestamp: new Date(),
+          });
+          // Analyze the output and save to testRun.analysis
+          const personaContext = buildPersonaContext(persona);
+          const analysis = await analyzeTestRunOutput(
+            typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
+            personaContext
+          );
+          testRun.analysis = analysis;
+          await testRun.save();
+        }
+      }
+      // Fetch screenshots and create screenshot artifacts
+      let screenshots = [];
+      try {
+        const screenshotsData = await getBrowserUseTaskScreenshots(testRun.browserUseTaskId ?? '');
+        if (Array.isArray(screenshotsData)) {
+          screenshots = screenshotsData;
+        } else if (screenshotsData && Array.isArray(screenshotsData.screenshots)) {
+          screenshots = screenshotsData.screenshots;
+        }
+      } catch (err) {
+        screenshots = [];
+      }
+      for (const url of screenshots) {
+        const artifact = await Artifact.create({
+          testRun: testRun._id,
+          type: "screenshot",
+          url: url ?? '',
+          createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
+          source: "browseruse",
+        });
+        testRun.artifacts.push(artifact._id);
+      }
+      await testRun.save();
+      // Fetch media (recordings) and create recording artifacts
+      let media = [];
+      try {
+        const mediaData = await getBrowserUseTaskMedia(testRun.browserUseTaskId ?? '');
+        if (Array.isArray(mediaData)) {
+          media = mediaData;
+        } else if (mediaData && Array.isArray(mediaData.media)) {
+          media = mediaData.media;
+        }
+      } catch (err) {
+        media = [];
+      }
+      for (const url of media) {
+        const artifact = await Artifact.create({
+          testRun: testRun._id,
+          type: "recording",
+          url: url ?? '',
+          createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
+          source: "browseruse",
+        });
+        testRun.artifacts.push(artifact._id);
+      }
+      await testRun.save();
+      // Optionally, create step artifacts from steps (if available)
+      if (Array.isArray(testRun.browserUseSteps)) {
+        for (const step of testRun.browserUseSteps) {
+          const artifact = await Artifact.create({
+            testRun: testRun._id,
+            type: "step",
+            metadata: step,
+            createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
+            source: "browseruse",
+          });
+          testRun.artifacts.push(artifact._id);
+        }
+        await testRun.save();
+      }
+      // Mark testRun as succeeded
+      testRun.status = 'succeeded';
+      testRun.finishedAt = new Date();
+      await testRun.save();
+      break;
+    } else if (status === 'failed' || status === 'stopped') {
+      polling = false;
+      testRun.status = 'failed';
+      testRun.finishedAt = new Date();
+      await testRun.save();
+      break;
+    }
+    // Wait before next poll
+    await new Promise(resolve => setTimeout(resolve, pollInterval));
+  }
+}
 
 // Reusable core function for running a test stream
 export async function runTestStreamCore({ testRun, test, project, persona, onStreamChunk }: {
@@ -353,7 +394,7 @@ export async function runTestStreamCore({ testRun, test, project, persona, onStr
           agentOutput: chunk.text || chunk.result,
           ...chunk,
         },
-        createdBy: testRun.createdBy,
+        createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
         timestamp: new Date(),
       });
       testRun.artifacts.push(artifact._id);
@@ -370,9 +411,9 @@ export async function runTestStreamCore({ testRun, test, project, persona, onStr
     // Store agent's experience as memory (success, use last chunk)
     if (lastChunk) {
       await addMemory({
-        testId: test._id.toString(),
-        testRunId: testRun._id.toString(),
-        personaId: persona._id.toString(),
+        testId: test && test._id ? String(test._id) : '',
+        testRunId: testRun && testRun._id ? String(testRun._id) : '',
+        personaId: persona && persona._id ? String(persona._id) : '',
         text: typeof lastChunk.result === 'string' ? lastChunk.result : JSON.stringify(lastChunk.result || lastChunk.text || ''),
         type: 'result',
         timestamp: new Date(),
@@ -406,9 +447,9 @@ export async function runTestStreamCore({ testRun, test, project, persona, onStr
     await test.save();
     // Store agent's experience as memory (failure)
     await addMemory({
-      testId: test._id.toString(),
-      testRunId: testRun._id.toString(),
-      personaId: persona._id.toString(),
+      testId: test && test._id ? String(test._id) : '',
+      testRunId: testRun && testRun._id ? String(testRun._id) : '',
+      personaId: persona && persona._id ? String(persona._id) : '',
       text: errorDetails,
       type: 'error',
       timestamp: new Date(),
@@ -621,5 +662,18 @@ function buildPersonaContext(persona: any): string {
   if (persona.gender) context += `. Gender: ${persona.gender}`;
   if (persona.preferredDevices && persona.preferredDevices.length) context += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
   return context;
-} 
+}
+
+// Polling endpoint to get the latest TestRun, artifacts, and analysis
+export const getTestRunStatus = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const testRun = await TestRun.findById(id).populate('test persona');
+    if (!testRun) return res.status(404).json({ error: "TestRun not found" });
+    const artifacts = await Artifact.find({ testRun: id });
+    res.json({ testRun, artifacts, analysis: testRun.analysis });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
 
