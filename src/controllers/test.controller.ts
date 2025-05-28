@@ -145,6 +145,16 @@ At the end, provide a detailed summary of the experience in the first person as 
       browserUseCreatedAt: new Date(),
     });
 
+    // Add context memory
+    await addMemory({
+      testId: test._id.toString(),
+      testRunId: testRun._id.toString(),
+      personaId: persona._id.toString(),
+      text: `Test started for persona: ${persona.name}${persona.traits ? ` (${JSON.stringify(persona.traits)})` : ''}. Test description: ${test.description || "N/A"}. Project URL: ${project.url}${persona.goals ? `. Goals: ${persona.goals.join(", ")}` : ''}${persona.frustrations ? `. Frustrations: ${persona.frustrations.join(", ")}` : ''}${persona.background ? `. Background: ${persona.background}` : ''}${persona.gender ? `. Gender: ${persona.gender}` : ''}${persona.preferredDevices ? `. Preferred devices: ${persona.preferredDevices.join(", ")}` : ''}`,
+      type: 'context',
+      timestamp: new Date(),
+    });
+
     // Fetch task details (live_url, status, etc.)
     let taskDetails;
     try {
@@ -162,6 +172,17 @@ At the end, provide a detailed summary of the experience in the first person as 
       if (taskDetails.created_at) testRun.browserUseCreatedAt = new Date(taskDetails.created_at);
       if (taskDetails.finished_at) testRun.browserUseFinishedAt = new Date(taskDetails.finished_at);
       await testRun.save();
+      // Add result memory if output exists
+      if (taskDetails.output) {
+        await addMemory({
+          testId: test._id.toString(),
+          testRunId: testRun._id.toString(),
+          personaId: persona._id.toString(),
+          text: typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
+          type: 'result',
+          timestamp: new Date(),
+        });
+      }
     }
 
     // Fetch screenshots and create screenshot artifacts
