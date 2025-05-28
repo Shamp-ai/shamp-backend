@@ -228,9 +228,24 @@ async function finalizeTestRun(
           const personaContext = buildPersonaContext(persona);
           const analysis = await analyzeTestRunOutput(
             typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
-            personaContext
+            personaContext,
+            persona && persona.goals ? persona.goals : []
           );
           testRun.analysis = analysis;
+          // Set status based on analysis.success if present
+          if (analysis && typeof analysis.success === 'string') {
+            if (analysis.success === 'yes') {
+              testRun.status = 'succeeded';
+              testRun.finishedAt = new Date();
+            } else if (analysis.success === 'partial') {
+              // 'partial' is not a valid TestRunStatus, so treat as 'failed' (or customize as needed)
+              testRun.status = 'failed';
+              testRun.finishedAt = new Date();
+            } else if (analysis.success === 'no') {
+              testRun.status = 'failed';
+              testRun.finishedAt = new Date();
+            }
+          }
           await testRun.save();
         }
       }
@@ -295,9 +310,9 @@ async function finalizeTestRun(
         await testRun.save();
       }
       // Mark testRun as succeeded
-      testRun.status = 'succeeded';
-      testRun.finishedAt = new Date();
-      await testRun.save();
+      // testRun.status = 'succeeded';
+      // testRun.finishedAt = new Date();
+      // await testRun.save();
       break;
     } else if (status === 'failed' || status === 'stopped') {
       polling = false;

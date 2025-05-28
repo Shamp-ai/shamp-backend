@@ -18,7 +18,7 @@ function extractBasicStats(agentOutput: string) {
  * Analyze a test run's agent output using LLM for insights and scoring.
  * Returns a rich object with all advanced metrics and insights.
  */
-export async function analyzeTestRunOutput(agentOutput: string, personaContext?: string) {
+export async function analyzeTestRunOutput(agentOutput: string, personaContext?: string, goals?: string[]) {
   const basicStats = extractBasicStats(agentOutput);
   const prompt = `INSTRUCTIONS:
 You are an expert usability analyst. Analyze the following digital agent test run and output ONLY a valid JSON object as specified below. Do NOT include any explanations or extra text.
@@ -124,6 +124,57 @@ EXAMPLES:
   if (typeof llmAnalysis.errorsDetected !== 'number') llmAnalysis.errorsDetected = basicStats.errorsDetected;
   if (typeof llmAnalysis.helpRequests !== 'number') llmAnalysis.helpRequests = basicStats.helpRequests;
   if (typeof llmAnalysis.backtracks !== 'number') llmAnalysis.backtracks = basicStats.backtracks;
+
+  // --- Per-goal analysis ---
+  let perGoal = [];
+  if (goals && Array.isArray(goals) && goals.length > 0) {
+    for (const goal of goals) {
+      const goalPrompt = `INSTRUCTIONS:\nYou are an expert usability analyst. For the following agent output, analyze ONLY the goal: '${goal}'.\nReturn a JSON object with:\n{\n  "goal": string,\n  "achieved": boolean,\n  "issues": string[],\n  "frustrations": string[],\n  "blockers": string[],\n  "summary": string\n}\nAGENT OUTPUT:\n${agentOutput}`;
+      try {
+        const goalResult = await openai.chat.completions.create({
+          model: 'gpt-4.1',
+          messages: [{ role: 'system', content: goalPrompt }],
+          max_tokens: 300,
+          temperature: 0.2,
+          response_format: { type: 'json_object' }
+        });
+        const goalObj = JSON.parse(goalResult.choices[0].message.content || '{}');
+        perGoal.push(goalObj);
+      } catch (e) {
+        perGoal.push({ goal, error: 'LLM error' });
+      }
+    }
+  }
+  llmAnalysis.perGoal = perGoal;
+
+  // --- Per-step analysis ---
+  let perStep = [];
+  // Try to split steps by 'Step X:' or 'Step X.'
+  const stepRegex = /(Step\s*\d+[:.])(.*?)(?=Step\s*\d+[:.]|$)/gis;
+  const steps = [];
+  let match;
+  while ((match = stepRegex.exec(agentOutput)) !== null) {
+    steps.push(match[0].trim());
+  }
+  if (steps.length > 0) {
+    for (const stepText of steps) {
+      const stepPrompt = `INSTRUCTIONS:\nYou are an expert usability analyst. For the following agent output step, analyze and return:\n{\n  "step": string,\n  "summary": string,\n  "sentiment": "positive" | "neutral" | "negative",\n  "issues": string[],\n  "frustrations": string[],\n  "blockers": string[]\n}\nSTEP OUTPUT:\n${stepText}`;
+      try {
+        const stepResult = await openai.chat.completions.create({
+          model: 'gpt-4.1',
+          messages: [{ role: 'system', content: stepPrompt }],
+          max_tokens: 200,
+          temperature: 0.2,
+          response_format: { type: 'json_object' }
+        });
+        const stepObj = JSON.parse(stepResult.choices[0].message.content || '{}');
+        perStep.push(stepObj);
+      } catch (e) {
+        perStep.push({ step: stepText, error: 'LLM error' });
+      }
+    }
+  }
+  llmAnalysis.perStep = perStep;
 
   return llmAnalysis;
 } 
