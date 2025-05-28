@@ -45,12 +45,12 @@ export const createTest = async (req: Request, res: Response) => {
 
 // Core function to start a Browser Use test and handle background polling
 export async function runBrowserUseTestCore({ testId, userId }: { testId: string, userId: string }) {
-  // Fetch test, project, persona
-  const test = await Test.findById(testId);
+    // Fetch test, project, persona
+    const test = await Test.findById(testId);
   if (!test) throw new Error("Test not found");
-  const project = await Project.findById(test.project);
+    const project = await Project.findById(test.project);
   if (!project) throw new Error("Project not found");
-  const persona = await Persona.findById(test.persona);
+    const persona = await Persona.findById(test.persona);
   if (!persona) throw new Error("Persona not found");
 
   // Build task string
@@ -136,14 +136,14 @@ At the end, provide a detailed summary of the experience in the first person as 
   });
 
   // Add context memory immediately
-  await addMemory({
+    await addMemory({
     testId: test && test._id ? String(test._id) : '',
     testRunId: testRun && testRun._id ? String(testRun._id) : '',
     personaId: persona && persona._id ? String(persona._id) : '',
     text: `Test started for persona: ${persona.name}${persona.traits ? ` (${JSON.stringify(persona.traits)})` : ''}. Test description: ${test.description || "N/A"}. Project URL: ${project.url}${persona.goals ? `. Goals: ${persona.goals.join(", ")}` : ''}${persona.frustrations ? `. Frustrations: ${persona.frustrations.join(", ")}` : ''}${persona.background ? `. Background: ${persona.background}` : ''}${persona.gender ? `. Gender: ${persona.gender}` : ''}${persona.preferredDevices ? `. Preferred devices: ${persona.preferredDevices.join(", ")}` : ''}`,
     type: 'context',
-    timestamp: new Date(),
-  });
+      timestamp: new Date(),
+    });
 
   // Start background polling for task completion and artifact fetching
   finalizeTestRun(testRun._id, test, project, persona);
@@ -420,7 +420,7 @@ function buildPersonaContext(persona: any): string {
   if (persona.gender) context += `. Gender: ${persona.gender}`;
   if (persona.preferredDevices && persona.preferredDevices.length) context += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
   return context;
-}
+} 
 
 // Polling endpoint to get the latest TestRun, artifacts, and analysis
 export const getTestRunStatus = async (req: Request, res: Response) => {

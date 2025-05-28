@@ -11,7 +11,7 @@ export interface IArtifact extends Document {
     step: number;
     evaluation_previous_goal?: string;
     next_goal?: string;
-    url?: string;
+  url?: string;
   }>;
   screenshots?: string[];
   recordings?: string[];
