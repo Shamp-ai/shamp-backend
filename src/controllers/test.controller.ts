@@ -46,39 +46,32 @@ export const createTest = async (req: Request, res: Response) => {
   }
 };
 
-// Start a test using Browser Use
-export const startTest = async (req: Request, res: Response) => {
-  try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
-    }
-    const { testId } = req.body;
-    if (!testId) return res.status(400).json({ error: "testId is required" });
+// Core function to start a Browser Use test and handle background polling
+export async function runBrowserUseTestCore({ testId, userId }: { testId: string, userId: string }) {
+  // Fetch test, project, persona
+  const test = await Test.findById(testId);
+  if (!test) throw new Error("Test not found");
+  const project = await Project.findById(test.project);
+  if (!project) throw new Error("Project not found");
+  const persona = await Persona.findById(test.persona);
+  if (!persona) throw new Error("Persona not found");
 
-    // Fetch test, project, persona
-    const test = await Test.findById(testId);
-    if (!test) return res.status(404).json({ error: "Test not found" });
-    const project = await Project.findById(test.project);
-    if (!project) return res.status(404).json({ error: "Project not found" });
-    const persona = await Persona.findById(test.persona);
-    if (!persona) return res.status(404).json({ error: "Persona not found" });
+  // Build task string
+  let personaDesc = `${persona.name}`;
+  if (persona.traits) personaDesc += ` (${JSON.stringify(persona.traits)})`;
+  if (persona.goals && persona.goals.length) personaDesc += `. Goals: ${persona.goals.join(", ")}`;
+  if (persona.frustrations && persona.frustrations.length) personaDesc += `. Frustrations: ${persona.frustrations.join(", ")}`;
+  if (persona.background) personaDesc += `. Background: ${persona.background}`;
+  if (persona.gender) personaDesc += `. Gender: ${persona.gender}`;
+  if (persona.preferredDevices && persona.preferredDevices.length) personaDesc += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
 
-    // Build task string
-    let personaDesc = `${persona.name}`;
-    if (persona.traits) personaDesc += ` (${JSON.stringify(persona.traits)})`;
-    if (persona.goals && persona.goals.length) personaDesc += `. Goals: ${persona.goals.join(", ")}`;
-    if (persona.frustrations && persona.frustrations.length) personaDesc += `. Frustrations: ${persona.frustrations.join(", ")}`;
-    if (persona.background) personaDesc += `. Background: ${persona.background}`;
-    if (persona.gender) personaDesc += `. Gender: ${persona.gender}`;
-    if (persona.preferredDevices && persona.preferredDevices.length) personaDesc += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
+  let loginStep = "";
+  if (project.testCredentials && Object.keys(project.testCredentials).length) {
+    loginStep = "Log in with the following credentials: " +
+      Object.entries(project.testCredentials).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
+  }
 
-    let loginStep = "";
-    if (project.testCredentials && Object.keys(project.testCredentials).length) {
-      loginStep = "Log in with the following credentials: " +
-        Object.entries(project.testCredentials).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
-    }
-
-    const task = `
+  const task = `
 You are now the persona: ${personaDesc}
 
 Your task is to visit the following website:
@@ -98,8 +91,8 @@ Focus on describing the experience from the persona's perspective, including wha
 At the end, provide a detailed summary of what happened in the test, written in the first person as the persona, so a human can understand exactly what you went through.
 `;
 
-    // Compose a robust system message for overrideSystemMessage
-    const overrideSystemMessage = `
+  // Compose a robust system message for overrideSystemMessage
+  const overrideSystemMessage = `
 You are to fully embody the assigned persona for this usability test.
 Never break character.
 Always think, act, and speak as the persona, using their background, goals, frustrations, and preferences to guide your actions and narration.
@@ -109,56 +102,68 @@ Your responses should always reflect the persona's perspective and experience, i
 At the end, provide a detailed summary of the experience in the first person as the persona.
 `;
 
-    // Start Browser Use task
-    let browserUseTask;
-    try {
-      browserUseTask = await runBrowserUseTask({ task, overrideSystemMessage });
-    } catch (err) {
-      return res.status(500).json({ error: "Failed to start Browser Use task", details: (err as Error).message });
+  // Start Browser Use task
+  let browserUseTask;
+  try {
+    browserUseTask = await runBrowserUseTask({ task, overrideSystemMessage });
+  } catch (err) {
+    throw new Error("Failed to start Browser Use task: " + (err as Error).message);
+  }
+  const browserUseTaskId = browserUseTask.id;
+  if (!browserUseTaskId) {
+    throw new Error("No task ID returned from Browser Use");
+  }
+
+  // Fetch Browser Use task status (lightweight)
+  let browserUseStatus = 'unknown';
+  try {
+    const statusData = await getBrowserUseTaskStatus(browserUseTaskId ?? '');
+    if (statusData && statusData.status) {
+      browserUseStatus = statusData.status;
     }
-    const browserUseTaskId = browserUseTask.id;
-    if (!browserUseTaskId) {
-      return res.status(500).json({ error: "No task ID returned from Browser Use" });
+  } catch (err) {
+    browserUseStatus = 'unknown';
+  }
+
+  // Create TestRun with status 'pending' or 'running' and browserUseTaskId
+  const testRun = await TestRun.create({
+    test: test._id,
+    persona: persona._id,
+    status: browserUseStatus === 'finished' ? 'succeeded' : 'running',
+    artifacts: [],
+    createdBy: userId,
+    startedAt: new Date(),
+    browserUseTaskId,
+    browserUseStatus,
+    browserUseCreatedAt: new Date(),
+  });
+
+  // Add context memory immediately
+  await addMemory({
+    testId: test && test._id ? String(test._id) : '',
+    testRunId: testRun && testRun._id ? String(testRun._id) : '',
+    personaId: persona && persona._id ? String(persona._id) : '',
+    text: `Test started for persona: ${persona.name}${persona.traits ? ` (${JSON.stringify(persona.traits)})` : ''}. Test description: ${test.description || "N/A"}. Project URL: ${project.url}${persona.goals ? `. Goals: ${persona.goals.join(", ")}` : ''}${persona.frustrations ? `. Frustrations: ${persona.frustrations.join(", ")}` : ''}${persona.background ? `. Background: ${persona.background}` : ''}${persona.gender ? `. Gender: ${persona.gender}` : ''}${persona.preferredDevices ? `. Preferred devices: ${persona.preferredDevices.join(", ")}` : ''}`,
+    type: 'context',
+    timestamp: new Date(),
+  });
+
+  // Start background polling for task completion and artifact fetching
+  finalizeTestRun(testRun._id, test, project, persona);
+
+  return testRun;
+}
+
+// HTTP controller for starting a test
+export const startTest = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
     }
+    const { testId } = req.body;
+    if (!testId) return res.status(400).json({ error: "testId is required" });
 
-    // Fetch Browser Use task status (lightweight)
-    let browserUseStatus = 'unknown';
-    try {
-      const statusData = await getBrowserUseTaskStatus(browserUseTaskId ?? '');
-      if (statusData && statusData.status) {
-        browserUseStatus = statusData.status;
-      }
-    } catch (err) {
-      browserUseStatus = 'unknown';
-    }
-
-    // Create TestRun with status 'pending' or 'running' and browserUseTaskId
-    const testRun = await TestRun.create({
-      test: test._id,
-      persona: persona._id,
-      status: browserUseStatus === 'finished' ? 'succeeded' : 'running',
-      artifacts: [],
-      createdBy: req.user._id,
-      startedAt: new Date(),
-      browserUseTaskId,
-      browserUseStatus,
-      browserUseCreatedAt: new Date(),
-    });
-
-    // Add context memory immediately
-    await addMemory({
-      testId: test && test._id ? String(test._id) : '',
-      testRunId: testRun && testRun._id ? String(testRun._id) : '',
-      personaId: persona && persona._id ? String(persona._id) : '',
-      text: `Test started for persona: ${persona.name}${persona.traits ? ` (${JSON.stringify(persona.traits)})` : ''}. Test description: ${test.description || "N/A"}. Project URL: ${project.url}${persona.goals ? `. Goals: ${persona.goals.join(", ")}` : ''}${persona.frustrations ? `. Frustrations: ${persona.frustrations.join(", ")}` : ''}${persona.background ? `. Background: ${persona.background}` : ''}${persona.gender ? `. Gender: ${persona.gender}` : ''}${persona.preferredDevices ? `. Preferred devices: ${persona.preferredDevices.join(", ")}` : ''}`,
-      type: 'context',
-      timestamp: new Date(),
-    });
-
-    // Start background polling for task completion and artifact fetching
-    finalizeTestRun(testRun._id, test, project, persona);
-
-    // Respond immediately with the TestRun (frontend should poll for updates)
+    const testRun = await runBrowserUseTestCore({ testId, userId: req.user._id });
     return res.status(201).json({ testRun, message: 'Test started. Results will be available when the task is finished.' });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -308,232 +313,6 @@ async function finalizeTestRun(
     await new Promise(resolve => setTimeout(resolve, pollInterval));
   }
 }
-
-// Reusable core function for running a test stream
-export async function runTestStreamCore({ testRun, test, project, persona, onStreamChunk }: {
-  testRun: any;
-  test: any;
-  project: any;
-  persona: any;
-  onStreamChunk?: (chunk: any) => Promise<void> | void;
-}) {
-  // Build prompt
-  let personaDesc = `${persona.name}`;
-  if (persona.traits) personaDesc += ` (${JSON.stringify(persona.traits)})`;
-  if (persona.goals && persona.goals.length) personaDesc += `. Goals: ${persona.goals.join(", ")}`;
-  if (persona.frustrations && persona.frustrations.length) personaDesc += `. Frustrations: ${persona.frustrations.join(", ")}`;
-  if (persona.background) personaDesc += `. Background: ${persona.background}`;
-  if (persona.gender) personaDesc += `. Gender: ${persona.gender}`;
-  if (persona.preferredDevices && persona.preferredDevices.length) personaDesc += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
-
-  let loginStep = "";
-  if (project.testCredentials && Object.keys(project.testCredentials).length) {
-    loginStep = "Log in with the following credentials: " +
-      Object.entries(project.testCredentials).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
-  }
-
-  const prompt = `
-    You are ${personaDesc}.
-    Go to ${project.url}.
-    ${loginStep}
-    ${test.description ? `Perform the following test: ${test.description}.` : "Perform the test as described."}
-    As you perform this test, be very expressive and detailed about your experience, thoughts, and feelings, narrating everything as the persona would. Share your reasoning, reactions, and any challenges or surprises you encounter, so that a human can later understand exactly what you went through during this test.
-
-    For every step you take, always include a summary string describing what you did, your thoughts, and your experience for that step. Never leave the summary empty or null.
-
-    At the end, output ONLY a valid JSON object in the following format:
-    {
-      "action": {
-        "name": "done",
-        "params": {
-          "output": "A summary of what happened in the test, as the persona."
-        }
-      }
-    }
-    Do not include any other fields, parameters, or text.
-  `;
-
-  // Retrieve previous agentState and storageState if available
-  let previousRun = await TestRun.findOne({ test: test._id }).sort({ finishedAt: -1 });
-  let agentState = previousRun?.agentState;
-  let storageState = previousRun?.storageState;
-
-  let errorDetails = null;
-  let lastChunk = null;
-  let sessionUrl = null;
-  let traceId = null;
-  let isFirstChunk = true;
-  try {
-    const stream = runBrowserAgent({
-      prompt,
-      stream: true,
-      returnScreenshots: true,
-      start_url: project.url,
-      agentState,
-      storageState,
-    });
-    for await (const chunk of stream as AsyncIterable<any>) {
-      lastChunk = chunk;
-      // On first chunk, extract and save session info to TestRun
-      if (isFirstChunk) {
-        sessionUrl = chunk.trace_url || chunk.sessionUrl || null;
-        traceId = chunk.trace_id || chunk.traceId || null;
-        if (sessionUrl) testRun.laminarSessionUrl = sessionUrl;
-        if (traceId) testRun.laminarTraceId = traceId;
-        await testRun.save();
-        isFirstChunk = false;
-      }
-      // Save every step as an Artifact (without sessionUrl/traceId)
-      const artifact = await Artifact.create({
-        testRun: testRun._id,
-        type: "step",
-        text: chunk.text || chunk.result || "",
-        screenshot: chunk.screenshot || null,
-        step: chunk.step ?? null,
-        metadata: {
-          agentOutput: chunk.text || chunk.result,
-          ...chunk,
-        },
-        createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
-        timestamp: new Date(),
-      });
-      testRun.artifacts.push(artifact._id);
-      await testRun.save();
-      if (onStreamChunk) await onStreamChunk(chunk);
-    }
-    // On stream completion, mark run as succeeded
-    testRun.status = "succeeded";
-    testRun.finishedAt = new Date();
-    await testRun.save();
-    if (!Array.isArray(test.runs)) test.runs = [];
-    test.runs.push(testRun._id);
-    await test.save();
-    // Store agent's experience as memory (success, use last chunk)
-    if (lastChunk) {
-      await addMemory({
-        testId: test && test._id ? String(test._id) : '',
-        testRunId: testRun && testRun._id ? String(testRun._id) : '',
-        personaId: persona && persona._id ? String(persona._id) : '',
-        text: typeof lastChunk.result === 'string' ? lastChunk.result : JSON.stringify(lastChunk.result || lastChunk.text || ''),
-        type: 'result',
-        timestamp: new Date(),
-      });
-      // Automated analysis (on lastChunk.result or lastChunk.text)
-      const output = lastChunk.result || lastChunk.text;
-      if (typeof output === 'string' && output.length > 0) {
-        const analysis = await analyzeTestRunOutput(output, buildPersonaContext(persona));
-        testRun.analysis = analysis;
-        await testRun.save();
-      }
-    }
-    // On stream completion, after marking run as succeeded, save agentState and storageState if present in lastChunk
-    if (lastChunk && lastChunk.agentState) testRun.agentState = lastChunk.agentState;
-    if (lastChunk && lastChunk.storageState) testRun.storageState = lastChunk.storageState;
-    await testRun.save();
-    // Ensure persona is set on testRun if not already
-    if (!testRun.persona && persona && persona._id) {
-      testRun.persona = persona._id;
-      await testRun.save();
-    }
-    return { success: true, analysis: testRun.analysis };
-  } catch (err) {
-    errorDetails = (err as Error).message;
-    testRun.status = "failed";
-    testRun.finishedAt = new Date();
-    testRun.error = errorDetails;
-    await testRun.save();
-    if (!Array.isArray(test.runs)) test.runs = [];
-    test.runs.push(testRun._id);
-    await test.save();
-    // Store agent's experience as memory (failure)
-    await addMemory({
-      testId: test && test._id ? String(test._id) : '',
-      testRunId: testRun && testRun._id ? String(testRun._id) : '',
-      personaId: persona && persona._id ? String(persona._id) : '',
-      text: errorDetails,
-      type: 'error',
-      timestamp: new Date(),
-    });
-    // Automated analysis (on errorDetails)
-    if (typeof errorDetails === 'string' && errorDetails.length > 0) {
-      const analysis = await analyzeTestRunOutput(errorDetails, buildPersonaContext(persona));
-      testRun.analysis = analysis;
-      await testRun.save();
-    }
-    // In error block, also save agentState and storageState if present in lastChunk
-    if (lastChunk && lastChunk.agentState) testRun.agentState = lastChunk.agentState;
-    if (lastChunk && lastChunk.storageState) testRun.storageState = lastChunk.storageState;
-    await testRun.save();
-    // Ensure persona is set on testRun if not already
-    if (!testRun.persona && persona && persona._id) {
-      testRun.persona = persona._id;
-      await testRun.save();
-    }
-    return { success: false, error: errorDetails, analysis: testRun.analysis };
-  }
-}
-
-export const startTestStream = async (req: Request, res: Response) => {
-  try {
-    if (!req.user || !req.user._id) {
-      res.status(401).json({ error: "Not authenticated" });
-      return;
-    }
-    const { testId } = req.body;
-    if (!testId) {
-      res.status(400).json({ error: "testId is required" });
-      return;
-    }
-
-    // Fetch test, project, persona
-    const test = await Test.findById(testId);
-    if (!test) {
-      res.status(404).json({ error: "Test not found" });
-      return;
-    }
-    const project = await Project.findById(test.project);
-    if (!project) {
-      res.status(404).json({ error: "Project not found" });
-      return;
-    }
-    const persona = await Persona.findById(test.persona);
-    if (!persona) {
-      res.status(404).json({ error: "Persona not found" });
-      return;
-    }
-
-    // Create a new TestRun
-    const testRun = await TestRun.create({
-      test: test._id,
-      persona: persona._id,
-      status: "running",
-      artifacts: [],
-      createdBy: req.user._id,
-      startedAt: new Date(),
-    });
-
-    // Set up SSE headers
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Connection', 'keep-alive');
-    res.flushHeaders();
-
-    // Use the reusable core function
-    const result = await runTestStreamCore({
-      testRun, test, project, persona,
-      onStreamChunk: async (chunk) => {
-        res.write(`data: ${JSON.stringify(chunk)}\n\n`);
-      }
-    });
-    // After stream, send analysis as a final SSE event
-    if (result && result.analysis) {
-      res.write(`data: ${JSON.stringify({ analysis: result.analysis })}\n\n`);
-    }
-    res.end();
-  } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
-  }
-};
 
 export const chatWithAgent = async (req: Request, res: Response) => {
   try {
