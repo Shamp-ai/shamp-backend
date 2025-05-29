@@ -27,6 +27,7 @@ export interface ITestRun extends Document {
   browserUseStatus?: string;
   browserUseCreatedAt?: Date;
   browserUseFinishedAt?: Date;
+  stepsWithScreenshots?: Array<any>;
 }
 
 const TestRunSchema: Schema = new Schema(
@@ -53,6 +54,7 @@ const TestRunSchema: Schema = new Schema(
     browserUseStatus: { type: String },
     browserUseCreatedAt: { type: Date },
     browserUseFinishedAt: { type: Date },
+    stepsWithScreenshots: { type: [Schema.Types.Mixed] },
   },
   { timestamps: true }
 );
