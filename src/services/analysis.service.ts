@@ -18,13 +18,28 @@ function extractBasicStats(agentOutput: string) {
  * Analyze a test run's agent output using LLM for insights and scoring.
  * Returns a rich object with all advanced metrics and insights.
  */
-export async function analyzeTestRunOutput(agentOutput: string, personaContext?: string, goals?: string[]) {
+export async function analyzeTestRunOutput(
+  agentOutput: string,
+  personaContext?: string,
+  goals?: string[],
+  steps?: Array<{ step: number; evaluation_previous_goal: string; next_goal: string; url: string; id: string }>
+) {
   const basicStats = extractBasicStats(agentOutput);
+  // Build step-by-step narrative for LLM context
+  const stepsNarrative = steps && steps.length
+    ? steps.map(
+        s => `Step ${s.step} (URL: ${s.url}):\n- Previous: ${s.evaluation_previous_goal}\n- Next: ${s.next_goal}`
+      ).join('\n\n')
+    : '';
+
   const prompt = `INSTRUCTIONS:
 You are an expert usability analyst. Analyze the following digital agent test run and output ONLY a valid JSON object as specified below. Do NOT include any explanations or extra text.
 
 PERSONA CONTEXT:
 ${personaContext || ''}
+
+AGENT STEPS:
+${stepsNarrative}
 
 AGENT OUTPUT:
 ${agentOutput}
@@ -149,16 +164,9 @@ EXAMPLES:
 
   // --- Per-step analysis ---
   let perStep = [];
-  // Try to split steps by 'Step X:' or 'Step X.'
-  const stepRegex = /(Step\s*\d+[:.])(.*?)(?=Step\s*\d+[:.]|$)/gis;
-  const steps = [];
-  let match;
-  while ((match = stepRegex.exec(agentOutput)) !== null) {
-    steps.push(match[0].trim());
-  }
-  if (steps.length > 0) {
-    for (const stepText of steps) {
-      const stepPrompt = `INSTRUCTIONS:\nYou are an expert usability analyst. For the following agent output step, analyze and return:\n{\n  "step": string,\n  "summary": string,\n  "sentiment": "positive" | "neutral" | "negative",\n  "issues": string[],\n  "frustrations": string[],\n  "blockers": string[]\n}\nSTEP OUTPUT:\n${stepText}`;
+  if (steps && steps.length > 0) {
+    for (const stepObj of steps) {
+      const stepPrompt = `INSTRUCTIONS:\nYou are an expert usability analyst. For the following agent step, analyze and return:\n{\n  "step": number,\n  "url": string,\n  "summary": string,\n  "sentiment": "positive" | "neutral" | "negative",\n  "issues": string[],\n  "frustrations": string[],\n  "blockers": string[]\n}\nSTEP CONTEXT:\nStep ${stepObj.step} (URL: ${stepObj.url}):\n- Previous: ${stepObj.evaluation_previous_goal}\n- Next: ${stepObj.next_goal}`;
       try {
         const stepResult = await openai.chat.completions.create({
           model: 'gpt-4.1',
@@ -167,10 +175,36 @@ EXAMPLES:
           temperature: 0.2,
           response_format: { type: 'json_object' }
         });
-        const stepObj = JSON.parse(stepResult.choices[0].message.content || '{}');
-        perStep.push(stepObj);
+        const parsedStep = JSON.parse(stepResult.choices[0].message.content || '{}');
+        perStep.push(parsedStep);
       } catch (e) {
-        perStep.push({ step: stepText, error: 'LLM error' });
+        perStep.push({ step: stepObj.step, error: 'LLM error' });
+      }
+    }
+  } else {
+    // fallback: regex split if no steps array
+    const stepRegex = /(Step\s*\d+[:.])(.*?)(?=Step\s*\d+[:.]|$)/gis;
+    const stepsText = [];
+    let match;
+    while ((match = stepRegex.exec(agentOutput)) !== null) {
+      stepsText.push(match[0].trim());
+    }
+    if (stepsText.length > 0) {
+      for (const stepText of stepsText) {
+        const stepPrompt = `INSTRUCTIONS:\nYou are an expert usability analyst. For the following agent output step, analyze and return:\n{\n  "step": string,\n  "summary": string,\n  "sentiment": "positive" | "neutral" | "negative",\n  "issues": string[],\n  "frustrations": string[],\n  "blockers": string[]\n}\nSTEP OUTPUT:\n${stepText}`;
+        try {
+          const stepResult = await openai.chat.completions.create({
+            model: 'gpt-4.1',
+            messages: [{ role: 'system', content: stepPrompt }],
+            max_tokens: 200,
+            temperature: 0.2,
+            response_format: { type: 'json_object' }
+          });
+          const stepObj = JSON.parse(stepResult.choices[0].message.content || '{}');
+          perStep.push(stepObj);
+        } catch (e) {
+          perStep.push({ step: stepText, error: 'LLM error' });
+        }
       }
     }
   }

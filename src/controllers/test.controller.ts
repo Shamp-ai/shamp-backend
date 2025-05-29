@@ -229,7 +229,8 @@ async function finalizeTestRun(
           const analysis = await analyzeTestRunOutput(
             typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
             personaContext,
-            persona && persona.goals ? persona.goals : []
+            persona && persona.goals ? persona.goals : [],
+            Array.isArray(taskDetails.steps) ? taskDetails.steps : undefined
           );
           testRun.analysis = analysis;
           // Set status based on analysis.success if present
