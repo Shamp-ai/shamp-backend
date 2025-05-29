@@ -312,11 +312,16 @@ async function finalizeTestRun(
       await testRun.save();
       // Optionally, create step artifacts from steps (if available)
       if (Array.isArray(testRun.browserUseSteps)) {
-        for (const step of testRun.browserUseSteps) {
+        // Use the screenshots array fetched above for mapping
+        const screenshotsArr = Array.isArray(screenshots) ? screenshots : [];
+        for (let i = 0; i < testRun.browserUseSteps.length; i++) {
+          const step = testRun.browserUseSteps[i];
+          const screenshotUrl = screenshotsArr[i] || null;
           const artifact = await Artifact.create({
             testRun: testRun._id,
             type: "step",
             metadata: step,
+            url: screenshotUrl, // Attach screenshot to step artifact
             createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
             source: "browseruse",
           });
