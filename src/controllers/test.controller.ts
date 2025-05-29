@@ -470,7 +470,12 @@ export const getTestRunStatus = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(id).populate('test persona');
     if (!testRun) return res.status(404).json({ error: "TestRun not found" });
     const artifacts = await Artifact.find({ testRun: id });
-    res.json({ testRun, artifacts, analysis: testRun.analysis });
+    res.json({
+      testRun,
+      artifacts,
+      analysis: testRun.analysis,
+      stepsWithScreenshots: testRun.stepsWithScreenshots || [],
+    });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -518,31 +523,6 @@ export const resumeTestRun = async (req: Request, res: Response) => {
     testRun.status = 'running';
     await testRun.save();
     res.json({ success: true, testRun });
-  } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
-  }
-};
-
-// Get all steps and their corresponding screenshots for a test run
-export const getTestRunStepsWithScreenshots = async (req: Request, res: Response) => {
-  try {
-    const testRunId = req.params.id || req.query.testRunId;
-    if (!testRunId) {
-      return res.status(400).json({ error: 'testRunId is required' });
-    }
-    const Artifact = (await import('../models/artifact.model')).default;
-    // Find all step artifacts for this test run, ordered by creation (or step number if available)
-    const stepArtifacts = await Artifact.find({
-      testRun: testRunId,
-      type: 'step',
-    }).sort({ createdAt: 1 });
-    // Map to desired output: { step: metadata, screenshot: url }
-    const stepsWithScreenshots = stepArtifacts.map(artifact => ({
-      step: artifact.metadata,
-      screenshot: artifact.url || null,
-      artifactId: artifact._id,
-    }));
-    res.json({ steps: stepsWithScreenshots });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
