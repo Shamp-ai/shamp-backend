@@ -224,6 +224,20 @@ async function finalizeTestRun(
             type: 'result',
             timestamp: new Date(),
           });
+          // Add each step as a memory (if steps exist)
+          if (Array.isArray(taskDetails.steps)) {
+            for (const step of taskDetails.steps) {
+              const stepText = `Step ${step.step} (URL: ${step.url}):\n- Previous: ${step.evaluation_previous_goal}\n- Next: ${step.next_goal}`;
+              await addMemory({
+                testId: test && test._id ? String(test._id) : '',
+                testRunId: testRun && testRun._id ? String(testRun._id) : '',
+                personaId: persona && persona._id ? String(persona._id) : '',
+                text: stepText,
+                type: 'step',
+                timestamp: new Date(),
+              });
+            }
+          }
           // Analyze the output and save to testRun.analysis
           const personaContext = buildPersonaContext(persona);
           const analysis = await analyzeTestRunOutput(
