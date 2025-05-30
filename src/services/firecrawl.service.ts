@@ -1,6 +1,8 @@
 // Firecrawl service for extracting UX/UI best practices
 import FirecrawlApp from '@mendable/firecrawl-js';
 import { firecrawlUxUiBestPracticesPrompt } from '../prompts/firecrawl.prompts';
+import { addBestPracticeMemory } from './firecrawlMemory.service';
+import UxUiBestPractice from '../models/uxUiBestPractice.model';
 
 const FIRECRAWL_API_KEY = process.env.FIRECRAWL_API_KEY;
 if (!FIRECRAWL_API_KEY) throw new Error('FIRECRAWL_API_KEY is not set');
@@ -60,4 +62,18 @@ export async function extractUxUiBestPractices(urls: string[] = TOP_UX_UI_URLS) 
     throw new Error((result as any).error);
   }
   return [];
+}
+
+/**
+ * Update the best practice memory collection from Firecrawl extraction.
+ * Clears old best practices and adds new ones with embeddings.
+ */
+export async function updateBestPracticeMemoryFromFirecrawl(urls: string[] = TOP_UX_UI_URLS) {
+  // Optionally clear old data
+  await UxUiBestPractice.deleteMany({});
+  const bestPractices = await extractUxUiBestPractices(urls);
+  for (const bp of bestPractices) {
+    await addBestPracticeMemory(bp);
+  }
+  return bestPractices.length;
 } 
