@@ -61,7 +61,7 @@ export async function extractUxUiBestPractices(urls: string[] = TOP_UX_UI_URLS) 
     },
     required: ["best_practices"]
   };
-  const result = await app.extract(urls, { prompt, schema });
+  const result = await app.extract(urls, { prompt, schema, enableWebSearch: true });
   if (result && (result as any).success && (result as any).data && (result as any).data.best_practices) {
     return (result as any).data.best_practices;
   }
