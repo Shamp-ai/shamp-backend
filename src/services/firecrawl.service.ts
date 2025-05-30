@@ -56,7 +56,14 @@ export async function extractUxUiBestPractices(urls: string[] = TOP_UX_UI_URLS) 
   };
   const result = await app.extract(urls, { prompt: firecrawlUxUiBestPracticesPrompt, schema, enableWebSearch: true });
   if (result && (result as any).success && (result as any).data && (result as any).data.best_practices) {
-    return (result as any).data.best_practices;
+    const bestPractices = (result as any).data.best_practices;
+    // Add each best practice to memory and collect the created docs
+    const docs = [];
+    for (const bp of bestPractices) {
+      const doc = await addBestPracticeMemory(bp);
+      docs.push(doc);
+    }
+    return docs;
   }
   if (result && !(result as any).success && (result as any).error) {
     throw new Error((result as any).error);
