@@ -8,6 +8,7 @@ import { addMemory, searchMemories, addChatMessage } from '../services/agentMemo
 import OpenAI from 'openai';
 import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask } from "../services/browseruse.service";
 import { personaTaskPrompt, overrideSystemMessagePrompt } from '../prompts/testrun.prompts';
+import { chatAgentPrompt } from '../prompts/chat.prompts';
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
 // Core function to start a Browser Use test and handle background polling
@@ -521,14 +522,14 @@ export const chatWithAgent = async (req: Request, res: Response) => {
       ? `You are chatting about a specific test run.`
       : `You are chatting about the overall test, which may include multiple runs.`;
 
-    const prompt = `
-${contextLine}
-You are ${personaName}${personaTraits ? ', ' + personaTraits : ''}.
-You just completed the following usability test: ${testDescription}.
-Here are some of your experiences during the test:\n${memories.map(m => `- ${m.text}`).join('\n')}
-The user asks: "${message}"
-Answer as the persona, referencing your experience.
-    `;
+    const prompt = chatAgentPrompt(
+      contextLine,
+      personaName,
+      personaTraits,
+      testDescription,
+      memories.map(m => ({ text: m.text })),
+      message
+    );
 
     // Get LLM response
     const completion = await openai.chat.completions.create({
