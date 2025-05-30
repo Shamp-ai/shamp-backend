@@ -435,15 +435,11 @@ function buildPersonaContext(persona: any): string {
 export const getTestRunStatus = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const testRun = await TestRun.findById(id).populate('test persona');
+    // Populate test, persona, and artifacts
+    const testRun = await TestRun.findById(id)
+      .populate('test persona artifacts');
     if (!testRun) return res.status(404).json({ error: "TestRun not found" });
-    const artifacts = await Artifact.find({ testRun: id });
-    res.json({
-      testRun,
-      artifacts,
-      analysis: testRun.analysis,
-      stepsWithScreenshots: testRun.stepsWithScreenshots || [],
-    });
+    res.json(testRun);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
