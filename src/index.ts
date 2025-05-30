@@ -10,6 +10,8 @@ import { startScheduledTestRunWorker } from './services/scheduledTestRun.service
 import testScheduleRoutes from "./routes/testSchedule.routes";
 import testRunRoutes from "./routes/testRun.routes";
 import testRoutes from "./routes/test.routes";
+import cron from 'node-cron';
+import { extractUxUiBestPractices } from './services/firecrawl.service';
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -58,4 +60,15 @@ connectDB().then(() => {
 });
 
 // Start the scheduled test run worker
-startScheduledTestRunWorker(); 
+startScheduledTestRunWorker();
+
+// Schedule to run every Sunday at 2am
+cron.schedule('0 2 * * 0', async () => {
+  try {
+    console.log('Running weekly UX/UI best practices extraction...');
+    await extractUxUiBestPractices();
+    console.log('Best practices updated.');
+  } catch (err) {
+    console.error('Error updating best practices:', err);
+  }
+}); 

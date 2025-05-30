@@ -57,6 +57,8 @@ export async function extractUxUiBestPractices(urls: string[] = TOP_UX_UI_URLS) 
   const result = await app.extract(urls, { prompt: firecrawlUxUiBestPracticesPrompt, schema, enableWebSearch: true });
   if (result && (result as any).success && (result as any).data && (result as any).data.best_practices) {
     const bestPractices = (result as any).data.best_practices;
+    // Delete old best practices only if extraction succeeded
+    await UxUiBestPractice.deleteMany({});
     // Add each best practice to memory and collect the created docs
     const docs = [];
     for (const bp of bestPractices) {
@@ -69,18 +71,4 @@ export async function extractUxUiBestPractices(urls: string[] = TOP_UX_UI_URLS) 
     throw new Error((result as any).error);
   }
   return [];
-}
-
-/**
- * Update the best practice memory collection from Firecrawl extraction.
- * Clears old best practices and adds new ones with embeddings.
- */
-export async function updateBestPracticeMemoryFromFirecrawl(urls: string[] = TOP_UX_UI_URLS) {
-  // Optionally clear old data
-  await UxUiBestPractice.deleteMany({});
-  const bestPractices = await extractUxUiBestPractices(urls);
-  for (const bp of bestPractices) {
-    await addBestPracticeMemory(bp);
-  }
-  return bestPractices.length;
 } 
