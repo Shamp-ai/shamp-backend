@@ -303,6 +303,7 @@ async function finalizeTestRun(
       }
       testRun.status = 'succeeded';
       testRun.finishedAt = new Date();
+      testRun.browserUseStatus = 'stopped';
       await testRun.save();
       recordingsProcessed = true;
       polling = false;
@@ -455,6 +456,7 @@ async function finalizeTestRun(
     }
     testRun.status = 'succeeded';
     testRun.finishedAt = new Date();
+    testRun.browserUseStatus = 'stopped';
     await testRun.save();
   }
 }
