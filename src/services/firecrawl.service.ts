@@ -20,14 +20,7 @@ export const TOP_UX_UI_URLS = [
   'https://www.smashingmagazine.com/category/design/',
   'https://www.digital.gov/resources',
   'https://lawsofux.com/articles/',
-  'https://uxchecklist.github.io/',
-  'https://uxplanet.org/',
-  'https://uxmovement.com/',
-  'https://www.uxmatters.com/',
-  'https://uxmag.com/',
-  'https://alistapart.com/',
-  'https://www.uxtweak.com/guides/',
-  'https://blog.uxtweak.com/'
+  'https://uxchecklist.github.io/'
 ];
 
 /**
@@ -78,8 +71,14 @@ export async function runExtractUxUiBestPracticesController(req: Request, res: R
   try {
     const docs = await extractUxUiBestPractices();
     res.json({ success: true, count: docs.length, docs });
-  } catch (err) {
-    const errorMsg = err instanceof Error ? err.message : String(err);
+  } catch (err: any) {
+    // Log the full error for debugging
+    console.error('Firecrawl extraction error:', err);
+    let errorMsg = err instanceof Error ? err.message : String(err);
+    // If error has a response with data (axios style), include it
+    if (err && err.response && err.response.data) {
+      errorMsg += ` | Response data: ${JSON.stringify(err.response.data)}`;
+    }
     res.status(500).json({ success: false, error: errorMsg });
   }
 } 
