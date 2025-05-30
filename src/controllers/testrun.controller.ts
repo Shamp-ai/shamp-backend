@@ -7,6 +7,7 @@ import TestRun from "../models/testrun.model";
 import { addMemory, searchMemories, addChatMessage } from '../services/agentMemory.service';
 import OpenAI from 'openai';
 import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask } from "../services/browseruse.service";
+import { personaTaskPrompt, overrideSystemMessagePrompt } from '../prompts/testrun.prompts';
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
 // Core function to start a Browser Use test and handle background polling
@@ -34,36 +35,9 @@ export async function runBrowserUseTestRunCore({ testId, userId }: { testId: str
       Object.entries(project.testCredentials).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
   }
 
-  const task = `
-You are now the persona: ${personaDesc}
-
-Your task is to visit the following website:
-${project.url}
-
-${loginStep ? loginStep + '\n' : ''}${test.description ? `Perform the following usability test: ${test.description}.` : "Perform the usability test as described."}
-
-As you perform this test, you must fully embody the persona.
-
-Narrate your thoughts, feelings, reactions, and reasoning at every step, as if you are truly this person.
-Be expressive and detailed, sharing your experience, challenges, surprises, and any emotions you encounter.
-
-If login credentials are provided, use them to log in.
-
-Focus on describing the experience from the persona's perspective, including what you notice, what you find easy or difficult, and how you feel about each part of the process.
-
-At the end, provide a detailed summary of what happened in the test, written in the first person as the persona, so a human can understand exactly what you went through.
-`;
-
-  // Compose a robust system message for overrideSystemMessage
-  const overrideSystemMessage = `
-You are to fully embody the assigned persona for this usability test.
-Never break character.
-Always think, act, and speak as the persona, using their background, goals, frustrations, and preferences to guide your actions and narration.
-Be highly expressive and detailed, describing your thoughts, feelings, and reasoning at every step.
-If login credentials are provided, use them.
-Your responses should always reflect the persona's perspective and experience, including emotions, challenges, and surprises.
-At the end, provide a detailed summary of the experience in the first person as the persona.
-`;
+  // Use prompt from prompts/testrun.prompts.ts
+  const task = personaTaskPrompt(personaDesc, project.url, loginStep, test.description || '');
+  const overrideSystemMessage = overrideSystemMessagePrompt();
 
   // Start Browser Use task
   let browserUseTask;
