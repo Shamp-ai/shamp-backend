@@ -42,7 +42,6 @@ export const createTest = async (req: Request, res: Response) => {
     res.status(500).json({ error: (err as Error).message });
   }
 };
-
 // Core function to start a Browser Use test and handle background polling
 export async function runBrowserUseTestCore({ testId, userId }: { testId: string, userId: string }) {
     // Fetch test, project, persona
@@ -545,4 +544,5 @@ export const resumeTestRun = async (req: Request, res: Response) => {
     res.status(500).json({ error: (err as Error).message });
   }
 };
+
 

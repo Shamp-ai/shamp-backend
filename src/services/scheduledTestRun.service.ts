@@ -3,7 +3,7 @@ import Test from '../models/test.model';
 import Project from '../models/project.model';
 import Persona from '../models/persona.model';
 import TestSchedule from '../models/testSchedule.model';
-import { runBrowserUseTestCore } from '../controllers/test.controller';
+import { runBrowserUseTestRunCore } from '../controllers/testrun.controller';
 import cron from 'node-cron';
 import cronParser from 'cron-parser';
 
@@ -31,7 +31,7 @@ export async function processScheduledTestRuns() {
       const persona = await Persona.findById(personaId);
       if (!persona) throw new Error('Persona not found');
       // Only use Browser Use for all tests
-      await runBrowserUseTestCore({ testId: String(run.test), userId: String(run.createdBy) });
+      await runBrowserUseTestRunCore({ testId: String(run.test), userId: String(run.createdBy) });
     } catch (err) {
       run.status = 'failed';
       run.error = (err as Error).message;

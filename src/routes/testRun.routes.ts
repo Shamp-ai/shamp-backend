@@ -1,23 +1,19 @@
 import express from 'express';
 import {
-  startTest,
+  startTestRun,
   chatWithAgent,
   stopTestRun,
   pauseTestRun,
   resumeTestRun,
   deleteTestRun,
-  createTest,
   getTestRunStatus
-} from '../controllers/test.controller';
+} from '../controllers/testrun.controller';
 import { requireAuth } from '../middleware/auth';
 
 const router = express.Router();
 
-// Create a test
-router.post('/', requireAuth, createTest);
-
 // Start a test run
-router.post('/start', requireAuth, startTest);
+router.post('/start', requireAuth, startTestRun);
 // Chat with agent about a test run
 router.post('/chat', requireAuth, chatWithAgent);
 // Cancel a running test run

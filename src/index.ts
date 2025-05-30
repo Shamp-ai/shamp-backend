@@ -9,6 +9,7 @@ import personaRoutes from "./routes/persona.routes";
 import { startScheduledTestRunWorker } from './services/scheduledTestRun.service';
 import testScheduleRoutes from "./routes/testSchedule.routes";
 import testRunRoutes from "./routes/testRun.routes";
+import testRoutes from "./routes/test.routes";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -24,7 +25,8 @@ app.use("/api/users", userRoutes);
 app.use("/api/projects", projectRoutes);
 app.use("/api/personas", personaRoutes);
 app.use("/api/schedules", testScheduleRoutes);
-app.use("/api/tests", testRunRoutes);
+app.use("/api/testruns", testRunRoutes);
+app.use("/api/tests", testRoutes);
 
 // Add email verification endpoint
 app.get("/api/auth/verify-email", async (req: Request, res: Response) => {
