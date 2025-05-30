@@ -1,5 +1,6 @@
 // Firecrawl service for extracting UX/UI best practices
 import FirecrawlApp from '@mendable/firecrawl-js';
+import { firecrawlUxUiBestPracticesPrompt } from '../prompts/firecrawl.prompts';
 
 const FIRECRAWL_API_KEY = process.env.FIRECRAWL_API_KEY;
 if (!FIRECRAWL_API_KEY) throw new Error('FIRECRAWL_API_KEY is not set');
@@ -26,16 +27,6 @@ export const TOP_UX_UI_URLS = [
   'https://blog.uxtweak.com/'
 ];
 
-const prompt = `
-Extract a list of UX/UI best practices, heuristics, and actionable guidelines from this page. 
-For each best practice, include:
-- A short title
-- A concise description
-- (If available) A direct quote or summary from the page
-- The URL
-Return as an array of objects with keys: title, description, quote, url.
-`;
-
 /**
  * Extract UX/UI best practices from a list of URLs using Firecrawl.
  * @param urls Array of URLs to extract from (defaults to TOP_UX_UI_URLS)
@@ -61,7 +52,7 @@ export async function extractUxUiBestPractices(urls: string[] = TOP_UX_UI_URLS) 
     },
     required: ["best_practices"]
   };
-  const result = await app.extract(urls, { prompt, schema, enableWebSearch: true });
+  const result = await app.extract(urls, { prompt: firecrawlUxUiBestPracticesPrompt, schema, enableWebSearch: true });
   if (result && (result as any).success && (result as any).data && (result as any).data.best_practices) {
     return (result as any).data.best_practices;
   }
