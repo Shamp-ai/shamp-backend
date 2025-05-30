@@ -214,9 +214,13 @@ async function finalizeTestRun(
           }
           // Analyze the output and save to testRun.analysis
           const personaContext = buildPersonaContext(persona);
+          const stepsWithContext = Array.isArray(testRun.browserUseSteps)
+            ? testRun.browserUseSteps.map((step) => ({ evaluation_previous_goal: step.evaluation_previous_goal }))
+            : undefined;
           const analysis = await analyzeTestRunOutput(
             typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
-            personaContext
+            personaContext,
+            stepsWithContext
           );
           testRun.analysis = analysis;
           // Set status based on analysis.success if present

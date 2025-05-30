@@ -17,12 +17,19 @@ function extractBasicStats(agentOutput: string) {
 /**
  * Analyze a test run's agent output using LLM for insights and scoring.
  * Returns a rich object with all advanced metrics and insights.
+ * Optionally accepts stepsWithContext for richer context.
  */
 export async function analyzeTestRunOutput(
   agentOutput: string,
-  personaContext?: string
+  personaContext?: string,
+  stepsWithContext?: Array<{ evaluation_previous_goal: string }>
 ) {
   const basicStats = extractBasicStats(agentOutput);
+
+  let stepsContext = '';
+  if (Array.isArray(stepsWithContext) && stepsWithContext.length > 0) {
+    stepsContext = stepsWithContext.map((s, i) => `Step ${i + 1} - Previous goal evaluation: ${s.evaluation_previous_goal}`).join('\n');
+  }
 
   const prompt = `INSTRUCTIONS:
 You are an expert usability analyst. Analyze the following digital agent test run and output ONLY a valid JSON object as specified below. Do NOT include any explanations or extra text.
@@ -32,6 +39,8 @@ ${personaContext || ''}
 
 AGENT OUTPUT:
 ${agentOutput}
+
+${stepsContext ? `STEPS CONTEXT:\n${stepsContext}\n` : ''}
 
 RESPONSE FORMAT:
 Return a single JSON object with ALL of these keys (never omit any key, use null, 0, or [] if not applicable):
@@ -48,7 +57,7 @@ Return a single JSON object with ALL of these keys (never omit any key, use null
   "backtracks": number, // Number of backtracks
   "personaAlignment": string, // Did actions align with persona goals?
   "improvementSuggestions": string[], // Up to 3 suggestions
-  "summary": string, // 2-3 sentence summary
+  "summary": string, // 2-3 sentence summary, written in FIRST PERSON as the persona
   "goalsAchieved": number, // Number of goals achieved
   "stepsCount": number, // Number of steps
   "errorsDetected": number // Number of errors
