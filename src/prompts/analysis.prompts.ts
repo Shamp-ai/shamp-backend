@@ -3,11 +3,16 @@
 export const analysisPrompt = (
   agentOutput: string,
   personaContext?: string,
-  stepsWithContext?: Array<{ evaluation_previous_goal: string }>
+  stepsWithContext?: Array<{ evaluation_previous_goal: string }>,
+  bestPractices?: Array<{ title: string; description: string; quote?: string; url: string }>
 ) => {
   let stepsContext = '';
   if (Array.isArray(stepsWithContext) && stepsWithContext.length > 0) {
     stepsContext = stepsWithContext.map((s, i) => `Step ${i + 1} - Previous goal evaluation: ${s.evaluation_previous_goal}`).join('\n');
+  }
+  let bestPracticesContext = '';
+  if (Array.isArray(bestPractices) && bestPractices.length > 0) {
+    bestPracticesContext = bestPractices.map((bp, i) => `Best Practice ${i + 1}: ${bp.title}\n${bp.description}${bp.quote ? `\nQuote: ${bp.quote}` : ''}`).join('\n\n');
   }
   return `
 # Your instructions as an expert usability analyst
@@ -16,11 +21,13 @@ export const analysisPrompt = (
 - Your job is to analyze the following usability test run, using all provided context, and return ONLY a valid JSON object as specified below. Do NOT include any explanations or extra text.
 
 # Your workflow:
-1) Carefully read the persona context, agent output, and steps context below.
+1) Carefully read the persona context, agent output, steps context, and the list of relevant UX/UI best practices below.
 2) Use your expertise to extract insights, identify issues, and assess the overall success of the test from the persona's perspective.
 3) For each required field in the JSON output, provide a thoughtful, evidence-based answer, even if the value is null, 0, or an empty array.
 4) Be objective, thorough, and concise. Do not omit any required key.
-5) Pay special attention to:
+5) Use the provided best practices as guiding principles to inform your analysis, suggestions, and reasoning. Do NOT cite or reference any URLs or sources. Instead, synthesize and apply the knowledge from these best practices as if it were your own expertise.
+6) Provide deep, actionable, and insightful feedback, drawing on both the test run context and your expert understanding of UX/UI best practices.
+7) Pay special attention to:
    - The clarity, correctness, and helpfulness of any text or instructions (copy), including spelling or grammar issues.
    - Whether the persona always understood where they were and what to do next (context).
    - How easy or difficult it was to interact with elements (interactions).
@@ -35,6 +42,8 @@ ${agentOutput}
 </agent_output>
 
 ${stepsContext ? `<steps_context>\n${stepsContext}\n</steps_context>` : ''}
+
+${bestPracticesContext ? `<best_practices>\n${bestPracticesContext}\n</best_practices>` : ''}
 
 # Output Format:
 Return a single JSON object with ALL of these keys (never omit any key, use null, 0, or [] if not applicable):

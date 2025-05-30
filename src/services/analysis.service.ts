@@ -1,5 +1,6 @@
 import OpenAI from 'openai';
 import { analysisPrompt } from '../prompts/analysis.prompts';
+import { searchBestPracticeMemories } from './firecrawlMemory.service';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
@@ -27,8 +28,17 @@ export async function analyzeTestRunOutput(
 ) {
   const basicStats = extractBasicStats(agentOutput);
 
-  // Use the new robust analysis prompt
-  const prompt = analysisPrompt(agentOutput, personaContext, stepsWithContext);
+  // Fetch relevant best practices for context
+  let bestPractices: any[] = [];
+  try {
+    const query = personaContext ? `${personaContext}\n${agentOutput}` : agentOutput;
+    bestPractices = await searchBestPracticeMemories({ query, topK: 5 });
+  } catch (err) {
+    bestPractices = [];
+  }
+
+  // Use the new robust analysis prompt, now with best practices
+  const prompt = analysisPrompt(agentOutput, personaContext, stepsWithContext, bestPractices);
 
   let llmAnalysis: any = {};
   let llmRaw = '';
