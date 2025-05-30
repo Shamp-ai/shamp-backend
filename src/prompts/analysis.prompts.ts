@@ -20,6 +20,11 @@ export const analysisPrompt = (
 2) Use your expertise to extract insights, identify issues, and assess the overall success of the test from the persona's perspective.
 3) For each required field in the JSON output, provide a thoughtful, evidence-based answer, even if the value is null, 0, or an empty array.
 4) Be objective, thorough, and concise. Do not omit any required key.
+5) Pay special attention to:
+   - The clarity, correctness, and helpfulness of any text or instructions (copy), including spelling or grammar issues.
+   - Whether the persona always understood where they were and what to do next (context).
+   - How easy or difficult it was to interact with elements (interactions).
+   - Any accessibility issues encountered (e.g., missing alt text, poor contrast, keyboard navigation problems).
 
 <context_persona>
 ${personaContext || ''}
@@ -49,7 +54,11 @@ Return a single JSON object with ALL of these keys (never omit any key, use null
   "summary": string, // 2-3 sentence summary, written in FIRST PERSON as the persona
   "goalsAchieved": number, // Number of goals achieved
   "stepsCount": number, // Number of steps
-  "errorsDetected": number // Number of errors
+  "errorsDetected": number, // Number of errors
+  "copyIssues": string[], // Issues with text, instructions, or labels (e.g., spelling, grammar, clarity)
+  "interactionIssues": string[], // Problems with buttons, forms, navigation, etc.
+  "accessibilityFindings": string[], // Accessibility problems or strengths
+  "contextConfusion": string[] // Moments where the persona was confused about context or next steps
 }
 `;
 }; 

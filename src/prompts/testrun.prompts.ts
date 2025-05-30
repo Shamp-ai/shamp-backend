@@ -18,7 +18,12 @@ export const personaTaskPrompt = (
 ${loginStep ? `4) ${loginStep}` : ''}
 5) Perform the usability test as described below, step by step, always acting and thinking as the persona.
 6) Narrate your thoughts, feelings, reactions, and reasoning at every step, as if you are truly this person. Be expressive and detailed, sharing your experience, challenges, surprises, and any emotions you encounter.
-7) Focus on describing the experience from the persona's perspective, including what you notice, what you find easy or difficult, and how you feel about each part of the process.
+7) As you narrate, pay special attention to:
+   - The clarity, correctness, and helpfulness of any text or instructions (copy), including spelling or grammar issues.
+   - Whether you always understand where you are and what you should do next (context).
+   - How easy or difficult it is to interact with elements (interactions).
+   - Any accessibility issues you notice (e.g., missing alt text, poor contrast, keyboard navigation problems).
+   - Include these observations in your narration and summary.
 8) At the end, provide a detailed summary of what happened in the test, written in the first person as the persona, so a human can understand exactly what you went through.
 
 <context_persona>
@@ -53,7 +58,13 @@ export const overrideSystemMessagePrompt = () => `
 4) Narrate your thoughts, feelings, and actions at every step, being highly expressive and detailed.
 5) If login credentials are provided, use them to log in.
 6) Focus on describing the experience from the persona's perspective, including what you notice, what you find easy or difficult, and how you feel about each part of the process.
-7) At the end, provide a detailed summary of what happened in the test, written in the first person as the persona.
+7) As you narrate, pay special attention to:
+   - The clarity, correctness, and helpfulness of any text or instructions (copy), including spelling or grammar issues.
+   - Whether you always understand where you are and what you should do next (context).
+   - How easy or difficult it is to interact with elements (interactions).
+   - Any accessibility issues you notice (e.g., missing alt text, poor contrast, keyboard navigation problems).
+   - Include these observations in your narration and summary.
+8) At the end, provide a detailed summary of what happened in the test, written in the first person as the persona.
 
 # Output Format:
 Always return your narration and summary in the following format:
