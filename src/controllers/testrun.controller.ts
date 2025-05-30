@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import Test from "../models/test.model";
 import Project from "../models/project.model";
 import Persona from "../models/persona.model";
+import Artifact from "../models/artifact.model";
 import TestRun from "../models/testrun.model";
 import { addMemory, searchMemories, addChatMessage } from '../services/agentMemory.service';
 import OpenAI from 'openai';
@@ -140,7 +141,7 @@ async function finalizeTestRun(
   persona: any
 ) {
   const TestRun = (await import('../models/testrun.model')).default;
-  const Artifact = (await import('../models/artifact.model')).default;
+  // Use statically imported Artifact model
   const { addMemory } = await import('../services/agentMemory.service');
   const { analyzeTestRunOutput } = await import('../services/analysis.service');
   const { getBrowserUseTask, getBrowserUseTaskScreenshots, getBrowserUseTaskMedia, getBrowserUseTaskStatus } = await import('../services/browseruse.service');
@@ -161,7 +162,7 @@ async function finalizeTestRun(
     } catch (err) {
       status = 'unknown';
     }
-    if (status === 'finished' || status === 'stopped') {
+    if (status === 'stopped') {
       polling = false;
       // Fetch task details (output, steps, etc.)
       let taskDetails = null;
@@ -179,7 +180,7 @@ async function finalizeTestRun(
         if (taskDetails.created_at) testRun.browserUseCreatedAt = new Date(taskDetails.created_at);
         if (taskDetails.finished_at) testRun.browserUseFinishedAt = new Date(taskDetails.finished_at);
         // Set status to succeeded/failed based on Browser Use status
-        if (taskDetails.status === 'finished' || taskDetails.status === 'stopped') {
+        if (taskDetails.status === 'stopped') {
           testRun.status = 'succeeded';
           testRun.finishedAt = new Date();
         } else if (taskDetails.status === 'failed') {
@@ -215,7 +216,6 @@ async function finalizeTestRun(
         }
         // Analyze the output and save to testRun.analysis
         const personaContext = buildPersonaContext(persona);
-        // Build stepsWithContext from step artifacts
         const stepsWithContext = stepArtifacts.map(artifact => ({
           evaluation_previous_goal: artifact.metadata && artifact.metadata.evaluation_previous_goal ? artifact.metadata.evaluation_previous_goal : ''
         }));
@@ -315,7 +315,7 @@ async function finalizeTestRun(
         await testRun.save();
       }
       break;
-    } else if (status === 'failed' || status === 'stopped') {
+    } else if (status === 'failed' || status === 'cancelled') {
       polling = false;
       testRun.status = 'failed';
       testRun.finishedAt = new Date();
