@@ -153,6 +153,11 @@ async function finalizeTestRun(
   let testRun = await TestRun.findById(testRunId);
   if (!testRun) return;
 
+  let screenshotsProcessed = false;
+  let stepsProcessed = false;
+  let recordingsProcessed = false;
+  let analysisProcessed = false;
+
   while (polling && attempts < maxAttempts) {
     attempts++;
     let status = 'unknown';
@@ -162,8 +167,12 @@ async function finalizeTestRun(
     } catch (err) {
       status = 'unknown';
     }
-    if (status === 'stopped') {
-      polling = false;
+    // Always fetch the latest testRun from DB
+    testRun = await TestRun.findById(testRunId);
+    if (!testRun) return;
+
+    // PHASE 1: Process screenshots/steps/analysis if status is finished and not yet processed
+    if (status === 'finished' && (!screenshotsProcessed || !stepsProcessed || !analysisProcessed)) {
       // Fetch task details (output, steps, etc.)
       let taskDetails = null;
       try {
@@ -179,17 +188,9 @@ async function finalizeTestRun(
         testRun.browserUseBrowserData = taskDetails.browser_data || null;
         if (taskDetails.created_at) testRun.browserUseCreatedAt = new Date(taskDetails.created_at);
         if (taskDetails.finished_at) testRun.browserUseFinishedAt = new Date(taskDetails.finished_at);
-        // Set status to succeeded/failed based on Browser Use status
-        if (taskDetails.status === 'stopped') {
-          testRun.status = 'succeeded';
-          testRun.finishedAt = new Date();
-        } else if (taskDetails.status === 'failed') {
-          testRun.status = 'failed';
-          testRun.finishedAt = new Date();
-        }
         await testRun.save();
         // Add result memory if output exists
-        if (taskDetails.output) {
+        if (taskDetails.output && !analysisProcessed) {
           await addMemory({
             testId: test && test._id ? String(test._id) : '',
             testRunId: testRun && testRun._id ? String(testRun._id) : '',
@@ -199,70 +200,107 @@ async function finalizeTestRun(
             timestamp: new Date(),
           });
         }
-        // Add each step as a memory from step artifacts
-        const stepArtifacts = await Artifact.find({ testRun: testRun._id, type: 'step' });
-        for (const artifact of stepArtifacts) {
-          const stepText = artifact.metadata && artifact.metadata.evaluation_previous_goal ? artifact.metadata.evaluation_previous_goal : '';
-          if (stepText) {
-            await addMemory({
-              testId: test && test._id ? String(test._id) : '',
-              testRunId: testRun && testRun._id ? String(testRun._id) : '',
-              personaId: persona && persona._id ? String(persona._id) : '',
-              text: stepText,
-              type: 'step',
-              timestamp: artifact.createdAt || new Date(),
-            });
+        // Screenshots
+        if (!screenshotsProcessed) {
+          let screenshots = [];
+          try {
+            const screenshotsData = await getBrowserUseTaskScreenshots(testRun.browserUseTaskId ?? '');
+            if (Array.isArray(screenshotsData)) {
+              screenshots = screenshotsData;
+            } else if (screenshotsData && Array.isArray(screenshotsData.screenshots)) {
+              screenshots = screenshotsData.screenshots;
+            }
+          } catch (err) {
+            screenshots = [];
+          }
+          for (const url of screenshots) {
+            try {
+              const artifact = await Artifact.create({
+                testRun: testRun._id,
+                type: "screenshot",
+                url: url ?? '',
+                createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
+                source: "browseruse",
+              });
+              testRun.artifacts.push(artifact._id);
+            } catch (err) {}
+          }
+          await testRun.save();
+          screenshotsProcessed = true;
+        }
+        // Steps
+        if (!stepsProcessed && Array.isArray(testRun.browserUseSteps)) {
+          const screenshotsArr = await Artifact.find({ testRun: testRun._id, type: 'screenshot' });
+          for (let i = 0; i < testRun.browserUseSteps.length; i++) {
+            const step = testRun.browserUseSteps[i];
+            const screenshotUrl = screenshotsArr[i] ? screenshotsArr[i].url : null;
+            try {
+              const artifact = await Artifact.create({
+                testRun: testRun._id,
+                type: "step",
+                metadata: step,
+                url: screenshotUrl, // Attach screenshot to step artifact
+                createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
+                source: "browseruse",
+              });
+              testRun.artifacts.push(artifact._id);
+            } catch (err) {}
+          }
+          // Build stepsWithScreenshots array and store on testRun
+          testRun.stepsWithScreenshots = testRun.browserUseSteps.map((step, i) => ({
+            step,
+            screenshot: screenshotsArr[i] ? screenshotsArr[i].url : null,
+          }));
+          await testRun.save();
+          stepsProcessed = true;
+        }
+        // Step memories
+        if (stepsProcessed) {
+          const stepArtifacts = await Artifact.find({ testRun: testRun._id, type: 'step' });
+          for (const artifact of stepArtifacts) {
+            const stepText = artifact.metadata && artifact.metadata.evaluation_previous_goal ? artifact.metadata.evaluation_previous_goal : '';
+            if (stepText) {
+              await addMemory({
+                testId: test && test._id ? String(test._id) : '',
+                testRunId: testRun && testRun._id ? String(testRun._id) : '',
+                personaId: persona && persona._id ? String(persona._id) : '',
+                text: stepText,
+                type: 'step',
+                timestamp: artifact.createdAt || new Date(),
+              });
+            }
           }
         }
-        // Analyze the output and save to testRun.analysis
-        const personaContext = buildPersonaContext(persona);
-        const stepsWithContext = stepArtifacts.map(artifact => ({
-          evaluation_previous_goal: artifact.metadata && artifact.metadata.evaluation_previous_goal ? artifact.metadata.evaluation_previous_goal : ''
-        }));
-        const analysis = await analyzeTestRunOutput(
-          typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
-          personaContext,
-          stepsWithContext
-        );
-        testRun.analysis = analysis;
-        // Set status based on analysis.success if present
-        if (analysis && typeof analysis.success === 'string') {
-          if (analysis.success === 'yes') {
-            testRun.status = 'succeeded';
-            testRun.finishedAt = new Date();
-          } else if (analysis.success === 'partial' || analysis.success === 'no') {
-            testRun.status = 'failed';
-            testRun.finishedAt = new Date();
+        // Analysis
+        if (!analysisProcessed && taskDetails.output) {
+          const stepArtifacts = await Artifact.find({ testRun: testRun._id, type: 'step' });
+          const personaContext = buildPersonaContext(persona);
+          const stepsWithContext = stepArtifacts.map(artifact => ({
+            evaluation_previous_goal: artifact.metadata && artifact.metadata.evaluation_previous_goal ? artifact.metadata.evaluation_previous_goal : ''
+          }));
+          const analysis = await analyzeTestRunOutput(
+            typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
+            personaContext,
+            stepsWithContext
+          );
+          testRun.analysis = analysis;
+          // Set status based on analysis.success if present
+          if (analysis && typeof analysis.success === 'string') {
+            if (analysis.success === 'yes') {
+              testRun.status = 'succeeded';
+              testRun.finishedAt = new Date();
+            } else if (analysis.success === 'partial' || analysis.success === 'no') {
+              testRun.status = 'failed';
+              testRun.finishedAt = new Date();
+            }
           }
+          await testRun.save();
+          analysisProcessed = true;
         }
-        await testRun.save();
       }
-      // Fetch screenshots and create screenshot artifacts
-      let screenshots = [];
-      try {
-        const screenshotsData = await getBrowserUseTaskScreenshots(testRun.browserUseTaskId ?? '');
-        if (Array.isArray(screenshotsData)) {
-          screenshots = screenshotsData;
-        } else if (screenshotsData && Array.isArray(screenshotsData.screenshots)) {
-          screenshots = screenshotsData.screenshots;
-        }
-      } catch (err) {
-        screenshots = [];
-      }
-      for (const url of screenshots) {
-        try {
-          const artifact = await Artifact.create({
-            testRun: testRun._id,
-            type: "screenshot",
-            url: url ?? '',
-            createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
-            source: "browseruse",
-          });
-          testRun.artifacts.push(artifact._id);
-        } catch (err) {}
-      }
-      await testRun.save();
-      // Fetch media (recordings) and create recording artifacts
+    }
+    // PHASE 2: Process recordings if status is stopped and not yet processed
+    if (status === 'stopped' && !recordingsProcessed) {
       let media = [];
       try {
         const mediaData = await getBrowserUseTaskMedia(testRun.browserUseTaskId ?? '');
@@ -288,13 +326,68 @@ async function finalizeTestRun(
           testRun.artifacts.push(artifact._id);
         } catch (err) {}
       }
+      testRun.status = 'succeeded';
+      testRun.finishedAt = new Date();
       await testRun.save();
-      // Optionally, create step artifacts from steps (if available)
-      if (Array.isArray(testRun.browserUseSteps)) {
-        const screenshotsArr = Array.isArray(screenshots) ? screenshots : [];
+      recordingsProcessed = true;
+      polling = false;
+      break;
+    } else if (status === 'failed' || status === 'cancelled') {
+      polling = false;
+      testRun.status = 'failed';
+      testRun.finishedAt = new Date();
+      await testRun.save();
+      break;
+    }
+    // Wait before next poll
+    await new Promise(resolve => setTimeout(resolve, pollInterval));
+  }
+
+  // FINAL CHECK: After polling, ensure all artifacts are fetched
+  testRun = await TestRun.findById(testRunId);
+  if (!testRun) return;
+  // If screenshots/steps/analysis not processed, do it now
+  if (!screenshotsProcessed || !stepsProcessed || !analysisProcessed) {
+    let taskDetails = null;
+    try {
+      taskDetails = await getBrowserUseTask(testRun.browserUseTaskId ?? '');
+    } catch (err) {
+      taskDetails = null;
+    }
+    if (taskDetails) {
+      // Screenshots
+      if (!screenshotsProcessed) {
+        let screenshots = [];
+        try {
+          const screenshotsData = await getBrowserUseTaskScreenshots(testRun.browserUseTaskId ?? '');
+          if (Array.isArray(screenshotsData)) {
+            screenshots = screenshotsData;
+          } else if (screenshotsData && Array.isArray(screenshotsData.screenshots)) {
+            screenshots = screenshotsData.screenshots;
+          }
+        } catch (err) {
+          screenshots = [];
+        }
+        for (const url of screenshots) {
+          try {
+            const artifact = await Artifact.create({
+              testRun: testRun._id,
+              type: "screenshot",
+              url: url ?? '',
+              createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
+              source: "browseruse",
+            });
+            testRun.artifacts.push(artifact._id);
+          } catch (err) {}
+        }
+        await testRun.save();
+      }
+      // Steps
+      if (!stepsProcessed && Array.isArray(testRun.browserUseSteps)) {
+        const screenshotsArr = await Artifact.find({ testRun: testRun._id, type: 'screenshot' });
         for (let i = 0; i < testRun.browserUseSteps.length; i++) {
           const step = testRun.browserUseSteps[i];
-          const screenshotUrl = screenshotsArr[i] || null;
+          const screenshotUrl = screenshotsArr[i] ? screenshotsArr[i].url : null;
           try {
             const artifact = await Artifact.create({
               testRun: testRun._id,
@@ -310,20 +403,84 @@ async function finalizeTestRun(
         // Build stepsWithScreenshots array and store on testRun
         testRun.stepsWithScreenshots = testRun.browserUseSteps.map((step, i) => ({
           step,
-          screenshot: screenshotsArr[i] || null,
+          screenshot: screenshotsArr[i] ? screenshotsArr[i].url : null,
         }));
         await testRun.save();
       }
-      break;
-    } else if (status === 'failed' || status === 'cancelled') {
-      polling = false;
-      testRun.status = 'failed';
-      testRun.finishedAt = new Date();
-      await testRun.save();
-      break;
+      // Step memories
+      if (stepsProcessed) {
+        const stepArtifacts = await Artifact.find({ testRun: testRun._id, type: 'step' });
+        for (const artifact of stepArtifacts) {
+          const stepText = artifact.metadata && artifact.metadata.evaluation_previous_goal ? artifact.metadata.evaluation_previous_goal : '';
+          if (stepText) {
+            await addMemory({
+              testId: test && test._id ? String(test._id) : '',
+              testRunId: testRun && testRun._id ? String(testRun._id) : '',
+              personaId: persona && persona._id ? String(persona._id) : '',
+              text: stepText,
+              type: 'step',
+              timestamp: artifact.createdAt || new Date(),
+            });
+          }
+        }
+      }
+      // Analysis
+      if (!analysisProcessed && taskDetails.output) {
+        const stepArtifacts = await Artifact.find({ testRun: testRun._id, type: 'step' });
+        const personaContext = buildPersonaContext(persona);
+        const stepsWithContext = stepArtifacts.map(artifact => ({
+          evaluation_previous_goal: artifact.metadata && artifact.metadata.evaluation_previous_goal ? artifact.metadata.evaluation_previous_goal : ''
+        }));
+        const analysis = await analyzeTestRunOutput(
+          typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
+          personaContext,
+          stepsWithContext
+        );
+        testRun.analysis = analysis;
+        // Set status based on analysis.success if present
+        if (analysis && typeof analysis.success === 'string') {
+          if (analysis.success === 'yes') {
+            testRun.status = 'succeeded';
+            testRun.finishedAt = new Date();
+          } else if (analysis.success === 'partial' || analysis.success === 'no') {
+            testRun.status = 'failed';
+            testRun.finishedAt = new Date();
+          }
+        }
+        await testRun.save();
+      }
     }
-    // Wait before next poll
-    await new Promise(resolve => setTimeout(resolve, pollInterval));
+  }
+  // If recordings not processed, do it now
+  if (!recordingsProcessed) {
+    let media = [];
+    try {
+      const mediaData = await getBrowserUseTaskMedia(testRun.browserUseTaskId ?? '');
+      if (Array.isArray(mediaData)) {
+        media = mediaData;
+      } else if (mediaData && Array.isArray(mediaData.media)) {
+        media = mediaData.media;
+      } else if (mediaData && Array.isArray(mediaData.recordings)) {
+        media = mediaData.recordings;
+      }
+    } catch (err) {
+      media = [];
+    }
+    for (const url of media) {
+      try {
+        const artifact = await Artifact.create({
+          testRun: testRun._id,
+          type: "recording",
+          url: url ?? '',
+          createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
+          source: "browseruse",
+        });
+        testRun.artifacts.push(artifact._id);
+      } catch (err) {}
+    }
+    testRun.status = 'succeeded';
+    testRun.finishedAt = new Date();
+    await testRun.save();
   }
 }
 
