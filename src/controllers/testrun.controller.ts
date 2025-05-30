@@ -269,6 +269,8 @@ async function finalizeTestRun(
           media = mediaData;
         } else if (mediaData && Array.isArray(mediaData.media)) {
           media = mediaData.media;
+        } else if (mediaData && Array.isArray(mediaData.recordings)) {
+          media = mediaData.recordings;
         }
       } catch (err) {
         media = [];
