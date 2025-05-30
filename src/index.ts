@@ -11,12 +11,15 @@ import testScheduleRoutes from "./routes/testSchedule.routes";
 import testRunRoutes from "./routes/testRun.routes";
 import testRoutes from "./routes/test.routes";
 import cron from 'node-cron';
-import { extractUxUiBestPractices } from './services/firecrawl.service';
+import { extractUxUiBestPractices, runExtractUxUiBestPracticesController } from './services/firecrawl.service';
 
 const app = express();
 const PORT = process.env.PORT || 4000;
 
 app.use(express.json());
+
+// Quick test route for extracting best practices
+app.post('/api/firecrawl/extract-best-practices', runExtractUxUiBestPracticesController);
 
 app.get("/health", (_req: Request, res: Response) => {
   res.status(200).json({ status: "ok" });

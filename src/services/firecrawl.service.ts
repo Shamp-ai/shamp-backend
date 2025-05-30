@@ -3,6 +3,7 @@ import FirecrawlApp from '@mendable/firecrawl-js';
 import { firecrawlUxUiBestPracticesPrompt } from '../prompts/firecrawl.prompts';
 import { addBestPracticeMemory } from './firecrawlMemory.service';
 import UxUiBestPractice from '../models/uxUiBestPractice.model';
+import { Request, Response } from 'express';
 
 const FIRECRAWL_API_KEY = process.env.FIRECRAWL_API_KEY;
 if (!FIRECRAWL_API_KEY) throw new Error('FIRECRAWL_API_KEY is not set');
@@ -71,4 +72,14 @@ export async function extractUxUiBestPractices(urls: string[] = TOP_UX_UI_URLS) 
     throw new Error((result as any).error);
   }
   return [];
+}
+
+export async function runExtractUxUiBestPracticesController(req: Request, res: Response) {
+  try {
+    const docs = await extractUxUiBestPractices();
+    res.json({ success: true, count: docs.length, docs });
+  } catch (err) {
+    const errorMsg = err instanceof Error ? err.message : String(err);
+    res.status(500).json({ success: false, error: errorMsg });
+  }
 } 
