@@ -19,11 +19,15 @@ async function getCollection() {
   return client.db(DB_NAME).collection(COLLECTION);
 }
 
+/**
+ * Add a memory (context, result, or step) to the memory store.
+ * For step memories, pass only the evaluation_previous_goal as the text.
+ */
 export async function addMemory({ testId, testRunId, personaId, text, type, timestamp }: {
   testId: string;
   testRunId: string;
   personaId: string;
-  text: string;
+  text: string; // For step, this should be evaluation_previous_goal
   type?: string;
   timestamp?: Date;
 }) {

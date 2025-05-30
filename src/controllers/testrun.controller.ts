@@ -2,7 +2,6 @@ import { Request, Response } from "express";
 import Test from "../models/test.model";
 import Project from "../models/project.model";
 import Persona from "../models/persona.model";
-import Artifact from "../models/artifact.model";
 import TestRun from "../models/testrun.model";
 import { addMemory, searchMemories, addChatMessage } from '../services/agentMemory.service';
 import OpenAI from 'openai';
@@ -198,43 +197,45 @@ async function finalizeTestRun(
             type: 'result',
             timestamp: new Date(),
           });
-          // Add each step as a memory (if steps exist)
-          if (Array.isArray(taskDetails.steps)) {
-            for (const step of taskDetails.steps) {
-              const stepText = `Step ${step.step} (URL: ${step.url}):\n- Previous: ${step.evaluation_previous_goal}\n- Next: ${step.next_goal}`;
-              await addMemory({
-                testId: test && test._id ? String(test._id) : '',
-                testRunId: testRun && testRun._id ? String(testRun._id) : '',
-                personaId: persona && persona._id ? String(persona._id) : '',
-                text: stepText,
-                type: 'step',
-                timestamp: new Date(),
-              });
-            }
-          }
-          // Analyze the output and save to testRun.analysis
-          const personaContext = buildPersonaContext(persona);
-          const stepsWithContext = Array.isArray(testRun.browserUseSteps)
-            ? testRun.browserUseSteps.map((step) => ({ evaluation_previous_goal: step.evaluation_previous_goal }))
-            : undefined;
-          const analysis = await analyzeTestRunOutput(
-            typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
-            personaContext,
-            stepsWithContext
-          );
-          testRun.analysis = analysis;
-          // Set status based on analysis.success if present
-          if (analysis && typeof analysis.success === 'string') {
-            if (analysis.success === 'yes') {
-              testRun.status = 'succeeded';
-              testRun.finishedAt = new Date();
-            } else if (analysis.success === 'partial' || analysis.success === 'no') {
-              testRun.status = 'failed';
-              testRun.finishedAt = new Date();
-            }
-          }
-          await testRun.save();
         }
+        // Add each step as a memory from step artifacts
+        const stepArtifacts = await Artifact.find({ testRun: testRun._id, type: 'step' });
+        for (const artifact of stepArtifacts) {
+          const stepText = artifact.metadata && artifact.metadata.evaluation_previous_goal ? artifact.metadata.evaluation_previous_goal : '';
+          if (stepText) {
+            await addMemory({
+              testId: test && test._id ? String(test._id) : '',
+              testRunId: testRun && testRun._id ? String(testRun._id) : '',
+              personaId: persona && persona._id ? String(persona._id) : '',
+              text: stepText,
+              type: 'step',
+              timestamp: artifact.createdAt || new Date(),
+            });
+          }
+        }
+        // Analyze the output and save to testRun.analysis
+        const personaContext = buildPersonaContext(persona);
+        // Build stepsWithContext from step artifacts
+        const stepsWithContext = stepArtifacts.map(artifact => ({
+          evaluation_previous_goal: artifact.metadata && artifact.metadata.evaluation_previous_goal ? artifact.metadata.evaluation_previous_goal : ''
+        }));
+        const analysis = await analyzeTestRunOutput(
+          typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
+          personaContext,
+          stepsWithContext
+        );
+        testRun.analysis = analysis;
+        // Set status based on analysis.success if present
+        if (analysis && typeof analysis.success === 'string') {
+          if (analysis.success === 'yes') {
+            testRun.status = 'succeeded';
+            testRun.finishedAt = new Date();
+          } else if (analysis.success === 'partial' || analysis.success === 'no') {
+            testRun.status = 'failed';
+            testRun.finishedAt = new Date();
+          }
+        }
+        await testRun.save();
       }
       // Fetch screenshots and create screenshot artifacts
       let screenshots = [];
