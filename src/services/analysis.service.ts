@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { analysisPrompt } from '../prompts/analysis.prompts';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
@@ -26,43 +27,8 @@ export async function analyzeTestRunOutput(
 ) {
   const basicStats = extractBasicStats(agentOutput);
 
-  let stepsContext = '';
-  if (Array.isArray(stepsWithContext) && stepsWithContext.length > 0) {
-    stepsContext = stepsWithContext.map((s, i) => `Step ${i + 1} - Previous goal evaluation: ${s.evaluation_previous_goal}`).join('\n');
-  }
-
-  const prompt = `INSTRUCTIONS:
-You are an expert usability analyst. Analyze the following digital agent test run and output ONLY a valid JSON object as specified below. Do NOT include any explanations or extra text.
-
-PERSONA CONTEXT:
-${personaContext || ''}
-
-AGENT OUTPUT:
-${agentOutput}
-
-${stepsContext ? `STEPS CONTEXT:\n${stepsContext}\n` : ''}
-
-RESPONSE FORMAT:
-Return a single JSON object with ALL of these keys (never omit any key, use null, 0, or [] if not applicable):
-{
-  "success": "yes" | "partial" | "no", // Was the task completed?
-  "sentiment": "positive" | "neutral" | "negative", // Overall sentiment
-  "sentimentConfidence": number, // 0-1
-  "emotion": string, // e.g., frustration, satisfaction
-  "frustrations": string[], // List of frustrations
-  "blockers": string[], // List of blockers
-  "uiIssues": string[], // UI/UX issues
-  "accessibilityIssues": string[], // Accessibility issues
-  "helpRequests": number, // Number of help requests
-  "backtracks": number, // Number of backtracks
-  "personaAlignment": string, // Did actions align with persona goals?
-  "improvementSuggestions": string[], // Up to 3 suggestions
-  "summary": string, // 2-3 sentence summary, written in FIRST PERSON as the persona
-  "goalsAchieved": number, // Number of goals achieved
-  "stepsCount": number, // Number of steps
-  "errorsDetected": number // Number of errors
-}
-`;
+  // Use the new robust analysis prompt
+  const prompt = analysisPrompt(agentOutput, personaContext, stepsWithContext);
 
   let llmAnalysis: any = {};
   let llmRaw = '';
