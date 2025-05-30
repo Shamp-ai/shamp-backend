@@ -61,6 +61,10 @@ export async function getBrowserUseTask(taskId: string) {
 // Get task status (status only)
 export async function getBrowserUseTaskStatus(taskId: string) {
   const response = await axios.get(`${BASE_URL}/task/${taskId}/status`, { headers: getHeaders() });
+  // If the response is a string, wrap it in an object
+  if (typeof response.data === 'string') {
+    return { status: response.data };
+  }
   return response.data;
 }
 
