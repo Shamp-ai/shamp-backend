@@ -6,7 +6,8 @@ import {
   pauseTestRun,
   resumeTestRun,
   deleteTestRun,
-  createTest
+  createTest,
+  getTestRunStatus
 } from '../controllers/test.controller';
 import { requireAuth } from '../middleware/auth';
 
@@ -25,5 +26,8 @@ router.patch('/:id/pause', requireAuth, pauseTestRun);
 router.patch('/:id/resume', requireAuth, resumeTestRun);
 // Delete a test run
 router.delete('/:id', requireAuth, deleteTestRun);
+
+// Get the status, artifacts, and analysis of a test run
+router.get('/:id/status', requireAuth, getTestRunStatus);
 
 export default router; 
