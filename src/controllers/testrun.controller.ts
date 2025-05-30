@@ -159,10 +159,8 @@ async function finalizeTestRun(
     try {
       const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId ?? '');
       if (statusData && statusData.status) status = statusData.status;
-      console.log(`[finalizeTestRun] Poll attempt ${attempts}: status =`, status);
     } catch (err) {
       status = 'unknown';
-      console.error('[finalizeTestRun] Error fetching Browser Use status:', err);
     }
     if (status === 'finished' || status === 'stopped') {
       polling = false;
@@ -170,10 +168,8 @@ async function finalizeTestRun(
       let taskDetails = null;
       try {
         taskDetails = await getBrowserUseTask(testRun.browserUseTaskId ?? '');
-        console.log('[finalizeTestRun] Task details:', taskDetails);
       } catch (err) {
         taskDetails = null;
-        console.error('[finalizeTestRun] Error fetching Browser Use task details:', err);
       }
       if (taskDetails) {
         testRun.browserUseLiveUrl = taskDetails.live_url || taskDetails.liveUrl || null;
@@ -247,10 +243,8 @@ async function finalizeTestRun(
         } else if (screenshotsData && Array.isArray(screenshotsData.screenshots)) {
           screenshots = screenshotsData.screenshots;
         }
-        console.log('[finalizeTestRun] Screenshots:', screenshots);
       } catch (err) {
         screenshots = [];
-        console.error('[finalizeTestRun] Error fetching screenshots:', err);
       }
       for (const url of screenshots) {
         try {
@@ -262,9 +256,7 @@ async function finalizeTestRun(
             source: "browseruse",
           });
           testRun.artifacts.push(artifact._id);
-        } catch (err) {
-          console.error('[finalizeTestRun] Error creating screenshot artifact:', err);
-        }
+        } catch (err) {}
       }
       await testRun.save();
       // Fetch media (recordings) and create recording artifacts
@@ -276,10 +268,8 @@ async function finalizeTestRun(
         } else if (mediaData && Array.isArray(mediaData.media)) {
           media = mediaData.media;
         }
-        console.log('[finalizeTestRun] Media:', media);
       } catch (err) {
         media = [];
-        console.error('[finalizeTestRun] Error fetching media:', err);
       }
       for (const url of media) {
         try {
@@ -291,9 +281,7 @@ async function finalizeTestRun(
             source: "browseruse",
           });
           testRun.artifacts.push(artifact._id);
-        } catch (err) {
-          console.error('[finalizeTestRun] Error creating recording artifact:', err);
-        }
+        } catch (err) {}
       }
       await testRun.save();
       // Optionally, create step artifacts from steps (if available)
@@ -312,9 +300,7 @@ async function finalizeTestRun(
               source: "browseruse",
             });
             testRun.artifacts.push(artifact._id);
-          } catch (err) {
-            console.error('[finalizeTestRun] Error creating step artifact:', err);
-          }
+          } catch (err) {}
         }
         // Build stepsWithScreenshots array and store on testRun
         testRun.stepsWithScreenshots = testRun.browserUseSteps.map((step, i) => ({
