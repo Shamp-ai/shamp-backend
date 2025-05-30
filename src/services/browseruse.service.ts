@@ -29,7 +29,8 @@ export async function runBrowserUseTask({
   extendSystemMessage,
   overrideSystemMessage,
   messageContext,
-  // Add more options as needed
+  browserSettings, // Pass browser settings (e.g., { user_data_dir: null })
+  agentSettings,   // Pass agent settings if needed
 }: {
   task: string;
   model?: string;
@@ -37,7 +38,8 @@ export async function runBrowserUseTask({
   extendSystemMessage?: string;
   overrideSystemMessage?: string;
   messageContext?: string;
-  // Add more options as needed
+  browserSettings?: any; // e.g., { user_data_dir: null } for fresh session
+  agentSettings?: any;
 }) {
   const payload: any = {
     task,
@@ -46,8 +48,10 @@ export async function runBrowserUseTask({
   };
   applySystemMessageOptions(payload, extendSystemMessage, overrideSystemMessage);
   if (messageContext) payload.message_context = messageContext;
-  // Add more options as needed
+  if (browserSettings) payload.browser_settings = browserSettings;
+  if (agentSettings) payload.agent_settings = agentSettings;
 
+  // To guarantee a fresh session, pass browserSettings: { user_data_dir: null }
   const response = await axios.post(`${BASE_URL}/run-task`, payload, { headers: getHeaders() });
   return response.data; // Contains taskId, live_url, etc.
 }

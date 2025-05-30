@@ -68,7 +68,7 @@ At the end, provide a detailed summary of the experience in the first person as 
   // Start Browser Use task
   let browserUseTask;
   try {
-    browserUseTask = await runBrowserUseTask({ task, overrideSystemMessage });
+    browserUseTask = await runBrowserUseTask({ task, overrideSystemMessage, browserSettings: { user_data_dir: null } });
   } catch (err) {
     throw new Error("Failed to start Browser Use task: " + (err as Error).message);
   }
