@@ -93,7 +93,7 @@ export const betterAuthService = {
           firstName,
           lastName,
           profilePicture,
-          role: 'admin',
+          role: invitedBy ? 'member' : 'admin',
           password: hashedPassword,
           ...(invitedBy ? { invitedBy } : {}),
         },
