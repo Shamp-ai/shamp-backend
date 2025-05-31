@@ -107,4 +107,20 @@ export const deleteProject = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+// Move a project to trash (soft delete)
+export const moveProjectToTrash = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const project = await Project.findById(req.params.id);
+    if (!project) return res.status(404).json({ error: "Project not found" });
+    project.trashed = true;
+    await project.save();
+    res.json({ message: "Project moved to trash", project });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 

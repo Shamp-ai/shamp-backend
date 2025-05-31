@@ -5,6 +5,7 @@ import {
   getProject,
   updateProject,
   deleteProject,
+  moveProjectToTrash,
 } from "../controllers/project.controller";
 import { requireAuth } from "../middleware/auth";
 
@@ -18,6 +19,8 @@ router.get("/", requireAuth, getProjects);
 router.get("/:id", requireAuth, getProject);
 // Update a project
 router.patch("/:id", requireAuth, updateProject);
+// Move a project to trash (soft delete)
+router.patch("/:id/trash", requireAuth, moveProjectToTrash);
 // Delete a project
 router.delete("/:id", requireAuth, deleteProject);
 

@@ -6,6 +6,7 @@ export interface IProject extends Document {
   description?: string;
   url: string;
   testCredentials?: Record<string, string>;
+  trashed?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -17,6 +18,7 @@ const ProjectSchema: Schema = new Schema(
     description: { type: String },
     url: { type: String, required: true },
     testCredentials: { type: Schema.Types.Mixed },
+    trashed: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
