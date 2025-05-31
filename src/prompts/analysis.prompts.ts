@@ -70,4 +70,59 @@ Return a single JSON object with ALL of these keys (never omit any key, use null
   "contextConfusion": string[] // Moments where the persona was confused about context or next steps
 }
 `;
+};
+
+export const aggregateAnalysisPrompt = (
+  testName: string,
+  personaName: string,
+  testDescription: string,
+  runAnalyses: Array<any>
+) => {
+  // Prepare context for the LLM
+  const runsContext = runAnalyses.map((a, i) => `Run ${i + 1} Analysis:\n${JSON.stringify(a, null, 2)}`).join('\n\n');
+  return `
+# Your instructions as an expert usability analyst
+
+- You are an expert in usability, UX, and digital product evaluation.
+- Your job is to analyze all test runs for the following test, using the provided analyses and context, and return ONLY a valid JSON object as specified below. Do NOT include any explanations or extra text.
+
+# Test Context:
+Test Name: ${testName}
+Persona: ${personaName}
+Test Description: ${testDescription}
+
+# Test Run Analyses:
+${runsContext}
+
+# Your workflow:
+1) Carefully review all test run analyses and context.
+2) Identify patterns, recurring issues, and overall success/failure across all runs.
+3) For each required field in the JSON output, provide a thoughtful, evidence-based answer, even if the value is null, 0, or an empty array.
+4) Be objective, thorough, and concise. Do not omit any required key.
+5) Provide deep, actionable, and insightful feedback, drawing on the aggregate data and your expert understanding of UX/UI best practices.
+
+# Output Format:
+Return a single JSON object with ALL of these keys (never omit any key, use null, 0, or [] if not applicable):
+{
+  "overallSuccessRate": {
+    "succeeded": number, // Number of runs that succeeded
+    "failed": number, // Number of runs that failed
+    "partial": number, // Number of runs that were partial
+    "total": number, // Total number of runs
+    "successPercent": number // Percentage of succeeded runs (0-100)
+  },
+  "commonFrustrations": string[], // Recurring frustrations
+  "blockers": string[], // Recurring blockers
+  "uiIssues": string[], // Recurring UI/UX issues
+  "accessibilityIssues": string[], // Recurring accessibility issues
+  "sentimentDistribution": { "positive": number, "neutral": number, "negative": number }, // Count of each sentiment
+  "improvementSuggestions": string[], // Up to 3 suggestions
+  "summary": string, // 2-3 sentence summary, written in FIRST PERSON as the persona or as an expert
+  "aggregateStats": {
+    "averageSteps": number,
+    "averageErrors": number,
+    "averageBacktracks": number
+  }
+}
+`;
 }; 
