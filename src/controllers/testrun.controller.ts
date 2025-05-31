@@ -638,6 +638,9 @@ function buildPersonaContext(persona: any): string {
 // Polling endpoint to get the latest TestRun, artifacts, and analysis
 export const getTestRunStatus = async (req: Request, res: Response) => {
   try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
     const { id } = req.params;
     // Populate test, persona, and artifacts
     const testRun = await TestRun.findById(id)
@@ -649,12 +652,22 @@ export const getTestRunStatus = async (req: Request, res: Response) => {
   }
 };
 
-// Add stopTestRun, pauseTestRun, resumeTestRun
+// Update stopTestRun, pauseTestRun, resumeTestRun to enforce admin/creator only
 export const stopTestRun = async (req: Request, res: Response) => {
   try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
     const { id } = req.params;
     const testRun = await TestRun.findById(id);
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
+    // Only allow admin or creator
+    if (
+      req.user.role !== 'admin' &&
+      String(testRun.createdBy) !== String(req.user._id)
+    ) {
+      return res.status(403).json({ error: "Forbidden: Only an admin or the test run creator can stop this test run." });
+    }
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
     await stopBrowserUseTask(testRun.browserUseTaskId);
     testRun.status = 'cancelled'; // Use 'cancelled' for stopped
@@ -668,9 +681,19 @@ export const stopTestRun = async (req: Request, res: Response) => {
 
 export const pauseTestRun = async (req: Request, res: Response) => {
   try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
     const { id } = req.params;
     const testRun = await TestRun.findById(id);
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
+    // Only allow admin or creator
+    if (
+      req.user.role !== 'admin' &&
+      String(testRun.createdBy) !== String(req.user._id)
+    ) {
+      return res.status(403).json({ error: "Forbidden: Only an admin or the test run creator can pause this test run." });
+    }
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
     await pauseBrowserUseTask(testRun.browserUseTaskId);
     testRun.status = 'cancelled'; // Use 'cancelled' for paused (no explicit paused status)
@@ -683,9 +706,19 @@ export const pauseTestRun = async (req: Request, res: Response) => {
 
 export const resumeTestRun = async (req: Request, res: Response) => {
   try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
     const { id } = req.params;
     const testRun = await TestRun.findById(id);
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
+    // Only allow admin or creator
+    if (
+      req.user.role !== 'admin' &&
+      String(testRun.createdBy) !== String(req.user._id)
+    ) {
+      return res.status(403).json({ error: "Forbidden: Only an admin or the test run creator can resume this test run." });
+    }
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
     await resumeBrowserUseTask(testRun.browserUseTaskId);
     testRun.status = 'running';
