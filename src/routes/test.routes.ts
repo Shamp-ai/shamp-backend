@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash } from "../controllers/test.controller";
+import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash, analyzeTestOutputs } from "../controllers/test.controller";
 import { requireAuth } from "../middleware/auth";
 
 const router = Router();
@@ -21,5 +21,8 @@ router.delete("/:id", requireAuth, deleteTest);
 
 // Move a test to trash (soft delete)
 router.patch("/:id/trash", requireAuth, moveTestToTrash);
+
+// Analyze all test runs for a test (aggregate analysis)
+router.get("/:id/analyze-outputs", requireAuth, analyzeTestOutputs);
 
 export default router; 

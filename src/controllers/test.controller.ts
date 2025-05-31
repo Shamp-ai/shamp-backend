@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import Test from "../models/test.model";
 import Project from "../models/project.model";
 import Persona from "../models/persona.model";
+import { analyzeTestOutputs as analyzeTestOutputsService } from '../services/analysis.service';
 
 
 // Create a new test
@@ -133,6 +134,20 @@ export const deleteTest = async (req: Request, res: Response) => {
     }
     await test.deleteOne();
     res.json({ message: "Test deleted" });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Analyze all test runs for a test (aggregate analysis)
+export const analyzeTestOutputs = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const { id } = req.params;
+    const result = await analyzeTestOutputsService(id);
+    res.json(result);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
