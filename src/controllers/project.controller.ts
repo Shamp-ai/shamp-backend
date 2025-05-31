@@ -84,6 +84,13 @@ export const deleteProject = async (req: Request, res: Response) => {
     }
     const project = await Project.findById(req.params.id);
     if (!project) return res.status(404).json({ error: "Project not found" });
+    // Only allow admin or creator
+    if (
+      req.user.role !== 'admin' &&
+      String(project.createdBy) !== String(req.user._id)
+    ) {
+      return res.status(403).json({ error: "Forbidden: Only an admin or the project creator can delete this project." });
+    }
 
     // Delete all tests associated with the project
     const Test = (await import('../models/test.model')).default;
@@ -117,6 +124,13 @@ export const moveProjectToTrash = async (req: Request, res: Response) => {
     }
     const project = await Project.findById(req.params.id);
     if (!project) return res.status(404).json({ error: "Project not found" });
+    // Only allow admin or creator
+    if (
+      req.user.role !== 'admin' &&
+      String(project.createdBy) !== String(req.user._id)
+    ) {
+      return res.status(403).json({ error: "Forbidden: Only an admin or the project creator can move this project to trash." });
+    }
     project.trashed = true;
     await project.save();
     res.json({ message: "Project moved to trash", project });
