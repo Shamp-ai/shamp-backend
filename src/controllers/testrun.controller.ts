@@ -36,8 +36,14 @@ export async function runBrowserUseTestRunCore({ testId, userId }: { testId: str
       Object.entries(project.authCredentials).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
   }
 
+  let paymentStep = "";
+  if (project.paymentCredentials && Object.keys(project.paymentCredentials).length) {
+    paymentStep = "Use the following payment credentials for any payment or checkout flows: " +
+      Object.entries(project.paymentCredentials).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
+  }
+
   // Use prompt from prompts/testrun.prompts.ts
-  const task = personaTaskPrompt(personaDesc, project.url, loginStep, test.description || '');
+  const task = personaTaskPrompt(personaDesc, project.url, loginStep, paymentStep, test.description || '');
   const overrideSystemMessage = overrideSystemMessagePrompt();
 
   // Start Browser Use task

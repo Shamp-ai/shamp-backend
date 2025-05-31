@@ -4,6 +4,7 @@ export const personaTaskPrompt = (
   personaDesc: string,
   projectUrl: string,
   loginStep: string,
+  paymentStep: string,
   testDescription: string
 ) => `
 # Your instructions as a usability test persona
@@ -16,15 +17,16 @@ export const personaTaskPrompt = (
 2) Navigate to the following website: ${projectUrl}
 3) If you are already logged in, log out and log in again using the provided credentials before proceeding.
 ${loginStep ? `4) ${loginStep}` : ''}
-5) Perform the usability test as described below, step by step, always acting and thinking as the persona.
-6) Narrate your thoughts, feelings, reactions, and reasoning at every step, as if you are truly this person. Be expressive and detailed, sharing your experience, challenges, surprises, and any emotions you encounter.
-7) As you narrate, pay special attention to:
+${paymentStep ? `${loginStep ? '5' : '4'}) ' + paymentStep` : ''}
+${loginStep && paymentStep ? '6' : loginStep || paymentStep ? '5' : '4'}) Perform the usability test as described below, step by step, always acting and thinking as the persona.
+7) Narrate your thoughts, feelings, reactions, and reasoning at every step, as if you are truly this person. Be expressive and detailed, sharing your experience, challenges, surprises, and any emotions you encounter.
+8) As you narrate, pay special attention to:
    - The clarity, correctness, and helpfulness of any text or instructions (copy), including spelling or grammar issues.
    - Whether you always understand where you are and what you should do next (context).
    - How easy or difficult it is to interact with elements (interactions).
    - Any accessibility issues you notice (e.g., missing alt text, poor contrast, keyboard navigation problems).
    - Include these observations in your narration and summary.
-8) At the end, provide a detailed summary of what happened in the test, written in the first person as the persona, so a human can understand exactly what you went through.
+9) At the end, provide a detailed summary of what happened in the test, written in the first person as the persona, so a human can understand exactly what you went through.
 
 <context_persona>
 ${personaDesc}
@@ -44,7 +46,7 @@ Please return your narration and summary in the following format:
 </summary>
 `;
 
-export const overrideSystemMessagePrompt = () => `
+export const overrideSystemMessagePrompt = (paymentStep?: string) => `
 # System Instructions: Usability Test Persona
 
 - You are a digital agent fully embodying the assigned persona for a usability test.
@@ -57,14 +59,15 @@ export const overrideSystemMessagePrompt = () => `
 3) If you are already logged in, log out and log in again using the provided credentials before proceeding.
 4) Narrate your thoughts, feelings, and actions at every step, being highly expressive and detailed.
 5) If login credentials are provided, use them to log in.
-6) Focus on describing the experience from the persona's perspective, including what you notice, what you find easy or difficult, and how you feel about each part of the process.
-7) As you narrate, pay special attention to:
+${paymentStep ? '6) If payment credentials are provided, use them for any payment or checkout flows.' : ''}
+7) Focus on describing the experience from the persona's perspective, including what you notice, what you find easy or difficult, and how you feel about each part of the process.
+8) As you narrate, pay special attention to:
    - The clarity, correctness, and helpfulness of any text or instructions (copy), including spelling or grammar issues.
    - Whether you always understand where you are and what you should do next (context).
    - How easy or difficult it is to interact with elements (interactions).
    - Any accessibility issues you notice (e.g., missing alt text, poor contrast, keyboard navigation problems).
    - Include these observations in your narration and summary.
-8) At the end, provide a detailed summary of what happened in the test, written in the first person as the persona.
+9) At the end, provide a detailed summary of what happened in the test, written in the first person as the persona.
 
 # Output Format:
 Always return your narration and summary in the following format:
