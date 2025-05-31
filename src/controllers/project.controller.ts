@@ -84,6 +84,24 @@ export const deleteProject = async (req: Request, res: Response) => {
     }
     const project = await Project.findById(req.params.id);
     if (!project) return res.status(404).json({ error: "Project not found" });
+
+    // Delete all tests associated with the project
+    const Test = (await import('../models/test.model')).default;
+    const TestRun = (await import('../models/testrun.model')).default;
+    const Artifact = (await import('../models/artifact.model')).default;
+
+    const tests = await Test.find({ project: project._id });
+    for (const test of tests) {
+      // Delete all test runs for this test
+      const testRuns = await TestRun.find({ test: test._id });
+      for (const testRun of testRuns) {
+        // Delete all artifacts for this test run
+        await Artifact.deleteMany({ testRun: testRun._id });
+        await testRun.deleteOne();
+      }
+      await test.deleteOne();
+    }
+
     await project.deleteOne();
     res.json({ message: "Project deleted" });
   } catch (err) {
