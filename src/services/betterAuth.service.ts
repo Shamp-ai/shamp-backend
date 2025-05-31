@@ -69,7 +69,7 @@ function getAuth() {
 // Use betterAuth.api directly if available
 
 export const betterAuthService = {
-  async emailSignup({ firstName, lastName, email, password, profilePicture, provider }: { firstName: string; lastName: string; email: string; password: string; profilePicture?: string; provider?: string }) {
+  async emailSignup({ firstName, lastName, email, password, profilePicture, provider, invitedBy }: { firstName: string; lastName: string; email: string; password: string; profilePicture?: string; provider?: string; invitedBy?: string }) {
     try {
       // Send the raw password to Better Auth (do not hash)
       const auth = getAuth();
@@ -84,7 +84,7 @@ export const betterAuthService = {
       const { user, token } = response;
       // Hash the password for local storage
       const hashedPassword = await bcrypt.hash(password, 10);
-      // Upsert user in local MongoDB with provider, role, and hashed password
+      // Upsert user in local MongoDB with provider, role, hashed password, and invitedBy if provided
       await User.findOneAndUpdate(
         { email },
         {
@@ -95,6 +95,7 @@ export const betterAuthService = {
           profilePicture,
           role: 'admin',
           password: hashedPassword,
+          ...(invitedBy ? { invitedBy } : {}),
         },
         { upsert: true, new: true }
       );

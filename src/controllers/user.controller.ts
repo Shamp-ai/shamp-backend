@@ -6,7 +6,7 @@ import { fromNodeHeaders } from "better-auth/node";
 
 export const createUserAccount = async (req: Request, res: Response) => {
   try {
-    let { firstName, lastName, email, password, profilePicture } = req.body;
+    let { firstName, lastName, email, password, profilePicture, invitedBy } = req.body;
     // Input validation
     if (!firstName || !lastName || !email || !password) {
       return res.status(400).json({ error: "firstName, lastName, email, and password are required." });
@@ -26,7 +26,7 @@ export const createUserAccount = async (req: Request, res: Response) => {
       return res.status(409).json({ error: "An account with this email already exists." });
     }
     // Ensure provider is set to 'email'
-    const result = await betterAuthService.emailSignup({ firstName, lastName, email, password, profilePicture, provider: 'email' });
+    const result = await betterAuthService.emailSignup({ firstName, lastName, email, password, profilePicture, provider: 'email', invitedBy });
     if (result.error) {
       const status = Number(result.error.status);
       return res.status(Number.isNaN(status) ? 400 : status).json({ error: result.error.message });

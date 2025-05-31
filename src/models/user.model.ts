@@ -10,6 +10,7 @@ export interface IUser extends Document {
   firstName: string;
   lastName: string;
   profilePicture?: string;
+  invitedBy?: mongoose.Types.ObjectId | null;
   // Add other fields as needed
 }
 
@@ -21,6 +22,7 @@ const UserSchema = new Schema<IUser>({
   firstName: { type: String, required: true },
   lastName: { type: String, required: true },
   profilePicture: { type: String },
+  invitedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
 });
 
 export default mongoose.model<IUser>("User", UserSchema); 
