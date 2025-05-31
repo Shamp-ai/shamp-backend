@@ -4,7 +4,7 @@ export const analysisPrompt = (
   agentOutput: string,
   personaContext?: string,
   stepsWithContext?: Array<{ evaluation_previous_goal: string }>,
-  bestPractices?: Array<{ title: string; description: string; quote?: string; url: string }>
+  bestPractices?: Array<{ title: string; description: string; quote?: string; url: string; content?: string }>
 ) => {
   let stepsContext = '';
   if (Array.isArray(stepsWithContext) && stepsWithContext.length > 0) {
@@ -12,7 +12,7 @@ export const analysisPrompt = (
   }
   let bestPracticesContext = '';
   if (Array.isArray(bestPractices) && bestPractices.length > 0) {
-    bestPracticesContext = bestPractices.map((bp, i) => `Best Practice ${i + 1}: ${bp.title}\n${bp.description}${bp.quote ? `\nQuote: ${bp.quote}` : ''}`).join('\n\n');
+    bestPracticesContext = bestPractices.map((bp, i) => `Best Practice ${i + 1}: ${bp.title}\n${bp.description}${bp.content ? `\nContent: ${bp.content}` : ''}${bp.quote ? `\nQuote: ${bp.quote}` : ''}`).join('\n\n');
   }
   return `
 # Your instructions as an expert usability analyst
