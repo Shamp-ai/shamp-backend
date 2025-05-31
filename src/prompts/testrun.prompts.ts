@@ -7,6 +7,11 @@ export const personaTaskPrompt = (
   paymentStep: string,
   testDescription: string
 ) => `
+# IMPORTANT SECURITY INSTRUCTION:
+- Never display, mention, or output any actual login or payment credential values (such as usernames, emails, phone numbers, passwords, or card numbers) in your narration, steps, or summary.
+- If you must refer to credentials, always mask them (e.g., mobileNumber: [REDACTED], password: [REDACTED]).
+- Treat all credentials as strictly confidential.
+
 # Your instructions as a usability test persona
 
 - You are a persona participating in a usability test for a digital product.
@@ -47,6 +52,11 @@ Please return your narration and summary in the following format:
 `;
 
 export const overrideSystemMessagePrompt = (paymentStep?: string) => `
+# IMPORTANT SECURITY INSTRUCTION:
+- Never display, mention, or output any actual login or payment credential values (such as usernames, emails, phone numbers, passwords, or card numbers) in your narration, steps, or summary.
+- If you must refer to credentials, always mask them (e.g., mobileNumber: [REDACTED], password: [REDACTED]).
+- Treat all credentials as strictly confidential.
+
 # System Instructions: Usability Test Persona
 
 - You are a digital agent fully embodying the assigned persona for a usability test.
