@@ -4,7 +4,7 @@ import Project from "../models/project.model";
 // Create a new project
 export const createProject = async (req: Request, res: Response) => {
   try {
-    const { name, description, url, testCredentials } = req.body;
+    const { name, description, url, authCredentials, paymentCredentials } = req.body;
     if (!name || !url) {
       return res.status(400).json({ error: "Project name and url are required." });
     }
@@ -15,7 +15,8 @@ export const createProject = async (req: Request, res: Response) => {
       name,
       description,
       url,
-      testCredentials,
+      authCredentials,
+      paymentCredentials,
       createdBy: req.user._id,
     });
     res.status(201).json(project);
@@ -59,14 +60,20 @@ export const updateProject = async (req: Request, res: Response) => {
     }
     const project = await Project.findById(req.params.id);
     if (!project) return res.status(404).json({ error: "Project not found" });
-    const { name, description, url, testCredentials } = req.body;
+    const { name, description, url, authCredentials, paymentCredentials } = req.body;
     if (name !== undefined) project.name = name;
     if (description !== undefined) project.description = description;
     if (url !== undefined) project.url = url;
-    if (testCredentials !== undefined) {
-      project.testCredentials = {
-        ...(project.testCredentials || {}),
-        ...testCredentials
+    if (authCredentials !== undefined) {
+      project.authCredentials = {
+        ...(project.authCredentials || {}),
+        ...authCredentials
+      };
+    }
+    if (paymentCredentials !== undefined) {
+      project.paymentCredentials = {
+        ...(project.paymentCredentials || {}),
+        ...paymentCredentials
       };
     }
     await project.save();

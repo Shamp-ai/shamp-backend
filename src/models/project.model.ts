@@ -5,7 +5,8 @@ export interface IProject extends Document {
   createdBy: mongoose.Types.ObjectId;
   description?: string;
   url: string;
-  testCredentials?: Record<string, string>;
+  authCredentials?: Record<string, string>;
+  paymentCredentials?: Record<string, string>;
   trashed?: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -17,7 +18,8 @@ const ProjectSchema: Schema = new Schema(
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     description: { type: String },
     url: { type: String, required: true },
-    testCredentials: { type: Schema.Types.Mixed },
+    authCredentials: { type: Schema.Types.Mixed },
+    paymentCredentials: { type: Schema.Types.Mixed },
     trashed: { type: Boolean, default: false },
   },
   { timestamps: true }

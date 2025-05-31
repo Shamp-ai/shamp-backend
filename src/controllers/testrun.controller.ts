@@ -31,9 +31,9 @@ export async function runBrowserUseTestRunCore({ testId, userId }: { testId: str
   if (persona.preferredDevices && persona.preferredDevices.length) personaDesc += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
 
   let loginStep = "";
-  if (project.testCredentials && Object.keys(project.testCredentials).length) {
+  if (project.authCredentials && Object.keys(project.authCredentials).length) {
     loginStep = "Log in with the following credentials: " +
-      Object.entries(project.testCredentials).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
+      Object.entries(project.authCredentials).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
   }
 
   // Use prompt from prompts/testrun.prompts.ts
