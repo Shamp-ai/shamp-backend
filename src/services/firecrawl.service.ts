@@ -40,9 +40,10 @@ export async function extractUxUiBestPractices(urls: string[] = TOP_UX_UI_URLS) 
             title: { type: "string" },
             description: { type: "string" },
             quote: { type: "string" },
-            url: { type: "string" }
+            url: { type: "string" },
+            content: { type: "string" }
           },
-          required: ["title", "description", "url"]
+          required: ["title", "description"]
         }
       }
     },

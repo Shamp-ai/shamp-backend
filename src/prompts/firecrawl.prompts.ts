@@ -15,6 +15,7 @@ export const firecrawlUxUiBestPracticesPrompt = `
    - A concise, clear description of the best practice
    - (If available) A direct quote or summary from the page that supports the best practice
    - The URL of the page
+   - (If possible) A concise summary of the relevant article content that supports or explains the best practice (as 'content')
 4) Focus on practical, actionable advice that can be applied to digital product design, usability, accessibility, and user research.
 5) Do not include duplicate or trivial points. Prioritize quality and clarity.
 
@@ -23,7 +24,8 @@ Return an array of objects, each with the following keys:
 - title: string
 - description: string
 - quote: string (if available)
-- url: string
+- url: string (if available)
+- content: string (if available)
 
 Example:
 [
@@ -31,7 +33,8 @@ Example:
     "title": "Use Clear and Concise Language",
     "description": "Ensure all interface text is easy to understand and free of jargon.",
     "quote": "Use plain language so users can quickly grasp the meaning of labels and instructions.",
-    "url": "https://www.example.com/best-practices"
+    "url": "https://www.example.com/best-practices",
+    "content": "This article discusses the importance of using plain language in user interfaces to improve comprehension and reduce user errors. It provides examples and research findings supporting the use of clear, jargon-free text."
   },
   ...
 ]

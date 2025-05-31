@@ -5,6 +5,7 @@ export interface IUxUiBestPractice extends Document {
   description: string;
   quote?: string;
   url?: string;
+  content?: string;
   embedding: number[];
   timestamp: Date;
 }
@@ -14,6 +15,7 @@ const UxUiBestPracticeSchema = new Schema({
   description: { type: String, required: true },
   quote: { type: String },
   url: { type: String },
+  content: { type: String },
   embedding: { type: [Number], required: true },
   timestamp: { type: Date, default: Date.now }
 });
