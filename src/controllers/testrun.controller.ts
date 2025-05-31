@@ -574,12 +574,49 @@ export const chatWithAgent = async (req: Request, res: Response) => {
   }
 };
 
-// Delete a test run
+// Move a test run to trash (soft delete)
+export const moveTestRunToTrash = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const testRun = await TestRun.findById(req.params.id);
+    if (!testRun) return res.status(404).json({ error: "Test run not found" });
+    // Only allow admin or creator
+    if (
+      req.user.role !== 'admin' &&
+      String(testRun.createdBy) !== String(req.user._id)
+    ) {
+      return res.status(403).json({ error: "Forbidden: Only an admin or the test run creator can move this test run to trash." });
+    }
+    testRun.trashed = true;
+    await testRun.save();
+    res.json({ message: "Test run moved to trash", testRun });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Update deleteTestRun to enforce admin/creator only
 export const deleteTestRun = async (req: Request, res: Response) => {
   try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
     const { id } = req.params;
-    const testRun = await TestRun.findByIdAndDelete(id);
+    const testRun = await TestRun.findById(id);
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
+    // Only allow admin or creator
+    if (
+      req.user.role !== 'admin' &&
+      String(testRun.createdBy) !== String(req.user._id)
+    ) {
+      return res.status(403).json({ error: "Forbidden: Only an admin or the test run creator can delete this test run." });
+    }
+    // Delete all artifacts associated with this test run
+    const Artifact = (await import('../models/artifact.model')).default;
+    await Artifact.deleteMany({ testRun: testRun._id });
+    await testRun.deleteOne();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
