@@ -3,6 +3,10 @@ import User from "../models/user.model";
 import { betterAuthService } from "../services/betterAuth.service";
 import { validatePassword, capitalizeName } from "../utils/validation";
 import { fromNodeHeaders } from "better-auth/node";
+import jwt from 'jsonwebtoken';
+import { Resend } from 'resend';
+
+const INVITE_SECRET = process.env.INVITE_SECRET || 'supersecret';
 
 export const createUserAccount = async (req: Request, res: Response) => {
   try {
@@ -120,6 +124,73 @@ export const syncUser = async (req: Request, res: Response) => {
       { upsert: true, new: true }
     );
     res.json({ user });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+export const inviteUser = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || req.user.role !== 'admin') {
+      return res.status(403).json({ error: "Only admins can invite users." });
+    }
+    const { email, firstName, lastName } = req.body;
+    if (!email || !firstName || !lastName) {
+      return res.status(400).json({ error: "Missing required fields." });
+    }
+    // Generate invite token (valid for 7 days)
+    const token = jwt.sign(
+      { inviterId: req.user._id, email, firstName, lastName },
+      INVITE_SECRET,
+      { expiresIn: '7d' }
+    );
+    // Send invite email
+    const resend = new Resend(process.env.RESEND_API_KEY!);
+    const inviteUrl = `${process.env.FRONTEND_URL}/accept-invite?token=${token}`;
+    await resend.emails.send({
+      from: process.env.EMAIL_FROM || "onboarding@resend.dev",
+      to: [email],
+      subject: "You're invited to join Shamp!",
+      html: `<p>Hello ${firstName},<br/>You've been invited to join Shamp. <a href="${inviteUrl}">Click here to accept your invite</a>.</p>`
+    });
+    res.json({ message: "Invite sent." });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+export const acceptInvite = async (req: Request, res: Response) => {
+  try {
+    const { token, password, profilePicture } = req.body;
+    if (!token || !password) {
+      return res.status(400).json({ error: "Token and password are required." });
+    }
+    // Verify token
+    let payload: any;
+    try {
+      payload = jwt.verify(token, INVITE_SECRET);
+    } catch {
+      return res.status(400).json({ error: "Invalid or expired invite token." });
+    }
+    // Check if user already exists
+    const existingUser = await User.findOne({ email: payload.email });
+    if (existingUser) {
+      return res.status(409).json({ error: "User already exists." });
+    }
+    // Create user as member, with invitedBy
+    const result = await betterAuthService.emailSignup({
+      firstName: payload.firstName,
+      lastName: payload.lastName,
+      email: payload.email,
+      password,
+      profilePicture,
+      provider: 'email',
+      invitedBy: payload.inviterId
+    });
+    if (result.error) {
+      return res.status(400).json({ error: result.error.message });
+    }
+    res.status(201).json(result);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
