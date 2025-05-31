@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createTest, updateTest } from "../controllers/test.controller";
+import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash } from "../controllers/test.controller";
 import { requireAuth } from "../middleware/auth";
 
 const router = Router();
@@ -9,5 +9,17 @@ router.post("/", requireAuth, createTest);
 
 // Update a test
 router.patch("/:id", requireAuth, updateTest);
+
+// Get all tests
+router.get("/", requireAuth, getTests);
+
+// Get a single test by ID
+router.get("/:id", requireAuth, getTest);
+
+// Delete a test
+router.delete("/:id", requireAuth, deleteTest);
+
+// Move a test to trash (soft delete)
+router.patch("/:id/trash", requireAuth, moveTestToTrash);
 
 export default router; 

@@ -9,6 +9,7 @@ export interface ITest extends Document {
   runs: mongoose.Types.ObjectId[];
   createdAt: Date;
   updatedAt: Date;
+  trashed?: boolean;
 }
 
 const TestSchema: Schema = new Schema(
@@ -19,6 +20,7 @@ const TestSchema: Schema = new Schema(
     persona: { type: Schema.Types.ObjectId, ref: "Persona", required: true },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     runs: [{ type: Schema.Types.ObjectId, ref: "TestRun" }],
+    trashed: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
