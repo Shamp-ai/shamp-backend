@@ -82,7 +82,9 @@ export const betterAuthService = {
         },
       });
       const { user, token } = response;
-      // Upsert user in local MongoDB with provider and role
+      // Hash the password for local storage
+      const hashedPassword = await bcrypt.hash(password, 10);
+      // Upsert user in local MongoDB with provider, role, and hashed password
       await User.findOneAndUpdate(
         { email },
         {
@@ -92,6 +94,7 @@ export const betterAuthService = {
           lastName,
           profilePicture,
           role: 'admin',
+          password: hashedPassword,
         },
         { upsert: true, new: true }
       );
