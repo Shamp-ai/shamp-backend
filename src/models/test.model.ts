@@ -10,6 +10,7 @@ export interface ITest extends Document {
   createdAt: Date;
   updatedAt: Date;
   trashed?: boolean;
+  analysis?: any;
 }
 
 const TestSchema: Schema = new Schema(
@@ -21,6 +22,7 @@ const TestSchema: Schema = new Schema(
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     runs: [{ type: Schema.Types.ObjectId, ref: "TestRun" }],
     trashed: { type: Boolean, default: false },
+    analysis: { type: Schema.Types.Mixed },
   },
   { timestamps: true }
 );
