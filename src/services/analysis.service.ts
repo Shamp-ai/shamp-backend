@@ -1,5 +1,5 @@
 import OpenAI from 'openai';
-import { analysisPrompt } from '../prompts/analysis.prompts';
+import { analysisPrompt, aggregateAnalysisPrompt } from '../prompts/analysis.prompts';
 import { searchBestPracticeMemories } from './firecrawlMemory.service';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
@@ -75,4 +75,68 @@ export async function analyzeTestRunOutput(
   if (typeof llmAnalysis.backtracks !== 'number') llmAnalysis.backtracks = basicStats.backtracks;
 
   return llmAnalysis;
+}
+
+/**
+ * Aggregate analysis for all test runs of a test.
+ * Returns a high-level summary and stats across all runs.
+ */
+export async function analyzeTestOutputs(testId: string) {
+  // Fetch the test and all its runs
+  const test = await (await import('../models/test.model')).default.findById(testId).populate('persona');
+  if (!test) throw new Error('Test not found');
+  const TestRun = (await import('../models/testrun.model')).default;
+  const testRuns = await TestRun.find({ test: testId });
+  if (!testRuns.length) throw new Error('No test runs found for this test');
+
+  // Collect analyses from each test run (if available)
+  const runAnalyses = testRuns.map(run => run.analysis).filter(Boolean);
+  if (!runAnalyses.length) throw new Error('No analyses found for test runs');
+
+  // Prepare context for the prompt
+  let personaName = '';
+  if (test.persona && typeof test.persona === 'object' && 'name' in test.persona) {
+    personaName = (test.persona as any).name;
+  }
+  const prompt = aggregateAnalysisPrompt(
+    test.name,
+    personaName,
+    test.description || '',
+    runAnalyses
+  );
+
+  // Call LLM for aggregate analysis
+  let llmAggregate: any = {};
+  let llmRaw = '';
+  try {
+    const completion = await openai.chat.completions.create({
+      model: 'gpt-4.1',
+      messages: [{ role: 'system', content: prompt }],
+      max_tokens: 700,
+      temperature: 0.3,
+      response_format: { type: 'json_object' }
+    });
+    llmRaw = completion.choices[0].message.content || '';
+    llmAggregate = JSON.parse(llmRaw);
+  } catch (err) {
+    try {
+      const jsonStart = llmRaw.indexOf('{');
+      const jsonEnd = llmRaw.lastIndexOf('}');
+      if (jsonStart !== -1 && jsonEnd !== -1) {
+        llmAggregate = JSON.parse(llmRaw.slice(jsonStart, jsonEnd + 1));
+      } else {
+        llmAggregate = { raw: llmRaw };
+      }
+    } catch (parseErr) {
+      llmAggregate = { raw: llmRaw, error: 'Failed to parse LLM output', parseErr: String(parseErr) };
+      console.error('LLM aggregate analysis parse error:', parseErr, 'Raw:', llmRaw);
+    }
+    console.error('LLM aggregate analysis error:', err);
+  }
+
+  // Save the aggregate analysis to the test
+  test.analysis = llmAggregate;
+  await test.save();
+
+  return llmAggregate;
 } 
