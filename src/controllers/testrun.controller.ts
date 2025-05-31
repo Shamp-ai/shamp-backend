@@ -9,6 +9,7 @@ import OpenAI from 'openai';
 import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask } from "../services/browseruse.service";
 import { personaTaskPrompt, overrideSystemMessagePrompt } from '../prompts/testrun.prompts';
 import { chatAgentPrompt } from '../prompts/chat.prompts';
+import { decrypt } from '../utils/crypto';
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
 // Core function to start a Browser Use test and handle background polling
@@ -32,19 +33,38 @@ export async function runBrowserUseTestRunCore({ testId, userId }: { testId: str
 
   let loginStep = "";
   if (project.authCredentials && Object.keys(project.authCredentials).length) {
+    // Decrypt credentials for agent use only
+    const decryptedAuth = Object.fromEntries(
+      Object.entries(project.authCredentials).map(([k, v]) => {
+        try {
+          return [k, decrypt(v)];
+        } catch {
+          return [k, ''];
+        }
+      })
+    );
     loginStep = "Log in with the following credentials: " +
-      Object.entries(project.authCredentials).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
+      Object.entries(decryptedAuth).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
   }
 
   let paymentStep = "";
   if (project.paymentCredentials && Object.keys(project.paymentCredentials).length) {
+    const decryptedPayment = Object.fromEntries(
+      Object.entries(project.paymentCredentials).map(([k, v]) => {
+        try {
+          return [k, decrypt(v)];
+        } catch {
+          return [k, ''];
+        }
+      })
+    );
     paymentStep = "Use the following payment credentials for any payment or checkout flows: " +
-      Object.entries(project.paymentCredentials).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
+      Object.entries(decryptedPayment).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
   }
 
   // Use prompt from prompts/testrun.prompts.ts
   const task = personaTaskPrompt(personaDesc, project.url, loginStep, paymentStep, test.description || '');
-  const overrideSystemMessage = overrideSystemMessagePrompt();
+  const overrideSystemMessage = overrideSystemMessagePrompt(paymentStep);
 
   // Start Browser Use task
   let browserUseTask;

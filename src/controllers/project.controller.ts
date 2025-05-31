@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import Project from "../models/project.model";
+import { encrypt } from '../utils/crypto';
 
 // Create a new project
 export const createProject = async (req: Request, res: Response) => {
@@ -11,15 +12,34 @@ export const createProject = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
+    // Encrypt credentials if present
+    let encryptedAuth: Record<string, string> | undefined = undefined;
+    if (authCredentials && typeof authCredentials === 'object') {
+      encryptedAuth = {};
+      for (const [k, v] of Object.entries(authCredentials)) {
+        if (typeof v === 'string') encryptedAuth[k] = encrypt(v);
+      }
+    }
+    let encryptedPayment: Record<string, string> | undefined = undefined;
+    if (paymentCredentials && typeof paymentCredentials === 'object') {
+      encryptedPayment = {};
+      for (const [k, v] of Object.entries(paymentCredentials)) {
+        if (typeof v === 'string') encryptedPayment[k] = encrypt(v);
+      }
+    }
     const project = await Project.create({
       name,
       description,
       url,
-      authCredentials,
-      paymentCredentials,
+      authCredentials: encryptedAuth,
+      paymentCredentials: encryptedPayment,
       createdBy: req.user._id,
     });
-    res.status(201).json(project);
+    // Never return decrypted credentials
+    const projectObj = project.toObject();
+    projectObj.authCredentials = undefined;
+    projectObj.paymentCredentials = undefined;
+    res.status(201).json(projectObj);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -65,19 +85,26 @@ export const updateProject = async (req: Request, res: Response) => {
     if (description !== undefined) project.description = description;
     if (url !== undefined) project.url = url;
     if (authCredentials !== undefined) {
-      project.authCredentials = {
-        ...(project.authCredentials || {}),
-        ...authCredentials
-      };
+      // Encrypt new/updated credentials
+      const encryptedAuth: Record<string, string> = { ...project.authCredentials };
+      for (const [k, v] of Object.entries(authCredentials)) {
+        if (typeof v === 'string') encryptedAuth[k] = encrypt(v);
+      }
+      project.authCredentials = encryptedAuth;
     }
     if (paymentCredentials !== undefined) {
-      project.paymentCredentials = {
-        ...(project.paymentCredentials || {}),
-        ...paymentCredentials
-      };
+      const encryptedPayment: Record<string, string> = { ...project.paymentCredentials };
+      for (const [k, v] of Object.entries(paymentCredentials)) {
+        if (typeof v === 'string') encryptedPayment[k] = encrypt(v);
+      }
+      project.paymentCredentials = encryptedPayment;
     }
     await project.save();
-    res.json(project);
+    // Never return decrypted credentials
+    const projectObj = project.toObject();
+    projectObj.authCredentials = undefined;
+    projectObj.paymentCredentials = undefined;
+    res.json(projectObj);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
