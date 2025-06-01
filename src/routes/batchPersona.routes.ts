@@ -1,10 +1,14 @@
 import { Router } from 'express';
-import { createBatchPersona } from '../controllers/batchPersona.controller';
+import { createBatchPersona, getAllBatchPersonas, getBatchPersonaById } from '../controllers/batchPersona.controller';
 import { requireAuth } from '../middleware/auth';
 
 const router = Router();
 
 // POST /api/batchpersonas
 router.post('/', requireAuth, createBatchPersona);
+// GET /api/batchpersonas
+router.get('/', requireAuth, getAllBatchPersonas);
+// GET /api/batchpersonas/:id
+router.get('/:id', requireAuth, getBatchPersonaById);
 
 export default router; 
