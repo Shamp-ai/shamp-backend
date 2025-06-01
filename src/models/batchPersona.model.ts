@@ -2,7 +2,7 @@ import mongoose, { Schema, Document } from "mongoose";
 
 export interface IBatchPersona extends Document {
   name: string;
-  description?: string;
+  description: string;
   personas: mongoose.Types.ObjectId[]; // References to Persona documents
   generationParams?: Record<string, any>;
   createdBy: mongoose.Types.ObjectId;
@@ -13,7 +13,7 @@ export interface IBatchPersona extends Document {
 const BatchPersonaSchema: Schema = new Schema(
   {
     name: { type: String, required: true },
-    description: { type: String },
+    description: { type: String, required: true },
     personas: [{ type: Schema.Types.ObjectId, ref: "Persona", required: true }],
     generationParams: { type: Schema.Types.Mixed },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },

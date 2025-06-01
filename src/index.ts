@@ -3,7 +3,6 @@ dotenv.config({ path: __dirname + '/../.env' });
 import express, { Request, Response } from "express";
 import { connectDB } from "./lib/mongo";
 import userRoutes from "./routes/user.routes";
-import { betterAuthService } from "./services/betterAuth.service";
 import projectRoutes from "./routes/project.routes";
 import personaRoutes from "./routes/persona.routes";
 import { startScheduledTestRunWorker } from './services/scheduledTestRun.service';
@@ -12,6 +11,7 @@ import testRunRoutes from "./routes/testRun.routes";
 import testRoutes from "./routes/test.routes";
 import cron from 'node-cron';
 import { extractUxUiBestPractices, runExtractUxUiBestPracticesController } from './services/firecrawl.service';
+import batchPersonaRoutes from "./routes/batchPersona.routes";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -29,6 +29,7 @@ app.get("/health", (_req: Request, res: Response) => {
 app.use("/api/users", userRoutes);
 app.use("/api/projects", projectRoutes);
 app.use("/api/personas", personaRoutes);
+app.use("/api/batchpersonas", batchPersonaRoutes);
 app.use("/api/schedules", testScheduleRoutes);
 app.use("/api/testruns", testRunRoutes);
 app.use("/api/tests", testRoutes);

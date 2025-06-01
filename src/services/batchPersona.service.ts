@@ -1,7 +1,7 @@
 import OpenAI from 'openai';
 import Persona from '../models/persona.model';
 import BatchPersona from '../models/batchPersona.model';
-import { personaBatchPrompt, PersonaBatchPromptOptions } from '../prompts/personaBatch.prompts';
+import { personaBatchPrompt } from '../prompts/personaBatch.prompts';
 import mongoose from 'mongoose';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
