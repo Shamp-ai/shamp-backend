@@ -1,0 +1,94 @@
+import OpenAI from 'openai';
+import Persona from '../models/persona.model';
+import BatchPersona from '../models/batchPersona.model';
+import { personaBatchPrompt, PersonaBatchPromptOptions } from '../prompts/personaBatch.prompts';
+import mongoose from 'mongoose';
+
+const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
+
+export async function generateBatchPersona({
+  count,
+  targetAudience,
+  diversity,
+  requiredFields = ["name", "description"],
+  additionalContext,
+  name,
+  description,
+  createdBy,
+}: {
+  count: number;
+  targetAudience?: string;
+  diversity?: Record<string, boolean>;
+  requiredFields?: string[];
+  additionalContext?: string;
+  name: string;
+  description?: string;
+  createdBy: mongoose.Types.ObjectId;
+}) {
+  try {
+    // 1. Build the prompt
+    const prompt = personaBatchPrompt({
+      count,
+      targetAudience,
+      diversity,
+      requiredFields,
+      additionalContext,
+    });
+
+    // 2. Call the LLM
+    const completion = await openai.chat.completions.create({
+      model: 'gpt-4.1',
+      messages: [{ role: 'system', content: prompt }],
+      max_tokens: 2000,
+      temperature: 0.7,
+    });
+    const llmRaw = completion.choices[0].message.content || '';
+
+    // 3. Parse the personas
+    let personas: any[] = [];
+    try {
+      personas = JSON.parse(llmRaw);
+    } catch (err) {
+      // Try to extract JSON array if extra text is present
+      const jsonStart = llmRaw.indexOf('[');
+      const jsonEnd = llmRaw.lastIndexOf(']');
+      if (jsonStart !== -1 && jsonEnd !== -1) {
+        personas = JSON.parse(llmRaw.slice(jsonStart, jsonEnd + 1));
+      } else {
+        throw new Error('Failed to parse LLM output as JSON array.');
+      }
+    }
+
+    // 4. Validate and save each persona
+    const required = requiredFields;
+    const personaDocs = [];
+    for (const persona of personas) {
+      // Ensure required fields are present
+      for (const field of required) {
+        if (!persona[field]) {
+          throw new Error(`Persona missing required field: ${field}`);
+        }
+      }
+      // Save persona
+      const personaDoc = await Persona.create({
+        ...persona,
+        createdBy,
+      });
+      personaDocs.push(personaDoc);
+    }
+
+    // 5. Create BatchPersona document
+    const batchPersona = await BatchPersona.create({
+      name,
+      description,
+      personas: personaDocs.map(p => p._id),
+      generationParams: { count, targetAudience, diversity, requiredFields, additionalContext },
+      createdBy,
+    });
+
+    return batchPersona;
+  } catch (err) {
+    console.error('Batch persona generation error:', err);
+    throw err;
+  }
+} 
