@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import Project from "../models/project.model";
 import { encrypt } from '../utils/crypto';
+import User from '../models/user.model';
 
 // Create a new project
 export const createProject = async (req: Request, res: Response) => {
@@ -51,8 +52,33 @@ export const getProjects = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    const projects = await Project.find();
-    res.json(projects);
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const allProjects = await Project.find().populate('createdBy');
+    const accessibleProjects = [];
+    for (const project of allProjects) {
+      const creator = project.createdBy as any;
+      let owningAdminId;
+      if (!creator.invitedBy) {
+        owningAdminId = creator._id.toString();
+      } else {
+        owningAdminId = creator.invitedBy.toString();
+      }
+      if (!requestingUser.invitedBy) {
+        // Requester is admin
+        if (requestingUser._id.toString() === owningAdminId) {
+          accessibleProjects.push(project);
+        }
+      } else {
+        // Requester is member
+        if (requestingUser.invitedBy.toString() === owningAdminId) {
+          accessibleProjects.push(project);
+        }
+      }
+    }
+    res.json(accessibleProjects);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -64,8 +90,30 @@ export const getProject = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    const project = await Project.findById(req.params.id);
+    const project = await Project.findById(req.params.id).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
+    const creator = project.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    if (!requestingUser.invitedBy) {
+      // Requester is admin
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      // Requester is member
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
     res.json(project);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -78,8 +126,30 @@ export const updateProject = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    const project = await Project.findById(req.params.id);
+    const project = await Project.findById(req.params.id).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
+    const creator = project.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    if (!requestingUser.invitedBy) {
+      // Requester is admin
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      // Requester is member
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
     const { name, description, url, authCredentials, paymentCredentials } = req.body;
     if (name !== undefined) project.name = name;
     if (description !== undefined) project.description = description;
@@ -116,16 +186,31 @@ export const deleteProject = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    const project = await Project.findById(req.params.id);
+    const project = await Project.findById(req.params.id).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
-    // Only allow admin or creator
-    if (
-      req.user.role !== 'admin' &&
-      String(project.createdBy) !== String(req.user._id)
-    ) {
-      return res.status(403).json({ error: "Forbidden: Only an admin or the project creator can delete this project." });
+    const creator = project.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
     }
-
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    if (!requestingUser.invitedBy) {
+      // Requester is admin
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      // Requester is member
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
+    // Only allow admin or creator (already checked above)
     // Delete all tests associated with the project
     const Test = (await import('../models/test.model')).default;
     const TestRun = (await import('../models/testrun.model')).default;
@@ -156,14 +241,29 @@ export const moveProjectToTrash = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    const project = await Project.findById(req.params.id);
+    const project = await Project.findById(req.params.id).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
-    // Only allow admin or creator
-    if (
-      req.user.role !== 'admin' &&
-      String(project.createdBy) !== String(req.user._id)
-    ) {
-      return res.status(403).json({ error: "Forbidden: Only an admin or the project creator can move this project to trash." });
+    const creator = project.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    if (!requestingUser.invitedBy) {
+      // Requester is admin
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      // Requester is member
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
     }
     project.trashed = true;
     await project.save();
