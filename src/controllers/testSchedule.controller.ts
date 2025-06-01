@@ -4,6 +4,26 @@ import Test from '../models/test.model';
 import Persona from '../models/persona.model';
 import cronParser from 'cron-parser';
 import TestRun from '../models/testrun.model';
+import User from '../models/user.model';
+
+async function checkTestScheduleAdminGroup(testId: string, userId: string) {
+  const test = await Test.findById(testId).populate('createdBy');
+  if (!test) return false;
+  const creator = (test as any).createdBy;
+  let owningAdminId;
+  if (!creator.invitedBy) {
+    owningAdminId = creator._id.toString();
+  } else {
+    owningAdminId = creator.invitedBy.toString();
+  }
+  const requestingUser = await User.findById(userId);
+  if (!requestingUser) return false;
+  if (!requestingUser.invitedBy) {
+    return requestingUser._id.toString() === owningAdminId;
+  } else {
+    return requestingUser.invitedBy.toString() === owningAdminId;
+  }
+}
 
 // Create a recurring schedule
 export const createRecurringSchedule = async (req: Request, res: Response) => {
@@ -14,6 +34,10 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
     }
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
+    }
+    const allowed = await checkTestScheduleAdminGroup(testId, req.user._id.toString());
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     // Validate cron rule
     try { cronParser.parse(recurrenceRule); } catch { return res.status(400).json({ error: "Invalid cron rule" }); }
@@ -46,6 +70,10 @@ export const updateRecurringSchedule = async (req: Request, res: Response) => {
     const { recurrenceRule, active } = req.body;
     const schedule = await TestSchedule.findById(id);
     if (!schedule) return res.status(404).json({ error: "Schedule not found" });
+    const allowed = await checkTestScheduleAdminGroup(schedule.test.toString(), req.user._id.toString());
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     if (recurrenceRule) {
       try { cronParser.parse(recurrenceRule); } catch { return res.status(400).json({ error: "Invalid cron rule" }); }
       schedule.recurrenceRule = recurrenceRule;
@@ -65,8 +93,13 @@ export const updateRecurringSchedule = async (req: Request, res: Response) => {
 export const deleteRecurringSchedule = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const schedule = await TestSchedule.findByIdAndDelete(id);
+    const schedule = await TestSchedule.findById(id);
     if (!schedule) return res.status(404).json({ error: "Schedule not found" });
+    const allowed = await checkTestScheduleAdminGroup(schedule.test.toString(), req.user._id.toString());
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    await schedule.deleteOne();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -76,12 +109,41 @@ export const deleteRecurringSchedule = async (req: Request, res: Response) => {
 // List all recurring schedules (optionally filter by test or user)
 export const getRecurringSchedules = async (req: Request, res: Response) => {
   try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
     const { testId, createdBy } = req.query;
     const filter: any = {};
     if (testId) filter.test = testId;
     if (createdBy) filter.createdBy = createdBy;
     const schedules = await TestSchedule.find(filter).populate('test persona');
-    res.json(schedules);
+    // Filter by admin group access
+    const accessibleSchedules = [];
+    for (const schedule of schedules) {
+      const test = await Test.findById(schedule.test).populate('createdBy');
+      if (!test) continue;
+      const creator = (test as any).createdBy;
+      let owningAdminId;
+      if (!creator.invitedBy) {
+        owningAdminId = creator._id.toString();
+      } else {
+        owningAdminId = creator.invitedBy.toString();
+      }
+      if (!requestingUser.invitedBy) {
+        if (requestingUser._id.toString() === owningAdminId) {
+          accessibleSchedules.push(schedule);
+        }
+      } else {
+        if (requestingUser.invitedBy.toString() === owningAdminId) {
+          accessibleSchedules.push(schedule);
+        }
+      }
+    }
+    res.json(accessibleSchedules);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -96,6 +158,10 @@ export const scheduleTestRun = async (req: Request, res: Response) => {
     }
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
+    }
+    const allowed = await checkTestScheduleAdminGroup(testId, req.user._id.toString());
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     // Optionally validate test and persona exist
     const test = await Test.findById(testId);
@@ -122,9 +188,15 @@ export const scheduleTestRun = async (req: Request, res: Response) => {
 export const updateScheduledTestRun = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const update = req.body;
-    const testRun = await TestRun.findByIdAndUpdate(id, update, { new: true });
+    const testRun = await TestRun.findById(id);
     if (!testRun) return res.status(404).json({ error: "Scheduled test run not found" });
+    const allowed = await checkTestScheduleAdminGroup(testRun.test.toString(), req.user._id.toString());
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    const update = req.body;
+    Object.assign(testRun, update);
+    await testRun.save();
     res.json(testRun);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -135,8 +207,13 @@ export const updateScheduledTestRun = async (req: Request, res: Response) => {
 export const deleteScheduledTestRun = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const testRun = await TestRun.findByIdAndDelete(id);
+    const testRun = await TestRun.findById(id);
     if (!testRun) return res.status(404).json({ error: "Scheduled test run not found" });
+    const allowed = await checkTestScheduleAdminGroup(testRun.test.toString(), req.user._id.toString());
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    await testRun.deleteOne();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -149,6 +226,10 @@ export const cancelScheduledTestRun = async (req: Request, res: Response) => {
     const { id } = req.params;
     const testRun = await TestRun.findById(id);
     if (!testRun) return res.status(404).json({ error: "Scheduled test run not found" });
+    const allowed = await checkTestScheduleAdminGroup(testRun.test.toString(), req.user._id.toString());
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     if (testRun.status !== 'pending') {
       return res.status(400).json({ error: "Only pending scheduled test runs can be cancelled" });
     }
@@ -167,6 +248,10 @@ export const cancelRecurringSchedule = async (req: Request, res: Response) => {
     const { id } = req.params;
     const schedule = await TestSchedule.findById(id);
     if (!schedule) return res.status(404).json({ error: "Recurring schedule not found" });
+    const allowed = await checkTestScheduleAdminGroup(schedule.test.toString(), req.user._id.toString());
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     if (!schedule.active) {
       return res.status(400).json({ error: "Recurring schedule is already inactive" });
     }
