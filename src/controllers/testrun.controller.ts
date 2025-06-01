@@ -14,14 +14,14 @@ import User from '../models/user.model';
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
 // Core function to start a Browser Use test and handle background polling
-export async function runBrowserUseTestRunCore({ testId, userId }: { testId: string, userId: string }) {
+export async function runBrowserUseTestRunCore({ testId, userId, personaId }: { testId: string, userId: string, personaId?: string }) {
     // Fetch test, project, persona
     const test = await Test.findById(testId);
-  if (!test) throw new Error("Test not found");
+    if (!test) throw new Error("Test not found");
     const project = await Project.findById(test.project);
-  if (!project) throw new Error("Project not found");
-    const persona = await Persona.findById(test.persona);
-  if (!persona) throw new Error("Persona not found");
+    if (!project) throw new Error("Project not found");
+    const persona = await Persona.findById(personaId || test.persona);
+    if (!persona) throw new Error("Persona not found");
 
   // Build task string
   let personaDesc = `${persona.name}`;
