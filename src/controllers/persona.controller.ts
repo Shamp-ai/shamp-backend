@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import Persona from "../models/persona.model";
+import User from '../models/user.model';
 
 // Create a new persona
 export const createPersona = async (req: Request, res: Response) => {
@@ -34,8 +35,33 @@ export const getPersonas = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    const personas = await Persona.find();
-    res.json(personas);
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const allPersonas = await Persona.find().populate('createdBy');
+    const accessiblePersonas = [];
+    for (const persona of allPersonas) {
+      const creator = persona.createdBy as any;
+      let owningAdminId;
+      if (!creator.invitedBy) {
+        owningAdminId = creator._id.toString();
+      } else {
+        owningAdminId = creator.invitedBy.toString();
+      }
+      if (!requestingUser.invitedBy) {
+        // Requester is admin
+        if (requestingUser._id.toString() === owningAdminId) {
+          accessiblePersonas.push(persona);
+        }
+      } else {
+        // Requester is member
+        if (requestingUser.invitedBy.toString() === owningAdminId) {
+          accessiblePersonas.push(persona);
+        }
+      }
+    }
+    res.json(accessiblePersonas);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -47,8 +73,30 @@ export const getPersona = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    const persona = await Persona.findById(req.params.id);
+    const persona = await Persona.findById(req.params.id).populate('createdBy');
     if (!persona) return res.status(404).json({ error: "Persona not found" });
+    const creator = persona.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    if (!requestingUser.invitedBy) {
+      // Requester is admin
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      // Requester is member
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
     res.json(persona);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -61,8 +109,30 @@ export const updatePersona = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    const persona = await Persona.findById(req.params.id);
+    const persona = await Persona.findById(req.params.id).populate('createdBy');
     if (!persona) return res.status(404).json({ error: "Persona not found" });
+    const creator = persona.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    if (!requestingUser.invitedBy) {
+      // Requester is admin
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      // Requester is member
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
     const { name, description, goals, frustrations, traits, background, preferredDevices, gender } = req.body;
     if (name !== undefined) persona.name = name;
     if (description !== undefined) persona.description = description;
@@ -85,8 +155,30 @@ export const deletePersona = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    const persona = await Persona.findById(req.params.id);
+    const persona = await Persona.findById(req.params.id).populate('createdBy');
     if (!persona) return res.status(404).json({ error: "Persona not found" });
+    const creator = persona.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    if (!requestingUser.invitedBy) {
+      // Requester is admin
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      // Requester is member
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
     await persona.deleteOne();
     res.json({ message: "Persona deleted" });
   } catch (err) {
