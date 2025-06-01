@@ -65,6 +65,8 @@ You may also include these fields for richer personas:
 - preferredDevices (array: Desktop, Tablet, Mobile)
 - gender (Male, Female, Prefer not say)
 
+**Only use "Desktop", "Tablet", or "Mobile" as values for preferredDevices. Do not use "Laptop" or any other value.**
+
 # Output Format
 Return a valid JSON array of persona objects. Each object must have all required fields, and may include any of the optional fields. Do not include any explanations or extra text.
 
