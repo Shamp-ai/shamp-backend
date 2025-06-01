@@ -3,6 +3,7 @@ import Test from "../models/test.model";
 import Project from "../models/project.model";
 import Persona from "../models/persona.model";
 import { analyzeTestOutputs as analyzeTestOutputsService } from '../services/analysis.service';
+import User from '../models/user.model';
 
 
 // Create a new test
@@ -45,8 +46,30 @@ export const updateTest = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    const test = await Test.findById(req.params.id);
+    const test = await Test.findById(req.params.id).populate('createdBy');
     if (!test) return res.status(404).json({ error: "Test not found" });
+    const creator = test.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    if (!requestingUser.invitedBy) {
+      // Requester is admin
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      // Requester is member
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
     const { name, description, project, persona } = req.body;
     if (name !== undefined) test.name = name;
     if (description !== undefined) test.description = description;
@@ -65,8 +88,33 @@ export const getTests = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    const tests = await Test.find();
-    res.json(tests);
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const allTests = await Test.find().populate('createdBy');
+    const accessibleTests = [];
+    for (const test of allTests) {
+      const creator = test.createdBy as any;
+      let owningAdminId;
+      if (!creator.invitedBy) {
+        owningAdminId = creator._id.toString();
+      } else {
+        owningAdminId = creator.invitedBy.toString();
+      }
+      if (!requestingUser.invitedBy) {
+        // Requester is admin
+        if (requestingUser._id.toString() === owningAdminId) {
+          accessibleTests.push(test);
+        }
+      } else {
+        // Requester is member
+        if (requestingUser.invitedBy.toString() === owningAdminId) {
+          accessibleTests.push(test);
+        }
+      }
+    }
+    res.json(accessibleTests);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -78,8 +126,30 @@ export const getTest = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    const test = await Test.findById(req.params.id);
+    const test = await Test.findById(req.params.id).populate('createdBy');
     if (!test) return res.status(404).json({ error: "Test not found" });
+    const creator = test.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    if (!requestingUser.invitedBy) {
+      // Requester is admin
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      // Requester is member
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
     res.json(test);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -92,14 +162,29 @@ export const moveTestToTrash = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    const test = await Test.findById(req.params.id);
+    const test = await Test.findById(req.params.id).populate('createdBy');
     if (!test) return res.status(404).json({ error: "Test not found" });
-    // Only allow admin or creator
-    if (
-      req.user.role !== 'admin' &&
-      String(test.createdBy) !== String(req.user._id)
-    ) {
-      return res.status(403).json({ error: "Forbidden: Only an admin or the test creator can move this test to trash." });
+    const creator = test.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    if (!requestingUser.invitedBy) {
+      // Requester is admin
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      // Requester is member
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
     }
     test.trashed = true;
     await test.save();
@@ -115,14 +200,29 @@ export const deleteTest = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    const test = await Test.findById(req.params.id);
+    const test = await Test.findById(req.params.id).populate('createdBy');
     if (!test) return res.status(404).json({ error: "Test not found" });
-    // Only allow admin or creator
-    if (
-      req.user.role !== 'admin' &&
-      String(test.createdBy) !== String(req.user._id)
-    ) {
-      return res.status(403).json({ error: "Forbidden: Only an admin or the test creator can delete this test." });
+    const creator = test.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    if (!requestingUser.invitedBy) {
+      // Requester is admin
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      // Requester is member
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
     }
     // Delete all test runs and artifacts associated with this test
     const TestRun = (await import('../models/testrun.model')).default;
@@ -146,6 +246,30 @@ export const analyzeTestOutputs = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated" });
     }
     const { id } = req.params;
+    const test = await Test.findById(id).populate('createdBy');
+    if (!test) return res.status(404).json({ error: "Test not found" });
+    const creator = test.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    if (!requestingUser.invitedBy) {
+      // Requester is admin
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      // Requester is member
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
     const result = await analyzeTestOutputsService(id);
     res.json(result);
   } catch (err) {
