@@ -10,6 +10,7 @@ import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBr
 import { personaTaskPrompt, overrideSystemMessagePrompt } from '../prompts/testrun.prompts';
 import { chatAgentPrompt } from '../prompts/chat.prompts';
 import { decrypt } from '../utils/crypto';
+import User from '../models/user.model';
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
 // Core function to start a Browser Use test and handle background polling
@@ -126,7 +127,30 @@ export const startTestRun = async (req: Request, res: Response) => {
     }
     const { testId } = req.body;
     if (!testId) return res.status(400).json({ error: "testId is required" });
-
+    const test = await Test.findById(testId).populate('createdBy');
+    if (!test) return res.status(404).json({ error: "Test not found" });
+    const creator = test.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    if (!requestingUser.invitedBy) {
+      // Requester is admin
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      // Requester is member
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
     const testRun = await runBrowserUseTestRunCore({ testId, userId: req.user._id });
     return res.status(201).json({ testRun, message: 'Test started. Results will be available when the task is finished.' });
   } catch (err) {
@@ -500,15 +524,13 @@ export const chatWithAgent = async (req: Request, res: Response) => {
       // Chat about a specific run
       const testRun = await TestRun.findById(testRunId).populate({
         path: 'test',
-        populate: { path: 'persona' }
+        populate: { path: 'persona createdBy' }
       });
       if (!testRun) return res.status(404).json({ error: "TestRun not found" });
-      // @ts-ignore
       test = testRun.test;
       if (!test || typeof test !== 'object' || !('description' in test) || !('persona' in test)) {
         return res.status(500).json({ error: "TestRun.test is not populated correctly." });
       }
-      // @ts-ignore
       persona = test.persona;
       if (!persona || typeof persona !== 'object' || !('name' in persona)) {
         return res.status(500).json({ error: "TestRun.test.persona is not populated correctly." });
@@ -519,9 +541,30 @@ export const chatWithAgent = async (req: Request, res: Response) => {
       testDescription = typeof test.description === 'string' ? test.description : '';
       personaId = personaAny._id ? personaAny._id.toString() : '';
       effectiveTestId = test._id.toString();
+      // Admin group check
+      const creator = (test as any).createdBy;
+      let owningAdminId;
+      if (!creator.invitedBy) {
+        owningAdminId = creator._id.toString();
+      } else {
+        owningAdminId = creator.invitedBy.toString();
+      }
+      const requestingUser = await User.findById(req.user._id);
+      if (!requestingUser) {
+        return res.status(401).json({ error: "User not found" });
+      }
+      if (!requestingUser.invitedBy) {
+        if (requestingUser._id.toString() !== owningAdminId) {
+          return res.status(403).json({ error: 'Forbidden' });
+        }
+      } else {
+        if (requestingUser.invitedBy.toString() !== owningAdminId) {
+          return res.status(403).json({ error: 'Forbidden' });
+        }
+      }
     } else {
       // Chat about the whole test (aggregate)
-      test = await Test.findById(testId).populate('persona');
+      test = await Test.findById(testId).populate('persona createdBy');
       if (!test) return res.status(404).json({ error: "Test not found" });
       persona = test.persona;
       if (!persona || typeof persona !== 'object' || !('name' in persona)) {
@@ -532,6 +575,27 @@ export const chatWithAgent = async (req: Request, res: Response) => {
       personaTraits = personaAny.traits ? (typeof personaAny.traits === 'string' ? personaAny.traits : JSON.stringify(personaAny.traits)) : '';
       testDescription = typeof test.description === 'string' ? test.description : '';
       personaId = personaAny._id ? personaAny._id.toString() : '';
+      // Admin group check
+      const creator = (test as any).createdBy;
+      let owningAdminId;
+      if (!creator.invitedBy) {
+        owningAdminId = creator._id.toString();
+      } else {
+        owningAdminId = creator.invitedBy.toString();
+      }
+      const requestingUser = await User.findById(req.user._id);
+      if (!requestingUser) {
+        return res.status(401).json({ error: "User not found" });
+      }
+      if (!requestingUser.invitedBy) {
+        if (requestingUser._id.toString() !== owningAdminId) {
+          return res.status(403).json({ error: 'Forbidden' });
+        }
+      } else {
+        if (requestingUser.invitedBy.toString() !== owningAdminId) {
+          return res.status(403).json({ error: 'Forbidden' });
+        }
+      }
     }
 
     // Save user message
@@ -574,20 +638,36 @@ export const chatWithAgent = async (req: Request, res: Response) => {
   }
 };
 
+const checkTestRunAdminGroup = async (testRunId: string, userId: string) => {
+  const testRun = await TestRun.findById(testRunId).populate({ path: 'test', populate: { path: 'createdBy' } });
+  if (!testRun || !testRun.test) return false;
+  const creator = (testRun.test as any).createdBy;
+  let owningAdminId;
+  if (!creator.invitedBy) {
+    owningAdminId = creator._id.toString();
+  } else {
+    owningAdminId = creator.invitedBy.toString();
+  }
+  const requestingUser = await User.findById(userId);
+  if (!requestingUser) return false;
+  if (!requestingUser.invitedBy) {
+    return requestingUser._id.toString() === owningAdminId;
+  } else {
+    return requestingUser.invitedBy.toString() === owningAdminId;
+  }
+};
+
 // Move a test run to trash (soft delete)
 export const moveTestRunToTrash = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    const testRun = await TestRun.findById(req.params.id);
+    const testRun = await TestRun.findById(req.params.id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    // Only allow admin or creator
-    if (
-      req.user.role !== 'admin' &&
-      String(testRun.createdBy) !== String(req.user._id)
-    ) {
-      return res.status(403).json({ error: "Forbidden: Only an admin or the test run creator can move this test run to trash." });
+    const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     testRun.trashed = true;
     await testRun.save();
@@ -604,14 +684,11 @@ export const deleteTestRun = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated" });
     }
     const { id } = req.params;
-    const testRun = await TestRun.findById(id);
+    const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    // Only allow admin or creator
-    if (
-      req.user.role !== 'admin' &&
-      String(testRun.createdBy) !== String(req.user._id)
-    ) {
-      return res.status(403).json({ error: "Forbidden: Only an admin or the test run creator can delete this test run." });
+    const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     // Delete all artifacts associated with this test run
     const Artifact = (await import('../models/artifact.model')).default;
@@ -642,10 +719,12 @@ export const getTestRunStatus = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated" });
     }
     const { id } = req.params;
-    // Populate test, persona, and artifacts
-    const testRun = await TestRun.findById(id)
-      .populate('test persona artifacts');
+    const testRun = await TestRun.findById(id).populate({ path: 'test persona artifacts', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "TestRun not found" });
+    const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     res.json(testRun);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -659,14 +738,11 @@ export const stopTestRun = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated" });
     }
     const { id } = req.params;
-    const testRun = await TestRun.findById(id);
+    const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    // Only allow admin or creator
-    if (
-      req.user.role !== 'admin' &&
-      String(testRun.createdBy) !== String(req.user._id)
-    ) {
-      return res.status(403).json({ error: "Forbidden: Only an admin or the test run creator can stop this test run." });
+    const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
     await stopBrowserUseTask(testRun.browserUseTaskId);
@@ -685,14 +761,11 @@ export const pauseTestRun = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated" });
     }
     const { id } = req.params;
-    const testRun = await TestRun.findById(id);
+    const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    // Only allow admin or creator
-    if (
-      req.user.role !== 'admin' &&
-      String(testRun.createdBy) !== String(req.user._id)
-    ) {
-      return res.status(403).json({ error: "Forbidden: Only an admin or the test run creator can pause this test run." });
+    const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
     await pauseBrowserUseTask(testRun.browserUseTaskId);
@@ -710,14 +783,11 @@ export const resumeTestRun = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated" });
     }
     const { id } = req.params;
-    const testRun = await TestRun.findById(id);
+    const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    // Only allow admin or creator
-    if (
-      req.user.role !== 'admin' &&
-      String(testRun.createdBy) !== String(req.user._id)
-    ) {
-      return res.status(403).json({ error: "Forbidden: Only an admin or the test run creator can resume this test run." });
+    const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
     await resumeBrowserUseTask(testRun.browserUseTaskId);
