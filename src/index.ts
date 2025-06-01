@@ -63,7 +63,7 @@ connectDB().then(() => {
 });
 
 // Start the scheduled test run worker
-startScheduledTestRunWorker();
+startScheduledTestRunWorker(); 
 
 // Schedule to run every Sunday at 2am
 cron.schedule('0 2 * * 0', async () => {
