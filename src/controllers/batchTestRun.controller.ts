@@ -1,0 +1,73 @@
+import { Request, Response } from 'express';
+import BatchTest from '../models/batchTest.model';
+import User from '../models/user.model';
+import { runBrowserUseTestRunCore } from './testrun.controller';
+
+export const startBatchTestRuns = async (req: Request, res: Response) => {
+  try {
+    const { batchTestId } = req.body;
+    if (!batchTestId) {
+      return res.status(400).json({ error: 'batchTestId is required.' });
+    }
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+    // Fetch BatchTest, project, batchPersona (with personas)
+    const batchTest = await BatchTest.findById(batchTestId)
+      .populate('project')
+      .populate({ path: 'batchPersona', populate: { path: 'personas' } })
+      .populate('testRuns');
+    if (!batchTest) {
+      return res.status(404).json({ error: 'BatchTest not found' });
+    }
+    const project = batchTest.project as any;
+    const batchPersona = batchTest.batchPersona as any;
+    if (!project || !batchPersona || !Array.isArray(batchPersona.personas)) {
+      return res.status(400).json({ error: 'Invalid BatchTest: missing project or batchPersona.personas.' });
+    }
+    // Access control: only admin group can start
+    const creator = project.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: 'User not found' });
+    }
+    if (!requestingUser.invitedBy) {
+      // Requester is admin
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      // Requester is member
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
+    // For each persona, start a test run
+    const testId = batchTest.test;
+    if (!testId) {
+      return res.status(400).json({ error: 'BatchTest does not have a test assigned.' });
+    }
+    const personaIds = batchPersona.personas.map((p: any) => p._id.toString());
+    // Avoid duplicate runs: only start for personas not already in testRuns
+    const existingTestRunPersonaIds = (batchTest.testRuns || []).map((tr: any) => tr.persona?.toString());
+    const personasToRun = personaIds.filter((pid: string) => !existingTestRunPersonaIds.includes(pid));
+    const testRunPromises = personasToRun.map((personaId: string) =>
+      runBrowserUseTestRunCore({ testId: testId.toString(), userId: req.user._id.toString(), personaId })
+    );
+    const testRuns = await Promise.all(testRunPromises);
+    // Update BatchTest with new testRuns
+    batchTest.testRuns = [...(batchTest.testRuns || []), ...testRuns.map(tr => tr._id)];
+    await batchTest.save();
+    // Optionally, populate testRuns for response
+    await batchTest.populate('testRuns');
+    res.json(batchTest);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+}; 
