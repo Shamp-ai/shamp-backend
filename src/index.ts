@@ -12,6 +12,7 @@ import testRoutes from "./routes/test.routes";
 import cron from 'node-cron';
 import { extractUxUiBestPractices, runExtractUxUiBestPracticesController } from './services/firecrawl.service';
 import batchPersonaRoutes from "./routes/batchPersona.routes";
+import batchTestRoutes from "./routes/batchTest.routes";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -33,6 +34,7 @@ app.use("/api/batchpersonas", batchPersonaRoutes);
 app.use("/api/schedules", testScheduleRoutes);
 app.use("/api/testruns", testRunRoutes);
 app.use("/api/tests", testRoutes);
+app.use("/api/batchtests", batchTestRoutes);
 
 // Add email verification endpoint
 app.get("/api/auth/verify-email", async (req: Request, res: Response) => {
