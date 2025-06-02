@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import Persona from "../models/persona.model";
 import User from '../models/user.model';
+import { extractPersonasFromFile } from '../services/persona.service';
 
 // Create a new persona
 export const createPersona = async (req: Request, res: Response) => {
@@ -181,6 +182,40 @@ export const deletePersona = async (req: Request, res: Response) => {
     }
     await persona.deleteOne();
     res.json({ message: "Persona deleted" });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+export const uploadPersonaDocument = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    if (!req.file) {
+      return res.status(400).json({ error: "No file uploaded" });
+    }
+    const personas = await extractPersonasFromFile(req.file.buffer, req.file.mimetype);
+    if (!Array.isArray(personas) || !personas.length) {
+      return res.status(400).json({ error: "No personas found in document" });
+    }
+    // Create Persona documents
+    const createdPersonas = [];
+    for (const p of personas) {
+      const persona = await Persona.create({
+        name: p.name,
+        description: p.description,
+        goals: p.goals,
+        frustrations: p.frustrations,
+        traits: p.traits,
+        background: p.background,
+        preferredDevices: p.preferredDevices,
+        gender: p.gender,
+        createdBy: req.user._id,
+      });
+      createdPersonas.push(persona);
+    }
+    res.status(201).json(createdPersonas);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
