@@ -1,5 +1,5 @@
 import OpenAI from 'openai';
-import { analysisPrompt, aggregateAnalysisPrompt } from '../prompts/analysis.prompts';
+import { analysisPrompt, aggregateAnalysisPrompt, aggregateBatchTestAnalysisPrompt } from '../prompts/analysis.prompts';
 import { searchBestPracticeMemories } from './firecrawlMemory.service';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
@@ -151,23 +151,36 @@ export async function analyzeTestOutputs(testId: string) {
 export async function analyzeBatchTestOutputs(batchTestId: string) {
   // Fetch the batch test and all its runs
   const BatchTest = (await import('../models/batchTest.model')).default;
-  const batchTest = await BatchTest.findById(batchTestId).populate('testRuns');
+  const Persona = (await import('../models/persona.model')).default;
+  const batchTest = await BatchTest.findById(batchTestId)
+    .populate({ path: 'testRuns', populate: { path: 'persona' } })
+    .populate({ path: 'batchPersona', populate: { path: 'personas' } });
   if (!batchTest) throw new Error('BatchTest not found');
   if (!Array.isArray(batchTest.testRuns) || batchTest.testRuns.length === 0) throw new Error('No test runs found for this batch test');
 
-  // Collect analyses from each test run (if available)
-  // Each testRun.analysis is a single object (not array)
-  const runAnalyses = batchTest.testRuns
-    .map((run: any) => run.analysis)
-    .filter(Boolean);
-  if (!runAnalyses.length) throw new Error('No analyses found for test runs');
+  // Build personaAnalyses array
+  const personaAnalyses = batchTest.testRuns.map((run: any) => {
+    let personaName = '';
+    let personaTraits = '';
+    if (run.persona && typeof run.persona === 'object') {
+      personaName = run.persona.name || '';
+      if (run.persona.traits) {
+        personaTraits = typeof run.persona.traits === 'string' ? run.persona.traits : JSON.stringify(run.persona.traits);
+      }
+    }
+    return {
+      personaName,
+      personaTraits,
+      analysis: run.analysis
+    };
+  }).filter(p => p.analysis);
+  if (!personaAnalyses.length) throw new Error('No analyses found for test runs');
 
   // Prepare context for the prompt
-  const prompt = aggregateAnalysisPrompt(
+  const prompt = aggregateBatchTestAnalysisPrompt(
     batchTest.name,
-    '', // No single persona name for batch
     batchTest.description || '',
-    runAnalyses
+    personaAnalyses
   );
 
   // Call LLM for aggregate analysis
@@ -179,7 +192,7 @@ export async function analyzeBatchTestOutputs(batchTestId: string) {
     const completion = await openai.chat.completions.create({
       model: 'gpt-4.1',
       messages: [{ role: 'system', content: prompt }],
-      max_tokens: 700,
+      max_tokens: 900,
       temperature: 0.3,
       response_format: { type: 'json_object' }
     });

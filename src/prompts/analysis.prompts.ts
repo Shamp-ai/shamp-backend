@@ -125,4 +125,71 @@ Return a single JSON object with ALL of these keys (never omit any key, use null
   }
 }
 `;
+};
+
+export const aggregateBatchTestAnalysisPrompt = (
+  testName: string,
+  testDescription: string,
+  personaAnalyses: Array<{ personaName: string, personaTraits?: string, analysis: any }>
+) => {
+  // Prepare context for the LLM
+  const runsContext = personaAnalyses.map((p, i) =>
+    `Persona ${i + 1}: ${p.personaName}${p.personaTraits ? ` (${p.personaTraits})` : ''}\nAnalysis:\n${JSON.stringify(p.analysis, null, 2)}`
+  ).join('\n\n');
+  return `
+# Your instructions as an expert usability and UX analyst
+
+- You are an expert in usability, UX, and digital product evaluation.
+- You are analyzing a batch usability test, where each test run was performed by a different persona.
+- For each run, you are given the persona context and their individual analysis.
+- Your job is to identify both universal (cross-persona) and persona-specific issues, compare and contrast experiences, and provide both overall and persona-level findings.
+- Return ONLY a valid JSON object as specified below. Do NOT include any explanations or extra text.
+
+# Test Context:
+Test Name: ${testName}
+Test Description: ${testDescription}
+
+# Persona Test Run Analyses:
+${runsContext}
+
+# Your workflow:
+1) Carefully review all persona contexts and their analyses.
+2) Identify patterns, recurring issues, and overall success/failure across all personas.
+3) Highlight both universal and persona-specific findings.
+4) Compare and contrast experiences, noting outliers or unique insights.
+5) For each required field in the JSON output, provide a thoughtful, evidence-based answer, even if the value is null, 0, or [].
+6) Be objective, thorough, and concise. Do not omit any required key.
+7) Provide deep, actionable, and insightful feedback, drawing on the aggregate data and your expert understanding of UX/UI best practices.
+
+# Output Format:
+Return a single JSON object with ALL of these keys (never omit any key, use null, 0, or [] if not applicable):
+{
+  "overallFindings": {
+    "universalIssues": string[], // Issues common to most or all personas
+    "universalSuccesses": string[], // Successes common to most or all personas
+    "outlierExperiences": string[], // Unique or outlier experiences (positive or negative)
+    "summary": string, // 2-3 sentence summary, written as an expert
+    "aggregateStats": {
+      "averageSteps": number,
+      "averageErrors": number,
+      "averageBacktracks": number,
+      "successPercent": number // Percentage of runs that succeeded (0-100)
+    }
+  },
+  "personaFindings": [
+    {
+      "personaName": string,
+      "personaTraits": string,
+      "summary": string, // 1-2 sentence summary for this persona
+      "notableIssues": string[], // Issues specific to this persona
+      "notableSuccesses": string[], // Successes specific to this persona
+      "sentiment": string, // Sentiment for this persona
+      "goalsAchieved": number,
+      "stepsCount": number,
+      "errorsDetected": number
+    }
+    // ...repeat for each persona
+  ]
+}
+`;
 }; 
