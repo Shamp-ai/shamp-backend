@@ -4,7 +4,7 @@ import Project from "../models/project.model";
 import Persona from "../models/persona.model";
 import Artifact from "../models/artifact.model";
 import TestRun from "../models/testrun.model";
-import { addMemory, searchMemories, addChatMessage } from '../services/agentMemory.service';
+import { addMemory, searchMemories, addChatMessage, getChatHistory as getChatHistoryService } from '../services/agentMemory.service';
 import OpenAI from 'openai';
 import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask } from "../services/browseruse.service";
 import { personaTaskPrompt, overrideSystemMessagePrompt } from '../prompts/testrun.prompts';
@@ -794,6 +794,59 @@ export const resumeTestRun = async (req: Request, res: Response) => {
     testRun.status = 'running';
     await testRun.save();
     res.json({ success: true, testRun });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+export const getChatHistory = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const { testId, testRunId, personaId } = req.query;
+    if (!testId) {
+      return res.status(400).json({ error: "testId is required" });
+    }
+    // Admin group access control (same as chatWithAgent)
+    let test;
+    if (testRunId) {
+      const testRun = await TestRun.findById(testRunId).populate({
+        path: 'test',
+        populate: { path: 'createdBy' }
+      });
+      if (!testRun) return res.status(404).json({ error: "TestRun not found" });
+      test = testRun.test;
+    } else {
+      test = await Test.findById(testId).populate('createdBy');
+      if (!test) return res.status(404).json({ error: "Test not found" });
+    }
+    const creator = (test as any).createdBy;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    if (!requestingUser.invitedBy) {
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
+    const messages = await getChatHistoryService({
+      testId: testId as string,
+      testRunId: testRunId as string | undefined,
+      personaId: personaId as string | undefined,
+    });
+    res.json(messages);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

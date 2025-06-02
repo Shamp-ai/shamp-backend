@@ -111,4 +111,16 @@ export async function addChatMessage({ testId, testRunId, personaId, text, role 
   const col = await getCollection();
   await col.insertOne(doc);
   return doc;
+}
+
+export async function getChatHistory({ testId, testRunId, personaId }: {
+  testId: string;
+  testRunId?: string;
+  personaId?: string;
+}) {
+  const col = await getCollection();
+  const filter: any = { type: 'chat', testId };
+  if (testRunId) filter.testRunId = testRunId;
+  if (personaId) filter.personaId = personaId;
+  return col.find(filter).sort({ timestamp: 1 }).toArray();
 } 
