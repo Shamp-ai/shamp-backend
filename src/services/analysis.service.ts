@@ -146,4 +146,71 @@ export async function analyzeTestOutputs(testId: string) {
   }
   await test.save();
   return test.analysis[test.analysis.length - 1];
+}
+
+export async function analyzeBatchTestOutputs(batchTestId: string) {
+  // Fetch the batch test and all its runs
+  const BatchTest = (await import('../models/batchTest.model')).default;
+  const batchTest = await BatchTest.findById(batchTestId).populate('testRuns');
+  if (!batchTest) throw new Error('BatchTest not found');
+  if (!Array.isArray(batchTest.testRuns) || batchTest.testRuns.length === 0) throw new Error('No test runs found for this batch test');
+
+  // Collect analyses from each test run (if available)
+  // Each testRun.analysis is a single object (not array)
+  const runAnalyses = batchTest.testRuns
+    .map((run: any) => run.analysis)
+    .filter(Boolean);
+  if (!runAnalyses.length) throw new Error('No analyses found for test runs');
+
+  // Prepare context for the prompt
+  const prompt = aggregateAnalysisPrompt(
+    batchTest.name,
+    '', // No single persona name for batch
+    batchTest.description || '',
+    runAnalyses
+  );
+
+  // Call LLM for aggregate analysis
+  const OpenAI = (await import('openai')).default;
+  const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
+  let llmAggregate: any = {};
+  let llmRaw = '';
+  try {
+    const completion = await openai.chat.completions.create({
+      model: 'gpt-4.1',
+      messages: [{ role: 'system', content: prompt }],
+      max_tokens: 700,
+      temperature: 0.3,
+      response_format: { type: 'json_object' }
+    });
+    llmRaw = completion.choices[0].message.content || '';
+    llmAggregate = JSON.parse(llmRaw);
+  } catch (err) {
+    try {
+      const jsonStart = llmRaw.indexOf('{');
+      const jsonEnd = llmRaw.lastIndexOf('}');
+      if (jsonStart !== -1 && jsonEnd !== -1) {
+        llmAggregate = JSON.parse(llmRaw.slice(jsonStart, jsonEnd + 1));
+      } else {
+        llmAggregate = { raw: llmRaw };
+      }
+    } catch (parseErr) {
+      llmAggregate = { raw: llmRaw, error: 'Failed to parse LLM output', parseErr: String(parseErr) };
+      console.error('LLM aggregate analysis parse error:', parseErr, 'Raw:', llmRaw);
+    }
+    console.error('LLM aggregate analysis error:', err);
+  }
+
+  // Save the aggregate analysis to the batch test
+  if (!Array.isArray(batchTest.analysis)) batchTest.analysis = [];
+  batchTest.analysis.push({
+    result: llmAggregate,
+    createdAt: new Date(),
+    triggeredBy: undefined // Optionally pass userId if available
+  });
+  if (batchTest.analysis.length > 10) {
+    batchTest.analysis = batchTest.analysis.slice(-10);
+  }
+  await batchTest.save();
+  return batchTest.analysis[batchTest.analysis.length - 1];
 } 

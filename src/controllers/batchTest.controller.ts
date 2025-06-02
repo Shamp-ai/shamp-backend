@@ -3,6 +3,7 @@ import BatchTest from '../models/batchTest.model';
 import Project from '../models/project.model';
 import BatchPersona from '../models/batchPersona.model';
 import User from '../models/user.model';
+import { analyzeBatchTestOutputs as analyzeBatchTestOutputsService } from '../services/analysis.service';
 
 export const createBatchTest = async (req: Request, res: Response) => {
   try {
@@ -253,6 +254,43 @@ export const deleteBatchTest = async (req: Request, res: Response) => {
     }
     await batchTest.deleteOne();
     res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+export const analyzeBatchTestOutputs = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+    const batchTest = await BatchTest.findById(id).populate('project');
+    if (!batchTest) return res.status(404).json({ error: 'BatchTest not found' });
+    // Access control: only admin group
+    const project = batchTest.project as any;
+    const creator = project.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: 'User not found' });
+    }
+    if (!requestingUser.invitedBy) {
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
+    const latestAnalysis = await analyzeBatchTestOutputsService(id);
+    res.json(latestAnalysis);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

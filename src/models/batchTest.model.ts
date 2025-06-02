@@ -11,7 +11,11 @@ export interface IBatchTest extends Document {
   trashed?: boolean;
   createdAt: Date;
   updatedAt: Date;
-  analysis?: any;
+  analysis?: Array<{
+    result: any;
+    createdAt: Date;
+    triggeredBy?: mongoose.Types.ObjectId;
+  }>;
 }
 
 const BatchTestSchema: Schema = new Schema(
@@ -24,7 +28,13 @@ const BatchTestSchema: Schema = new Schema(
     testRuns: [{ type: Schema.Types.ObjectId, ref: "TestRun" }],
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     trashed: { type: Boolean, default: false },
-    analysis: { type: Schema.Types.Mixed },
+    analysis: { type: [
+      {
+        result: { type: Schema.Types.Mixed },
+        createdAt: { type: Date, default: Date.now },
+        triggeredBy: { type: Schema.Types.ObjectId, ref: "User" },
+      }
+    ] },
   },
   { timestamps: true }
 );
