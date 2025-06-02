@@ -17,11 +17,11 @@ const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 export async function runBrowserUseTestRunCore({ testId, userId, personaId }: { testId: string, userId: string, personaId?: string }) {
     // Fetch test, project, persona
     const test = await Test.findById(testId);
-    if (!test) throw new Error("Test not found");
+  if (!test) throw new Error("Test not found");
     const project = await Project.findById(test.project);
-    if (!project) throw new Error("Project not found");
+  if (!project) throw new Error("Project not found");
     const persona = await Persona.findById(personaId || test.persona);
-    if (!persona) throw new Error("Persona not found");
+  if (!persona) throw new Error("Persona not found");
 
   // Build task string
   let personaDesc = `${persona.name}`;
