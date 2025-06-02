@@ -273,8 +273,8 @@ export const analyzeTestOutputs = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
-    const result = await analyzeTestOutputsService(id);
-    res.json(result);
+    const latestAnalysis = await analyzeTestOutputsService(id);
+    res.json(latestAnalysis);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

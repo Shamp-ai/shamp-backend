@@ -10,7 +10,11 @@ export interface ITest extends Document {
   createdAt: Date;
   updatedAt: Date;
   trashed?: boolean;
-  analysis?: any;
+  analysis?: Array<{
+    result: any;
+    createdAt: Date;
+    triggeredBy?: mongoose.Types.ObjectId;
+  }>;
 }
 
 const TestSchema: Schema = new Schema(
@@ -22,7 +26,13 @@ const TestSchema: Schema = new Schema(
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     runs: [{ type: Schema.Types.ObjectId, ref: "TestRun" }],
     trashed: { type: Boolean, default: false },
-    analysis: { type: Schema.Types.Mixed },
+    analysis: { type: [
+      {
+        result: { type: Schema.Types.Mixed },
+        createdAt: { type: Date, default: Date.now },
+        triggeredBy: { type: Schema.Types.ObjectId, ref: "User" },
+      }
+    ] },
   },
   { timestamps: true }
 );

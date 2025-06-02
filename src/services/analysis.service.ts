@@ -135,8 +135,15 @@ export async function analyzeTestOutputs(testId: string) {
   }
 
   // Save the aggregate analysis to the test
-  test.analysis = llmAggregate;
+  if (!Array.isArray(test.analysis)) test.analysis = [];
+  test.analysis.push({
+    result: llmAggregate,
+    createdAt: new Date(),
+    triggeredBy: undefined // Optionally pass userId if available
+  });
+  if (test.analysis.length > 10) {
+    test.analysis = test.analysis.slice(-10);
+  }
   await test.save();
-
-  return llmAggregate;
+  return test.analysis[test.analysis.length - 1];
 } 
