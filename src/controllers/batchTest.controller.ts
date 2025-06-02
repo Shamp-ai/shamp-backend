@@ -240,6 +240,17 @@ export const deleteBatchTest = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
+    const deleteTestRuns = req.query.deleteTestRuns === 'true';
+    if (deleteTestRuns) {
+      // Delete all test runs and artifacts associated with this batch test
+      const TestRun = (await import('../models/testrun.model')).default;
+      const Artifact = (await import('../models/artifact.model')).default;
+      const testRuns = await TestRun.find({ _id: { $in: batchTest.testRuns } });
+      for (const testRun of testRuns) {
+        await Artifact.deleteMany({ testRun: testRun._id });
+        await testRun.deleteOne();
+      }
+    }
     await batchTest.deleteOne();
     res.json({ success: true });
   } catch (err) {

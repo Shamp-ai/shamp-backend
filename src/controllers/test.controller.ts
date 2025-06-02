@@ -194,7 +194,7 @@ export const moveTestToTrash = async (req: Request, res: Response) => {
   }
 };
 
-// Update deleteTest to enforce admin/creator only
+// Update deleteTest to support an optional ?deleteTestRuns=true query parameter. If true, delete all test runs and their artifacts as before. If false or absent, only delete the test document itself.
 export const deleteTest = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user._id) {
@@ -224,13 +224,16 @@ export const deleteTest = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
-    // Delete all test runs and artifacts associated with this test
-    const TestRun = (await import('../models/testrun.model')).default;
-    const Artifact = (await import('../models/artifact.model')).default;
-    const testRuns = await TestRun.find({ test: test._id });
-    for (const testRun of testRuns) {
-      await Artifact.deleteMany({ testRun: testRun._id });
-      await testRun.deleteOne();
+    const deleteTestRuns = req.query.deleteTestRuns === 'true';
+    if (deleteTestRuns) {
+      // Delete all test runs and artifacts associated with this test
+      const TestRun = (await import('../models/testrun.model')).default;
+      const Artifact = (await import('../models/artifact.model')).default;
+      const testRuns = await TestRun.find({ test: test._id });
+      for (const testRun of testRuns) {
+        await Artifact.deleteMany({ testRun: testRun._id });
+        await testRun.deleteOne();
+      }
     }
     await test.deleteOne();
     res.json({ message: "Test deleted" });
