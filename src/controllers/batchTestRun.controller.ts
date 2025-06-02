@@ -2,6 +2,8 @@ import { Request, Response } from 'express';
 import BatchTest from '../models/batchTest.model';
 import User from '../models/user.model';
 import { runBrowserUseTestRunCore } from './testrun.controller';
+import TestRun from '../models/testrun.model';
+import { pauseBrowserUseTask, resumeBrowserUseTask, stopBrowserUseTask } from '../services/browseruse.service';
 
 export const startBatchTestRuns = async (req: Request, res: Response) => {
   try {
@@ -67,6 +69,163 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     // Optionally, populate testRuns for response
     await batchTest.populate('testRuns');
     res.json(batchTest);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+export const pauseBatchTestRuns = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+    const batchTest = await BatchTest.findById(id)
+      .populate('project')
+      .populate('testRuns');
+    if (!batchTest) {
+      return res.status(404).json({ error: 'BatchTest not found' });
+    }
+    // Access control: only admin group can pause
+    const project = batchTest.project as any;
+    const creator = project.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: 'User not found' });
+    }
+    if (!requestingUser.invitedBy) {
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
+    // Pause all running testRuns
+    const affectedTestRuns = [];
+    for (const testRunId of batchTest.testRuns) {
+      const testRun = await TestRun.findById(testRunId);
+      if (testRun && testRun.browserUseTaskId && testRun.status === 'running') {
+        await pauseBrowserUseTask(testRun.browserUseTaskId);
+        testRun.status = 'cancelled'; // Use 'cancelled' for paused
+        await testRun.save();
+        affectedTestRuns.push(testRun);
+      }
+    }
+    await batchTest.populate('testRuns');
+    res.json({ success: true, testRuns: affectedTestRuns, batchTest });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+export const resumeBatchTestRuns = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+    const batchTest = await BatchTest.findById(id)
+      .populate('project')
+      .populate('testRuns');
+    if (!batchTest) {
+      return res.status(404).json({ error: 'BatchTest not found' });
+    }
+    // Access control: only admin group can resume
+    const project = batchTest.project as any;
+    const creator = project.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: 'User not found' });
+    }
+    if (!requestingUser.invitedBy) {
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
+    // Resume all cancelled testRuns
+    const affectedTestRuns = [];
+    for (const testRunId of batchTest.testRuns) {
+      const testRun = await TestRun.findById(testRunId);
+      if (testRun && testRun.browserUseTaskId && testRun.status === 'cancelled') {
+        await resumeBrowserUseTask(testRun.browserUseTaskId);
+        testRun.status = 'running';
+        await testRun.save();
+        affectedTestRuns.push(testRun);
+      }
+    }
+    await batchTest.populate('testRuns');
+    res.json({ success: true, testRuns: affectedTestRuns, batchTest });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+export const stopBatchTestRuns = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+    const batchTest = await BatchTest.findById(id)
+      .populate('project')
+      .populate('testRuns');
+    if (!batchTest) {
+      return res.status(404).json({ error: 'BatchTest not found' });
+    }
+    // Access control: only admin group can stop
+    const project = batchTest.project as any;
+    const creator = project.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: 'User not found' });
+    }
+    if (!requestingUser.invitedBy) {
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
+    // Stop all running or cancelled testRuns
+    const affectedTestRuns = [];
+    for (const testRunId of batchTest.testRuns) {
+      const testRun = await TestRun.findById(testRunId);
+      if (testRun && testRun.browserUseTaskId && (testRun.status === 'running' || testRun.status === 'cancelled')) {
+        await stopBrowserUseTask(testRun.browserUseTaskId);
+        testRun.status = 'cancelled';
+        testRun.finishedAt = new Date();
+        await testRun.save();
+        affectedTestRuns.push(testRun);
+      }
+    }
+    await batchTest.populate('testRuns');
+    res.json({ success: true, testRuns: affectedTestRuns, batchTest });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
