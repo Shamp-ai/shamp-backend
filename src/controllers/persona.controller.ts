@@ -199,23 +199,32 @@ export const uploadPersonaDocument = async (req: Request, res: Response) => {
     if (!Array.isArray(personas) || !personas.length) {
       return res.status(400).json({ error: "No personas found in document" });
     }
-    // Create Persona documents
+    // Pre-validate and create Persona documents
     const createdPersonas = [];
-    for (const p of personas) {
-      const persona = await Persona.create({
-        name: p.name,
-        description: p.description,
-        goals: p.goals,
-        frustrations: p.frustrations,
-        traits: p.traits,
-        background: p.background,
-        preferredDevices: p.preferredDevices,
-        gender: p.gender,
-        createdBy: req.user._id,
-      });
-      createdPersonas.push(persona);
+    const errors = [];
+    for (const [i, p] of personas.entries()) {
+      if (!p.name || !p.description) {
+        errors.push({ index: i, error: 'Missing required field: name or description', persona: p });
+        continue;
+      }
+      try {
+        const persona = await Persona.create({
+          name: p.name,
+          description: p.description,
+          goals: p.goals,
+          frustrations: p.frustrations,
+          traits: p.traits,
+          background: p.background,
+          preferredDevices: p.preferredDevices,
+          gender: p.gender,
+          createdBy: req.user._id,
+        });
+        createdPersonas.push(persona);
+      } catch (err) {
+        errors.push({ index: i, error: (err as Error).message, persona: p });
+      }
     }
-    res.status(201).json(createdPersonas);
+    res.status(201).json({ created: createdPersonas, errors });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

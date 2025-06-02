@@ -15,6 +15,7 @@ You are an expert UX researcher and product strategist. Your job is to extract a
   - preferredDevices (string[]; values: Desktop, Tablet, Mobile)
   - gender (string; values: Male, Female, Prefer not say)
 - If a field is missing, use null or an empty array as appropriate.
+- **If a required field (name or description) is missing, infer or generate a plausible value based on the available context for that persona.**
 - Return ONLY a valid JSON array of persona objects, no extra text or explanation.
 
 # Document:
