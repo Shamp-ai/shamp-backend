@@ -294,4 +294,40 @@ export const analyzeBatchTestOutputs = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+export const getBatchTestAnalysisHistory = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+    const { id } = req.params;
+    const batchTest = await BatchTest.findById(id).populate('project');
+    if (!batchTest) return res.status(404).json({ error: 'BatchTest not found' });
+    // Access control: only admin group
+    const project = batchTest.project as any;
+    const creator = project.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: 'User not found' });
+    }
+    if (!requestingUser.invitedBy) {
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
+    res.json(Array.isArray(batchTest.analysis) ? batchTest.analysis : []);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 

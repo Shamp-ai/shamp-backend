@@ -7,7 +7,8 @@ import {
   updateBatchTest,
   moveBatchTestToTrash,
   deleteBatchTest,
-  analyzeBatchTestOutputs
+  analyzeBatchTestOutputs,
+  getBatchTestAnalysisHistory
 } from '../controllers/batchTest.controller';
 
 const router = Router();
@@ -32,5 +33,8 @@ router.delete('/:id', requireAuth, deleteBatchTest);
 
 // Analyze all test runs for a batch test (aggregate analysis)
 router.get('/:id/analyze-outputs', requireAuth, analyzeBatchTestOutputs);
+
+// Get full analysis history for a batch test
+router.get('/:id/analysis-history', requireAuth, getBatchTestAnalysisHistory);
 
 export default router; 
