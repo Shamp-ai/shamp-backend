@@ -8,14 +8,18 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
+    "@dicebear/collection": "^9.2.2",
+    "@dicebear/core": "^9.2.2",
     "@lmnr-ai/lmnr": "^0.6.3",
     "@mendable/firecrawl-js": "^1.21.1",
     "@types/axios": "^0.9.36",
     "@types/bcryptjs": "^2.4.6",
     "@types/jsonwebtoken": "^9.0.9",
+    "@types/streamifier": "^0.1.2",
     "axios": "^1.9.0",
     "bcryptjs": "^3.0.2",
     "better-auth": "^1.2.7",
+    "cloudinary": "^2.6.1",
     "cron-parser": "^5.2.0",
     "csv-parse": "^5.6.0",
     "dotenv": "^16.3.1",
@@ -28,7 +32,8 @@
     "node-cache": "^5.1.2",
     "node-cron": "^4.0.7",
     "pdf-parse": "^1.1.1",
-    "resend": "^4.5.1"
+    "resend": "^4.5.1",
+    "streamifier": "^0.1.1"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",
