@@ -2,6 +2,9 @@ import { Request, Response } from "express";
 import Persona from "../models/persona.model";
 import User from '../models/user.model';
 import { extractPersonasFromFile } from '../services/persona.service';
+import NodeCache from 'node-cache';
+
+const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
 // Create a new persona
 export const createPersona = async (req: Request, res: Response) => {
@@ -12,6 +15,12 @@ export const createPersona = async (req: Request, res: Response) => {
     }
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
+    }
+    // Invalidate cache for this admin group
+    const requestingUser = await User.findById(req.user._id);
+    if (requestingUser) {
+      const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+      cache.del(`personas:${adminId}`);
     }
     const persona = await Persona.create({
       name,
@@ -40,6 +49,12 @@ export const getPersonas = async (req: Request, res: Response) => {
     if (!requestingUser) {
       return res.status(401).json({ error: "User not found" });
     }
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+    const cacheKey = `personas:${adminId}`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
     const allPersonas = await Persona.find().populate('createdBy');
     const accessiblePersonas = [];
     for (const persona of allPersonas) {
@@ -62,6 +77,7 @@ export const getPersonas = async (req: Request, res: Response) => {
         }
       }
     }
+    cache.set(cacheKey, accessiblePersonas);
     res.json(accessiblePersonas);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -74,6 +90,16 @@ export const getPersona = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+    const cacheKey = `persona:${adminId}:${req.params.id}`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
     const persona = await Persona.findById(req.params.id).populate('createdBy');
     if (!persona) return res.status(404).json({ error: "Persona not found" });
     const creator = persona.createdBy as any;
@@ -82,10 +108,6 @@ export const getPersona = async (req: Request, res: Response) => {
       owningAdminId = creator._id.toString();
     } else {
       owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
     }
     if (!requestingUser.invitedBy) {
       // Requester is admin
@@ -98,6 +120,7 @@ export const getPersona = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
+    cache.set(cacheKey, persona);
     res.json(persona);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -124,12 +147,10 @@ export const updatePersona = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "User not found" });
     }
     if (!requestingUser.invitedBy) {
-      // Requester is admin
       if (requestingUser._id.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
       }
     } else {
-      // Requester is member
       if (requestingUser.invitedBy.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
       }
@@ -144,6 +165,9 @@ export const updatePersona = async (req: Request, res: Response) => {
     if (preferredDevices !== undefined) persona.preferredDevices = preferredDevices;
     if (gender !== undefined) persona.gender = gender;
     await persona.save();
+    // Invalidate cache for this admin group and this persona
+    cache.del(`personas:${owningAdminId}`);
+    cache.del(`persona:${owningAdminId}:${req.params.id}`);
     res.json(persona);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -170,17 +194,18 @@ export const deletePersona = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "User not found" });
     }
     if (!requestingUser.invitedBy) {
-      // Requester is admin
       if (requestingUser._id.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
       }
     } else {
-      // Requester is member
       if (requestingUser.invitedBy.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
     await persona.deleteOne();
+    // Invalidate cache for this admin group and this persona
+    cache.del(`personas:${owningAdminId}`);
+    cache.del(`persona:${owningAdminId}:${req.params.id}`);
     res.json({ message: "Persona deleted" });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
