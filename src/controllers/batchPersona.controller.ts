@@ -16,6 +16,12 @@ export const createBatchPersona = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: 'Not authenticated' });
     }
+    // Invalidate cache for this admin group
+    const requestingUser = await User.findById(req.user._id);
+    if (requestingUser) {
+      const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+      cache.del(`batchPersonas:${adminId}`);
+    }
     const batchPersona = await generateBatchPersona({
       count,
       name,
@@ -154,6 +160,9 @@ export const deleteBatchPersona = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
+    // Invalidate cache for this admin group and this batch persona
+    cache.del(`batchPersonas:${owningAdminId}`);
+    cache.del(`batchPersona:${owningAdminId}:${id}`);
     await batchPersona.deleteOne();
     res.json({ success: true });
   } catch (err) {
