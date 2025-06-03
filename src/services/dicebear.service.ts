@@ -1,8 +1,8 @@
-import { createAvatar } from '@dicebear/core';
-import { notionists } from '@dicebear/collection';
-
 export class DicebearService {
-  static generateAvatarSvg(seed: string): string {
+  static async generateAvatarSvg(seed: string): Promise<string> {
+    // Dynamically import ESM modules
+    const { createAvatar } = await import('@dicebear/core');
+    const { notionists } = await import('@dicebear/collection');
     // You can customize options here based on persona data
     return createAvatar(notionists, { seed }).toString();
   }
