@@ -13,6 +13,7 @@ export interface IPersona extends Document {
   preferredDevices?: PreferredDevice[];
   gender?: Gender;
   createdBy: mongoose.Types.ObjectId;
+  avatarUrl?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -28,6 +29,7 @@ const PersonaSchema: Schema = new Schema(
     preferredDevices: [{ type: String, enum: ["Desktop", "Tablet", "Mobile"] }],
     gender: { type: String, enum: ["Male", "Female", "Prefer not say"], required: false },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    avatarUrl: { type: String },
   },
   { timestamps: true }
 );
