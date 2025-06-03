@@ -1,7 +1,7 @@
 import mongoose, { Schema, Document } from "mongoose";
 
 export type PreferredDevice = "Desktop" | "Tablet" | "Mobile";
-export type Gender = "Male" | "Female" | "Prefer not say";
+export type Gender = "Male" | "Female" | "Prefer not to say";
 
 export interface IPersona extends Document {
   name: string;
@@ -27,7 +27,7 @@ const PersonaSchema: Schema = new Schema(
     traits: { type: Schema.Types.Mixed },
     background: { type: String },
     preferredDevices: [{ type: String, enum: ["Desktop", "Tablet", "Mobile"] }],
-    gender: { type: String, enum: ["Male", "Female", "Prefer not say"], required: false },
+    gender: { type: String, enum: ["Male", "Female", "Prefer not to say"], required: false },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     avatarUrl: { type: String },
   },
