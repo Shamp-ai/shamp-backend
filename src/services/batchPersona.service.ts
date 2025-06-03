@@ -3,6 +3,8 @@ import Persona from '../models/persona.model';
 import BatchPersona from '../models/batchPersona.model';
 import { personaBatchPrompt } from '../prompts/personaBatch.prompts';
 import mongoose from 'mongoose';
+import { DicebearService } from './dicebear.service';
+import { CloudinaryService } from './cloudinary.service';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
@@ -59,7 +61,7 @@ export async function generateBatchPersona({
       }
     }
 
-    // 4. Validate and save each persona
+    // 4. Validate and save each persona (with avatar)
     const required = requiredFields;
     const personaDocs = [];
     for (const persona of personas) {
@@ -69,10 +71,24 @@ export async function generateBatchPersona({
           throw new Error(`Persona missing required field: ${field}`);
         }
       }
-      // Save persona
+      // Generate avatar SVG with DiceBear
+      const seed = persona.name + (persona.gender || '') + (persona.traits ? JSON.stringify(persona.traits) : '');
+      const avatarSvg = DicebearService.generateAvatarSvg(seed);
+      // Upload SVG to Cloudinary
+      let avatarUrl = '';
+      try {
+        avatarUrl = await CloudinaryService.uploadAvatarSvg(
+          avatarSvg,
+          persona.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
+        );
+      } catch (uploadErr) {
+        avatarUrl = '';
+      }
+      // Save persona with avatarUrl
       const personaDoc = await Persona.create({
         ...persona,
         createdBy,
+        avatarUrl,
       });
       personaDocs.push(personaDoc);
     }

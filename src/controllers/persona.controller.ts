@@ -3,6 +3,8 @@ import Persona from "../models/persona.model";
 import User from '../models/user.model';
 import { extractPersonasFromFile } from '../services/persona.service';
 import NodeCache from 'node-cache';
+import { DicebearService } from '../services/dicebear.service';
+import { CloudinaryService } from '../services/cloudinary.service';
 
 const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
@@ -22,6 +24,21 @@ export const createPersona = async (req: Request, res: Response) => {
       const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
       cache.del(`personas:${adminId}`);
     }
+
+    // 1. Generate avatar SVG with DiceBear
+    const seed = name + (gender || '') + (traits ? JSON.stringify(traits) : '');
+    const avatarSvg = DicebearService.generateAvatarSvg(seed);
+
+    // 2. Upload SVG to Cloudinary
+    let avatarUrl = '';
+    try {
+      avatarUrl = await CloudinaryService.uploadAvatarSvg(avatarSvg, name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now());
+    } catch (uploadErr) {
+      // If upload fails, continue without avatar
+      avatarUrl = '';
+    }
+
+    // 3. Create persona with avatarUrl
     const persona = await Persona.create({
       name,
       description,
@@ -32,6 +49,7 @@ export const createPersona = async (req: Request, res: Response) => {
       preferredDevices,
       gender,
       createdBy: req.user._id,
+      avatarUrl,
     });
     res.status(201).json(persona);
   } catch (err) {
