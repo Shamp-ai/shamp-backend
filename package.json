@@ -25,6 +25,7 @@
     "mem0ai": "^2.1.26",
     "mongoose": "^7.6.3",
     "multer": "^2.0.0",
+    "node-cache": "^5.1.2",
     "node-cron": "^4.0.7",
     "pdf-parse": "^1.1.1",
     "resend": "^4.5.1"

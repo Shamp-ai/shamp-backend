@@ -3,6 +3,9 @@ import { generateBatchPersona } from '../services/batchPersona.service';
 import mongoose from 'mongoose';
 import BatchPersona from '../models/batchPersona.model';
 import User from '../models/user.model';
+import NodeCache from 'node-cache';
+
+const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
 export const createBatchPersona = async (req: Request, res: Response) => {
   try {
@@ -38,6 +41,13 @@ export const getAllBatchPersonas = async (req: Request, res: Response) => {
     if (!requestingUser) {
       return res.status(401).json({ error: 'User not found' });
     }
+    // Determine admin group id for cache key
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+    const cacheKey = `batchPersonas:${adminId}`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
     const allBatchPersonas = await BatchPersona.find().populate('personas').populate('createdBy');
     // Filter by admin group access
     const accessibleBatchPersonas = [];
@@ -61,6 +71,7 @@ export const getAllBatchPersonas = async (req: Request, res: Response) => {
         }
       }
     }
+    cache.set(cacheKey, accessibleBatchPersonas);
     res.json(accessibleBatchPersonas);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -73,6 +84,17 @@ export const getBatchPersonaById = async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Not authenticated' });
     }
     const { id } = req.params;
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: 'User not found' });
+    }
+    // Determine admin group id for cache key
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+    const cacheKey = `batchPersona:${adminId}:${id}`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
     const batchPersona = await BatchPersona.findById(id).populate('personas').populate('createdBy');
     if (!batchPersona) {
       return res.status(404).json({ error: 'BatchPersona not found' });
@@ -83,10 +105,6 @@ export const getBatchPersonaById = async (req: Request, res: Response) => {
       owningAdminId = creator._id.toString();
     } else {
       owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
     }
     if (!requestingUser.invitedBy) {
       // Requester is admin
@@ -99,6 +117,7 @@ export const getBatchPersonaById = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
+    cache.set(cacheKey, batchPersona);
     res.json(batchPersona);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
