@@ -148,6 +148,10 @@ export const emailLogin = async (req: Request, res: Response) => {
   if (result.error) {
     return res.status(400).json({ error: result.error.message });
   }
+  // Explicitly check emailVerified before allowing login
+  if (!result.user || result.user.emailVerified === false) {
+    return res.status(400).json({ error: "Please verify your email address before logging in." });
+  }
   // Set the token in a custom header
   res.setHeader("set-auth-token", result.token);
   return res.status(200).json(result);
