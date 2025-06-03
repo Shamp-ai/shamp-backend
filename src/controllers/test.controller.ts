@@ -4,7 +4,9 @@ import Project from "../models/project.model";
 import Persona from "../models/persona.model";
 import { analyzeTestOutputs as analyzeTestOutputsService } from '../services/analysis.service';
 import User from '../models/user.model';
+import NodeCache from 'node-cache';
 
+const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
@@ -15,6 +17,12 @@ export const createTest = async (req: Request, res: Response) => {
     }
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
+    }
+    // Invalidate cache for this admin group
+    const requestingUser = await User.findById(req.user._id);
+    if (requestingUser) {
+      const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+      cache.del(`tests:${adminId}`);
     }
     // Check that project exists
     const projectDoc = await Project.findById(project);
@@ -60,12 +68,10 @@ export const updateTest = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "User not found" });
     }
     if (!requestingUser.invitedBy) {
-      // Requester is admin
       if (requestingUser._id.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
       }
     } else {
-      // Requester is member
       if (requestingUser.invitedBy.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
       }
@@ -76,6 +82,11 @@ export const updateTest = async (req: Request, res: Response) => {
     if (project !== undefined) test.project = project;
     if (persona !== undefined) test.persona = persona;
     await test.save();
+    // Invalidate cache for this admin group and this test
+    cache.del(`tests:${owningAdminId}`);
+    cache.del(`test:${owningAdminId}:${req.params.id}`);
+    cache.del(`testAnalysis:${owningAdminId}:${req.params.id}`);
+    cache.del(`testAnalysisHistory:${owningAdminId}:${req.params.id}`);
     res.json(test);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -91,6 +102,12 @@ export const getTests = async (req: Request, res: Response) => {
     const requestingUser = await User.findById(req.user._id);
     if (!requestingUser) {
       return res.status(401).json({ error: "User not found" });
+    }
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+    const cacheKey = `tests:${adminId}`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json(cached);
     }
     const allTests = await Test.find().populate('createdBy');
     const accessibleTests = [];
@@ -114,6 +131,7 @@ export const getTests = async (req: Request, res: Response) => {
         }
       }
     }
+    cache.set(cacheKey, accessibleTests);
     res.json(accessibleTests);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -126,6 +144,16 @@ export const getTest = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+    const cacheKey = `test:${adminId}:${req.params.id}`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
     const test = await Test.findById(req.params.id).populate('createdBy');
     if (!test) return res.status(404).json({ error: "Test not found" });
     const creator = test.createdBy as any;
@@ -134,10 +162,6 @@ export const getTest = async (req: Request, res: Response) => {
       owningAdminId = creator._id.toString();
     } else {
       owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
     }
     if (!requestingUser.invitedBy) {
       // Requester is admin
@@ -150,6 +174,7 @@ export const getTest = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
+    cache.set(cacheKey, test);
     res.json(test);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -176,18 +201,21 @@ export const moveTestToTrash = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "User not found" });
     }
     if (!requestingUser.invitedBy) {
-      // Requester is admin
       if (requestingUser._id.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
       }
     } else {
-      // Requester is member
       if (requestingUser.invitedBy.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
     test.trashed = true;
     await test.save();
+    // Invalidate cache for this admin group and this test
+    cache.del(`tests:${owningAdminId}`);
+    cache.del(`test:${owningAdminId}:${req.params.id}`);
+    cache.del(`testAnalysis:${owningAdminId}:${req.params.id}`);
+    cache.del(`testAnalysisHistory:${owningAdminId}:${req.params.id}`);
     res.json({ message: "Test moved to trash", test });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -214,12 +242,10 @@ export const deleteTest = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "User not found" });
     }
     if (!requestingUser.invitedBy) {
-      // Requester is admin
       if (requestingUser._id.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
       }
     } else {
-      // Requester is member
       if (requestingUser.invitedBy.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
       }
@@ -236,6 +262,11 @@ export const deleteTest = async (req: Request, res: Response) => {
       }
     }
     await test.deleteOne();
+    // Invalidate cache for this admin group and this test
+    cache.del(`tests:${owningAdminId}`);
+    cache.del(`test:${owningAdminId}:${req.params.id}`);
+    cache.del(`testAnalysis:${owningAdminId}:${req.params.id}`);
+    cache.del(`testAnalysisHistory:${owningAdminId}:${req.params.id}`);
     res.json({ message: "Test deleted" });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -249,6 +280,16 @@ export const analyzeTestOutputs = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated" });
     }
     const { id } = req.params;
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+    const cacheKey = `testAnalysis:${adminId}:${id}`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
     const test = await Test.findById(id).populate('createdBy');
     if (!test) return res.status(404).json({ error: "Test not found" });
     const creator = test.createdBy as any;
@@ -257,10 +298,6 @@ export const analyzeTestOutputs = async (req: Request, res: Response) => {
       owningAdminId = creator._id.toString();
     } else {
       owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
     }
     if (!requestingUser.invitedBy) {
       // Requester is admin
@@ -274,6 +311,7 @@ export const analyzeTestOutputs = async (req: Request, res: Response) => {
       }
     }
     const latestAnalysis = await analyzeTestOutputsService(id);
+    cache.set(cacheKey, latestAnalysis);
     res.json(latestAnalysis);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -285,6 +323,16 @@ export const getTestAnalysisHistory = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+    const cacheKey = `testAnalysisHistory:${adminId}:${req.params.id}`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
     const test = await Test.findById(req.params.id).populate('createdBy');
     if (!test) return res.status(404).json({ error: "Test not found" });
     const creator = test.createdBy as any;
@@ -293,10 +341,6 @@ export const getTestAnalysisHistory = async (req: Request, res: Response) => {
       owningAdminId = creator._id.toString();
     } else {
       owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
     }
     if (!requestingUser.invitedBy) {
       // Requester is admin
@@ -309,7 +353,9 @@ export const getTestAnalysisHistory = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
-    res.json(Array.isArray(test.analysis) ? test.analysis : []);
+    const analysisHistory = Array.isArray(test.analysis) ? test.analysis : [];
+    cache.set(cacheKey, analysisHistory);
+    res.json(analysisHistory);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
