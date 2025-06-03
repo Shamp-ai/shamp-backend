@@ -1,6 +1,7 @@
 import dotenv from "dotenv";
 dotenv.config({ path: __dirname + '/../.env' });
 import express, { Request, Response } from "express";
+import cors from 'cors';
 import { connectDB } from "./lib/mongo";
 import userRoutes from "./routes/user.routes";
 import projectRoutes from "./routes/project.routes";
@@ -19,6 +20,11 @@ const app = express();
 const PORT = process.env.PORT || 4000;
 
 app.use(express.json());
+// Enable CORS for frontend on localhost:3000
+app.use(cors({
+  origin: 'http://localhost:3000',
+  credentials: true,
+}));
 
 // Quick test route for extracting best practices
 app.post('/api/firecrawl/extract-best-practices', runExtractUxUiBestPracticesController);
