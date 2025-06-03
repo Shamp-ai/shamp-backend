@@ -1,8 +1,4 @@
 import axios from 'axios';
-import OpenAI from 'openai';
-import { avatarOptionsPrompt } from '../prompts/avatarOptions.prompts';
-
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
 // Allowed values for avataaars (partial, add more as needed)
 const allowedAvataaarsOptions: Record<string, string[]> = {
@@ -37,6 +33,118 @@ function isValidOption(style: string, option: string, value: string) {
   return true; // If not in the list, allow (for numeric or probability fields)
 }
 
+function postProcessAvatarOptions(options: Record<string, any>, persona: { gender?: string, traits?: any, name?: string, background?: string }) {
+  const gender = (persona.gender || '').toLowerCase().replace(/[^a-z]/g, '');
+  const traits = (typeof persona.traits === 'string') ? persona.traits.toLowerCase() : JSON.stringify(persona.traits || '').toLowerCase();
+  const background = (persona.background || '').toLowerCase();
+  const name = (persona.name || '').toLowerCase();
+
+  // Gender-based rules
+  if (gender === 'male') {
+    // Remove hijab, long hair, etc.
+    if (options.top && [
+      'Hijab', 'LongHairBigHair', 'LongHairBob', 'LongHairBun', 'LongHairCurly', 'LongHairCurvy', 'LongHairDreads', 'LongHairFrida', 'LongHairFro', 'LongHairFroBand', 'LongHairNotTooLong', 'LongHairShavedSides', 'LongHairMiaWallace', 'LongHairStraight', 'LongHairStraight2', 'LongHairStraightStrand'
+    ].includes(options.top)) {
+      options.top = 'ShortHairShortFlat';
+    }
+    // Prefer facial hair if trait or background suggests (e.g., "beard", "mature")
+    if ((traits.includes('beard') || background.includes('mature')) && (!options.facialHair || options.facialHair === 'Blank')) {
+      options.facialHair = 'BeardLight';
+    }
+  }
+  if (gender === 'female') {
+    // Remove facial hair
+    if (options.facialHair && options.facialHair !== 'Blank') {
+      options.facialHair = 'Blank';
+    }
+    // Prefer feminine hair
+    if (options.top && [
+      'ShortHairShortFlat', 'ShortHairDreads01', 'ShortHairDreads02', 'ShortHairFrizzle', 'ShortHairShaggyMullet', 'ShortHairShortCurly', 'ShortHairShortRound', 'ShortHairShortWaved', 'ShortHairSides', 'ShortHairTheCaesar', 'ShortHairTheCaesarSidePart'
+    ].includes(options.top)) {
+      options.top = 'LongHairStraight';
+    }
+    // If Muslim or background/traits suggest, use Hijab
+    if ((background.includes('muslim') || traits.includes('hijab')) && options.top !== 'Hijab') {
+      options.top = 'Hijab';
+    }
+  }
+  if (gender === 'prefernottosay' || gender === 'prefernotsay' || gender === 'nonbinary' || gender === 'other') {
+    // Use only neutral options or mix features
+    if (options.facialHair && options.facialHair !== 'Blank') {
+      options.facialHair = 'Blank';
+    }
+    options.top = 'NoHair';
+  }
+
+  // Cultural/trait-based rules
+  // If background or traits suggest "muslim" and female, use Hijab
+  if ((background.includes('muslim') || traits.includes('hijab')) && gender === 'female') {
+    options.top = 'Hijab';
+  }
+  // If background or traits suggest "afro" or "african", prefer LongHairFro or similar
+  if ((background.includes('afro') || background.includes('african') || traits.includes('afro')) && (!options.top || !options.top.toLowerCase().includes('fro'))) {
+    options.top = 'LongHairFro';
+  }
+  // If background or traits suggest "asian", prefer straight hair
+  if ((background.includes('asian') || traits.includes('asian')) && (!options.top || !options.top.toLowerCase().includes('straight'))) {
+    options.top = 'LongHairStraight';
+  }
+  // If background or traits suggest "latino" or "latina", prefer dark hair
+  if ((background.includes('latino') || background.includes('latina') || traits.includes('latino')) && (!options.hairColor || options.hairColor !== 'Black')) {
+    options.hairColor = 'Black';
+  }
+  // If traits or background suggest "glasses", set accessories
+  if ((traits.includes('glasses') || background.includes('glasses')) && (!options.accessories || options.accessories === 'Blank')) {
+    options.accessories = 'Prescription01';
+  }
+  // If traits or background suggest "smile", set mouth
+  if ((traits.includes('smile') || background.includes('smile')) && (!options.mouth || options.mouth !== 'Smile')) {
+    options.mouth = 'Smile';
+  }
+  // If name is common for a specific culture, you can add more rules here
+
+  return options;
+}
+
+function deterministicAvatarOptions(persona: {
+  name: string;
+  gender?: string;
+  traits?: any;
+  background?: string;
+  description?: string;
+  goals?: string[];
+  frustrations?: string[];
+  preferredDevices?: string[];
+}, style: 'avataaars' | 'avataaars-neutral'): Record<string, any> {
+  // Start with defaults
+  let options: Record<string, any> = {};
+  if (style === 'avataaars') {
+    options = {
+      accessories: 'Blank',
+      clothing: 'ShirtCrewNeck',
+      top: 'ShortHairShortFlat',
+      facialHair: 'Blank',
+      eyebrows: 'Default',
+      eyes: 'Default',
+      mouth: 'Default',
+      skinColor: 'Light',
+      hairColor: 'Brown',
+      facialHairColor: 'Brown',
+    };
+  } else {
+    options = {
+      eyebrows: 'Default',
+      eyes: 'Default',
+      mouth: 'Default',
+      nose: 'Default',
+      backgroundColor: 'Blue',
+    };
+  }
+  // Apply deterministic rules based on persona fields
+  options = postProcessAvatarOptions(options, persona);
+  return options;
+}
+
 export class DicebearService {
   static async generateAvatarSvg(persona: {
     name: string;
@@ -50,30 +158,15 @@ export class DicebearService {
   }): Promise<string> {
     // Choose style based on gender
     let style: 'avataaars' | 'avataaars-neutral' = 'avataaars';
-    if (persona.gender && persona.gender.toLowerCase() === 'prefer not to say') {
+    const gender = (persona.gender || '').toLowerCase().replace(/[^a-z]/g, '');
+    if (['prefernottosay', 'prefernotsay', 'nonbinary', 'other'].includes(gender)) {
       style = 'avataaars-neutral';
     }
 
-    // 1. Generate prompt for LLM
-    const prompt = avatarOptionsPrompt(persona, style);
+    // 1. Deterministically generate avatar options
+    const options = deterministicAvatarOptions(persona, style);
 
-    // 2. Call LLM to get avatar options
-    let options: Record<string, any> = {};
-    try {
-      const completion = await openai.chat.completions.create({
-        model: 'gpt-4.1',
-        messages: [{ role: 'system', content: prompt }],
-        max_tokens: 400,
-        temperature: 0.5,
-      });
-      const llmRaw = completion.choices[0].message.content || '';
-      options = JSON.parse(llmRaw);
-    } catch (err) {
-      // If LLM fails, fallback to empty options
-      options = {};
-    }
-
-    // 3. Build DiceBear API URL with validated options
+    // 2. Build DiceBear API URL with validated options
     const baseUrl = `https://api.dicebear.com/8.x/${style}/svg?seed=${encodeURIComponent(persona.name)}`;
     const params = Object.entries(options)
       .filter(([k, v]) => v !== null && v !== undefined && isValidOption(style, k, v))
@@ -81,7 +174,7 @@ export class DicebearService {
       .join('&');
     let url = params ? `${baseUrl}&${params}` : baseUrl;
 
-    // 4. Fetch SVG from DiceBear, fallback to just the seed if 400 error
+    // 3. Fetch SVG from DiceBear, fallback to just the seed if 400 error
     try {
       const response = await axios.get(url);
       return response.data;
