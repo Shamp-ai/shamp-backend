@@ -72,8 +72,7 @@ export async function generateBatchPersona({
         }
       }
       // Generate avatar SVG with DiceBear
-      const seed = persona.name + (persona.traits ? JSON.stringify(persona.traits) : '');
-      const avatarSvg = await DicebearService.generateAvatarSvg(seed, persona.gender);
+      const avatarSvg = await DicebearService.generateAvatarSvg(persona);
       // Upload SVG to Cloudinary
       let avatarUrl = '';
       try {

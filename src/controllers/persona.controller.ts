@@ -26,8 +26,8 @@ export const createPersona = async (req: Request, res: Response) => {
     }
 
     // 1. Generate avatar SVG with DiceBear
-    const seed = name + (traits ? JSON.stringify(traits) : '');
-    const avatarSvg = await DicebearService.generateAvatarSvg(seed, gender);
+    const personaData = { name, gender, traits, background, description, goals, frustrations, preferredDevices };
+    const avatarSvg = await DicebearService.generateAvatarSvg(personaData);
 
     // 2. Upload SVG to Cloudinary
     let avatarUrl = '';
