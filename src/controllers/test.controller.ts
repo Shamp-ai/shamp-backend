@@ -226,13 +226,13 @@ export const deleteTest = async (req: Request, res: Response) => {
     }
     const deleteTestRuns = req.query.deleteTestRuns === 'true';
     if (deleteTestRuns) {
-      // Delete all test runs and artifacts associated with this test
-      const TestRun = (await import('../models/testrun.model')).default;
-      const Artifact = (await import('../models/artifact.model')).default;
-      const testRuns = await TestRun.find({ test: test._id });
-      for (const testRun of testRuns) {
-        await Artifact.deleteMany({ testRun: testRun._id });
-        await testRun.deleteOne();
+    // Delete all test runs and artifacts associated with this test
+    const TestRun = (await import('../models/testrun.model')).default;
+    const Artifact = (await import('../models/artifact.model')).default;
+    const testRuns = await TestRun.find({ test: test._id });
+    for (const testRun of testRuns) {
+      await Artifact.deleteMany({ testRun: testRun._id });
+      await testRun.deleteOne();
       }
     }
     await test.deleteOne();

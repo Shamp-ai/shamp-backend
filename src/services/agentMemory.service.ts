@@ -111,7 +111,7 @@ export async function addChatMessage({ testId, testRunId, personaId, text, role 
   const col = await getCollection();
   await col.insertOne(doc);
   return doc;
-}
+} 
 
 export async function getChatHistory({ testId, testRunId, personaId }: {
   testId: string;

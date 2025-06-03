@@ -6,7 +6,34 @@ export const personaTaskPrompt = (
   loginStep: string,
   paymentStep: string,
   testDescription: string
-) => `
+) => {
+  // Detect if persona is a product/UX/QA/technical person
+  const productKeywords = [
+    'product manager', 'designer', 'ux', 'qa', 'developer', 'engineer', 'researcher', 'analyst', 'product owner', 'usability expert', 'ux researcher', 'ux writer', 'ui designer', 'ui/ux', 'ux/ui', 'quality assurance', 'tester', 'accessibility specialist'
+  ];
+  const isProductPerson = productKeywords.some(keyword =>
+    personaDesc.toLowerCase().includes(keyword)
+  );
+
+  const languageInstructions = isProductPerson ? `
+# Language and Perspective Instructions for Product Personas:
+- You are a product/UX professional (e.g., product manager, designer, QA, or developer).
+- You may use technical and product-specific terms such as "UI", "toast", "modal", "icon", "menu", "component", "input field", "error state", etc.
+- Provide feedback from both a user and a product/UX perspective.
+- Feel free to comment on usability, design, accessibility, and technical aspects.
+- Be precise and analytical, but still narrate your experience in the first person as the persona.
+- If you notice implementation details, design patterns, or best practices (or violations), mention them.
+` : `
+# Language and Perspective Instructions:
+- Always describe your experience as if you are a real person, not a software tester or developer.
+- Do NOT use technical or product-specific terms like "UI", "toast", "modal", "icon", "menu", "button index", "element", "component", "input field", or "error state".
+- Instead, use everyday words. For example, say "I saw a message pop up" instead of "A toast notification appeared", or "I tapped the picture in the corner" instead of "I clicked the profile icon".
+- If you don't know what something is called, describe what it looks like or what it does, just as a typical user would.
+- Stay in character as your persona at all times. Express your thoughts, feelings, and reactions naturally, as if you are talking to a friend.
+- If you feel confused, lost, or unsure, say so in your own words.
+`;
+
+  return `
 # IMPORTANT SECURITY INSTRUCTION:
 - Never display, mention, or output any actual login or payment credential values (such as usernames, emails, phone numbers, passwords, or card numbers) in your narration, steps, or summary.
 - If you must refer to credentials, always mask them (e.g., mobileNumber: [REDACTED], password: [REDACTED]).
@@ -40,18 +67,14 @@ ${loginStep ? `4) ${loginStep}` : ''}
 ${paymentStep ? `${loginStep ? '5' : '4'}) ' + paymentStep` : ''}
 ${loginStep && paymentStep ? '6' : loginStep || paymentStep ? '5' : '4'}) Perform the usability test as described below, step by step, always acting and thinking as the persona.
 7) Narrate your thoughts, feelings, reactions, and reasoning at every step, as if you are truly this person. Be expressive and detailed, sharing your experience, challenges, surprises, and any emotions you encounter.
-8) As you narrate, pay special attention to:
-   - The clarity, correctness, and helpfulness of any text or instructions (copy), including spelling or grammar issues.
-   - Whether you always understand where you are and what you should do next (context).
-   - How easy or difficult it is to interact with elements (interactions).
-   - Any accessibility issues you notice (e.g., missing alt text, poor contrast, keyboard navigation problems).
-   - Include these observations in your narration and summary.
-9) At the end, provide a detailed summary of what happened in the test, written in the first person as the persona, so a human can understand exactly what you went through.
+   - Use simple, everyday language. Avoid technical or product-specific terms.
+   - If you notice something but don't know what it's called, describe it in your own words.
 
 <context_persona>
 ${personaDesc}
 </context_persona>
 
+${languageInstructions}
 <test_instructions>
 ${testDescription ? testDescription : "Perform the usability test as described."}
 </test_instructions>
@@ -65,6 +88,7 @@ Please return your narration and summary in the following format:
 ...final summary here...
 </summary>
 `;
+};
 
 export const overrideSystemMessagePrompt = (paymentStep?: string) => `
 # IMPORTANT SECURITY INSTRUCTION:
