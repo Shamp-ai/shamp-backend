@@ -63,7 +63,7 @@ You may also include these fields for richer personas:
 - traits (object or array)
 - background (string)
 - preferredDevices (array: Desktop, Tablet, Mobile)
-- gender (Male, Female, Prefer not say)
+- gender (Male, Female, Prefer not to say)
 
 **Only use "Desktop", "Tablet", or "Mobile" as values for preferredDevices. Do not use "Laptop" or any other value.**
 
