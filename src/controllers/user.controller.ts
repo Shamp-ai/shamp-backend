@@ -44,12 +44,19 @@ export const createUserAccount = async (req: Request, res: Response) => {
 export const getUsers = async (req: Request, res: Response) => {
   try {
     if (!req.user) return res.status(401).json({ error: "Not authenticated" });
-    // Fetch the user from DB to check role
+    // Fetch the user from DB to check role and admin group
     const currentUser = await User.findById(req.user._id);
-    if (!currentUser || currentUser.role !== "admin") {
-      return res.status(403).json({ error: "Forbidden: Admins only." });
+    if (!currentUser || currentUser.role !== "admin" || currentUser.invitedBy) {
+      // Only root admin (admin with no invitedBy) can access
+      return res.status(403).json({ error: "Forbidden: Only the admin of an admin group can access this." });
     }
-    const users = await User.find();
+    // Return the admin and all their members
+    const users = await User.find({
+      $or: [
+        { _id: currentUser._id },
+        { invitedBy: currentUser._id }
+      ]
+    });
     res.json(users);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
