@@ -78,8 +78,24 @@ export const updateUser = async (req: Request, res: Response) => {
 
 export const deleteUser = async (req: Request, res: Response) => {
   try {
-    const user = await User.findByIdAndDelete(req.params.id);
-    if (!user) return res.status(404).json({ error: "User not found" });
+    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
+    // Fetch the requesting user and ensure they are a root admin
+    const currentUser = await User.findById(req.user._id);
+    if (!currentUser || currentUser.role !== "admin" || currentUser.invitedBy) {
+      return res.status(403).json({ error: "Forbidden: Only the admin of an admin group can delete users in their group." });
+    }
+    // Fetch the user to be deleted
+    const userToDelete = await User.findById(req.params.id);
+    if (!userToDelete) return res.status(404).json({ error: "User not found" });
+    // Prevent admin from deleting themselves
+    if (userToDelete._id.toString() === currentUser._id.toString()) {
+      return res.status(403).json({ error: "Forbidden: Admin cannot delete themselves." });
+    }
+    // Allow deletion only if the user is a direct member
+    if (!userToDelete.invitedBy || userToDelete.invitedBy.toString() !== currentUser._id.toString()) {
+      return res.status(403).json({ error: "Forbidden: You can only delete your direct members." });
+    }
+    await userToDelete.deleteOne();
     res.json({ message: "User deleted" });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
