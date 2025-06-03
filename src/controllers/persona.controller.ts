@@ -220,6 +220,20 @@ export const deletePersona = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
+    // Delete avatar from Cloudinary if exists
+    if (persona.avatarUrl) {
+      try {
+        // Extract public ID from Cloudinary URL
+        const matches = persona.avatarUrl.match(/\/personas\/([^\.\/]+)\./);
+        if (matches && matches[1]) {
+          const publicId = `personas/${matches[1]}`;
+          await CloudinaryService.deleteAvatar(publicId);
+        }
+      } catch (err) {
+        // Log error but continue deletion
+        console.error('Failed to delete avatar from Cloudinary:', err);
+      }
+    }
     await persona.deleteOne();
     // Invalidate cache for this admin group and this persona
     cache.del(`personas:${owningAdminId}`);

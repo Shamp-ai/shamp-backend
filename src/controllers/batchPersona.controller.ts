@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import BatchPersona from '../models/batchPersona.model';
 import User from '../models/user.model';
 import NodeCache from 'node-cache';
+import { CloudinaryService } from '../services/cloudinary.service';
 
 const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
@@ -136,7 +137,7 @@ export const deleteBatchPersona = async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Not authenticated' });
     }
     const { id } = req.params;
-    const batchPersona = await BatchPersona.findById(id).populate('createdBy');
+    const batchPersona = await BatchPersona.findById(id).populate({ path: 'personas' }).populate('createdBy');
     if (!batchPersona) {
       return res.status(404).json({ error: 'BatchPersona not found' });
     }
@@ -158,6 +159,22 @@ export const deleteBatchPersona = async (req: Request, res: Response) => {
     } else {
       if (requestingUser.invitedBy.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
+    // Delete avatars from Cloudinary for all personas in the batch
+    if (Array.isArray(batchPersona.personas)) {
+      for (const persona of batchPersona.personas) {
+        if (typeof persona === 'object' && persona !== null && 'avatarUrl' in persona && persona.avatarUrl) {
+          try {
+            const matches = (persona.avatarUrl as string).match(/\/personas\/([^\.\/]+)\./);
+            if (matches && matches[1]) {
+              const publicId = `personas/${matches[1]}`;
+              await CloudinaryService.deleteAvatar(publicId);
+            }
+          } catch (err) {
+            console.error('Failed to delete avatar from Cloudinary:', err);
+          }
+        }
       }
     }
     // Invalidate cache for this admin group and this batch persona
