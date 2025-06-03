@@ -116,21 +116,51 @@ function deterministicAvatarOptions(persona: {
   frustrations?: string[];
   preferredDevices?: string[];
 }, style: 'avataaars' | 'avataaars-neutral'): Record<string, any> {
-  // Start with defaults
+  // Start with gendered defaults
   let options: Record<string, any> = {};
+  const gender = (persona.gender || '').toLowerCase().replace(/[^a-z]/g, '');
   if (style === 'avataaars') {
-    options = {
-      accessories: 'Blank',
-      clothing: 'ShirtCrewNeck',
-      top: 'ShortHairShortFlat',
-      facialHair: 'Blank',
-      eyebrows: 'Default',
-      eyes: 'Default',
-      mouth: 'Default',
-      skinColor: 'Light',
-      hairColor: 'Brown',
-      facialHairColor: 'Brown',
-    };
+    if (gender === 'male') {
+      options = {
+        accessories: 'Blank',
+        clothing: 'ShirtCrewNeck',
+        top: 'ShortHairShortFlat', // masculine
+        facialHair: 'BeardLight',  // default some facial hair
+        eyebrows: 'Default',
+        eyes: 'Default',
+        mouth: 'Default',
+        skinColor: 'Light',
+        hairColor: 'Brown',
+        facialHairColor: 'Brown',
+      };
+    } else if (gender === 'female') {
+      options = {
+        accessories: 'Blank',
+        clothing: 'ShirtCrewNeck',
+        top: 'LongHairStraight', // feminine
+        facialHair: 'Blank',
+        eyebrows: 'Default',
+        eyes: 'Default',
+        mouth: 'Default',
+        skinColor: 'Light',
+        hairColor: 'Brown',
+        facialHairColor: 'Brown',
+      };
+    } else {
+      // nonbinary/other
+      options = {
+        accessories: 'Blank',
+        clothing: 'ShirtCrewNeck',
+        top: 'NoHair',
+        facialHair: 'Blank',
+        eyebrows: 'Default',
+        eyes: 'Default',
+        mouth: 'Default',
+        skinColor: 'Light',
+        hairColor: 'Brown',
+        facialHairColor: 'Brown',
+      };
+    }
   } else {
     options = {
       eyebrows: 'Default',
