@@ -2,6 +2,9 @@ import { Request, Response } from "express";
 import Project from "../models/project.model";
 import { encrypt } from '../utils/crypto';
 import User from '../models/user.model';
+import NodeCache from 'node-cache';
+
+const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
 // Create a new project
 export const createProject = async (req: Request, res: Response) => {
@@ -12,6 +15,12 @@ export const createProject = async (req: Request, res: Response) => {
     }
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
+    }
+    // Invalidate cache for this admin group
+    const requestingUser = await User.findById(req.user._id);
+    if (requestingUser) {
+      const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+      cache.del(`projects:${adminId}`);
     }
     // Encrypt credentials if present
     let encryptedAuth: Record<string, string> | undefined = undefined;
@@ -56,6 +65,12 @@ export const getProjects = async (req: Request, res: Response) => {
     if (!requestingUser) {
       return res.status(401).json({ error: "User not found" });
     }
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+    const cacheKey = `projects:${adminId}`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
     const allProjects = await Project.find().populate('createdBy');
     const accessibleProjects = [];
     for (const project of allProjects) {
@@ -78,6 +93,7 @@ export const getProjects = async (req: Request, res: Response) => {
         }
       }
     }
+    cache.set(cacheKey, accessibleProjects);
     res.json(accessibleProjects);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -90,6 +106,16 @@ export const getProject = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+    const cacheKey = `project:${adminId}:${req.params.id}`;
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
     const project = await Project.findById(req.params.id).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
     const creator = project.createdBy as any;
@@ -98,10 +124,6 @@ export const getProject = async (req: Request, res: Response) => {
       owningAdminId = creator._id.toString();
     } else {
       owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
     }
     if (!requestingUser.invitedBy) {
       // Requester is admin
@@ -114,6 +136,7 @@ export const getProject = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
+    cache.set(cacheKey, project);
     res.json(project);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -140,12 +163,10 @@ export const updateProject = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "User not found" });
     }
     if (!requestingUser.invitedBy) {
-      // Requester is admin
       if (requestingUser._id.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
       }
     } else {
-      // Requester is member
       if (requestingUser.invitedBy.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
       }
@@ -174,6 +195,9 @@ export const updateProject = async (req: Request, res: Response) => {
     const projectObj = project.toObject();
     projectObj.authCredentials = undefined;
     projectObj.paymentCredentials = undefined;
+    // Invalidate cache for this admin group and this project
+    cache.del(`projects:${owningAdminId}`);
+    cache.del(`project:${owningAdminId}:${req.params.id}`);
     res.json(projectObj);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -200,12 +224,10 @@ export const deleteProject = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "User not found" });
     }
     if (!requestingUser.invitedBy) {
-      // Requester is admin
       if (requestingUser._id.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
       }
     } else {
-      // Requester is member
       if (requestingUser.invitedBy.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
       }
@@ -229,6 +251,9 @@ export const deleteProject = async (req: Request, res: Response) => {
     }
 
     await project.deleteOne();
+    // Invalidate cache for this admin group and this project
+    cache.del(`projects:${owningAdminId}`);
+    cache.del(`project:${owningAdminId}:${req.params.id}`);
     res.json({ message: "Project deleted" });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -255,18 +280,19 @@ export const moveProjectToTrash = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "User not found" });
     }
     if (!requestingUser.invitedBy) {
-      // Requester is admin
       if (requestingUser._id.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
       }
     } else {
-      // Requester is member
       if (requestingUser.invitedBy.toString() !== owningAdminId) {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
     project.trashed = true;
     await project.save();
+    // Invalidate cache for this admin group and this project
+    cache.del(`projects:${owningAdminId}`);
+    cache.del(`project:${owningAdminId}:${req.params.id}`);
     res.json({ message: "Project moved to trash", project });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
