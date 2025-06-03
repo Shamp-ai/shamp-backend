@@ -5,6 +5,7 @@ import BatchPersona from '../models/batchPersona.model';
 import User from '../models/user.model';
 import NodeCache from 'node-cache';
 import { CloudinaryService } from '../services/cloudinary.service';
+import Persona from '../models/persona.model';
 
 const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
@@ -161,12 +162,16 @@ export const deleteBatchPersona = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
-    // Delete avatars from Cloudinary for all personas in the batch
+    // Delete avatars from Cloudinary for all personas in the batch and delete persona documents
     if (Array.isArray(batchPersona.personas)) {
       for (const persona of batchPersona.personas) {
-        if (typeof persona === 'object' && persona !== null && 'avatarUrl' in persona && persona.avatarUrl) {
+        // Delete avatar from Cloudinary if exists
+        const avatarUrl = typeof persona === 'object' && persona !== null && 'avatarUrl' in persona
+          ? persona.avatarUrl
+          : undefined;
+        if (avatarUrl) {
           try {
-            const matches = (persona.avatarUrl as string).match(/\/personas\/([^\.\/]+)\./);
+            const matches = (avatarUrl as string).match(/\/personas\/([^\.\/]+)\./);
             if (matches && matches[1]) {
               const publicId = `personas/${matches[1]}`;
               await CloudinaryService.deleteAvatar(publicId);
@@ -174,6 +179,15 @@ export const deleteBatchPersona = async (req: Request, res: Response) => {
           } catch (err) {
             console.error('Failed to delete avatar from Cloudinary:', err);
           }
+        }
+        // Always delete persona document by ID
+        const personaId = typeof persona === 'object' && persona !== null && '_id' in persona
+          ? persona._id
+          : persona;
+        try {
+          await Persona.findByIdAndDelete(personaId);
+        } catch (err) {
+          console.error('Failed to delete persona document:', err);
         }
       }
     }
