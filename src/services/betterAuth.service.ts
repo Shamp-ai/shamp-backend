@@ -76,27 +76,6 @@ function getAuth() {
 // According to docs, betterAuth is a configuration object, not a function
 // Use betterAuth.api directly if available
 
-// --- Google OAuth helpers ---
-async function getGoogleAuthUrl(callbackURL: string) {
-  const auth = getAuth();
-  const { url } = await auth.api.getSocialAuthUrl({
-    body: {
-      provider: 'google',
-      callbackURL,
-    },
-  });
-  return url;
-}
-
-async function handleGoogleCallback(query: any) {
-  const auth = getAuth();
-  // This processes the callback from Google
-  const result = await auth.api.signInSocialCallback({
-    query,
-  });
-  return result; // contains user, token, etc.
-}
-
 export const betterAuthService = {
   async emailSignup({ firstName, lastName, email, password, profilePicture, provider, invitedBy }: { firstName: string; lastName: string; email: string; password: string; profilePicture?: string; provider?: string; invitedBy?: string }) {
     try {
@@ -182,8 +161,4 @@ export const betterAuthService = {
       return { error: { message: error.message } };
     }
   },
-
-  // --- Google OAuth ---
-  getGoogleAuthUrl,
-  handleGoogleCallback,
 }; 

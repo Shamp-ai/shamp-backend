@@ -6,7 +6,6 @@ import { fromNodeHeaders } from "better-auth/node";
 import jwt from 'jsonwebtoken';
 import { Resend } from 'resend';
 import NodeCache from 'node-cache';
-import cookie from 'cookie';
 
 const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
@@ -248,39 +247,5 @@ export const acceptInvite = async (req: Request, res: Response) => {
     res.status(201).json(result);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
-  }
-};
-
-// --- Google OAuth ---
-export const startGoogleAuth = async (req: Request, res: Response) => {
-  try {
-    const callbackURL = req.query.callbackURL as string || process.env.FRONTEND_URL + '/home';
-    const url = await betterAuthService.getGoogleAuthUrl(callbackURL);
-    return res.redirect(url);
-  } catch (err) {
-    res.status(500).send("Failed to start Google auth");
-  }
-};
-
-export const googleAuthCallback = async (req: Request, res: Response) => {
-  try {
-    const result = await betterAuthService.handleGoogleCallback(req.query);
-    if (result.error) {
-      // Optionally redirect to error page
-      return res.redirect(`${process.env.FRONTEND_URL}/login?error=${encodeURIComponent(result.error.message)}`);
-    }
-    // Set token in cookie (httpOnly, secure in production)
-    res.setHeader('Set-Cookie', cookie.serialize('authToken', result.token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      path: '/',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 60 * 60 * 24 * 7, // 1 week
-    }));
-    // Optionally sync user to your local DB here if needed
-    // Redirect to frontend home or dashboard
-    return res.redirect(req.query.callbackURL as string || process.env.FRONTEND_URL + '/home');
-  } catch (err) {
-    res.redirect(`${process.env.FRONTEND_URL}/login?error=Google+auth+failed`);
   }
 }; 
