@@ -44,11 +44,15 @@ function getAuth() {
       emailVerification: {
         sendOnSignUp: true,
         sendVerificationEmail: async ({ user, url, token }, request) => {
+          // Set your frontend URL here:
+          const frontendLoginUrl = 'http://localhost:3000/login?verified=1';
+          const callbackURL = encodeURIComponent(frontendLoginUrl);
+          const verifyUrl = `${url}${url.includes('?') ? '&' : '?'}callbackURL=${callbackURL}`;
           await sendEmail({
             to: user.email,
             subject: "Verify your email address",
-            text: `Click the link to verify your email: ${url}`,
-            html: `<p>Click the link to verify your email: <a href='${url}'>Verify Email</a></p>`
+            text: `Click the link to verify your email: ${verifyUrl}`,
+            html: `<p>Click the link to verify your email: <a href='${verifyUrl}'>Verify Email</a></p>`
           });
         },
       },
