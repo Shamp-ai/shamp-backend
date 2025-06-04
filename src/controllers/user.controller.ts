@@ -299,6 +299,7 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
     // Redirect to frontend with token (or set cookie)
     res.redirect(`${process.env.FRONTEND_URL}/home?token=${token}`);
   } catch (err) {
+    console.error('Google OAuth error:', err);
     res.status(500).send('Google authentication failed');
   }
 }; 
