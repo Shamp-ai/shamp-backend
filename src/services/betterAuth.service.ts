@@ -46,8 +46,12 @@ function getAuth() {
         sendVerificationEmail: async ({ user, url, token }, request) => {
           // Set your frontend URL here:
           const frontendLoginUrl = 'http://localhost:3000/login?verified=1';
-          const callbackURL = encodeURIComponent(frontendLoginUrl);
-          const verifyUrl = `${url}${url.includes('?') ? '&' : '?'}callbackURL=${callbackURL}`;
+          const urlObj = new URL(url);
+          // Remove any existing callbackURL param
+          urlObj.searchParams.delete('callbackURL');
+          // Add your callbackURL
+          urlObj.searchParams.append('callbackURL', frontendLoginUrl);
+          const verifyUrl = urlObj.toString();
           await sendEmail({
             to: user.email,
             subject: "Verify your email address",
