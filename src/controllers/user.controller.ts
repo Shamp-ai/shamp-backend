@@ -296,6 +296,7 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
       { expiresIn: '7d' }
     );
 
+
     // Redirect to frontend with token (or set cookie)
     res.redirect(`${process.env.FRONTEND_URL}/home?token=${token}`);
   } catch (err) {
