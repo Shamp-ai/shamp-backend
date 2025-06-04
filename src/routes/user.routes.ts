@@ -9,6 +9,8 @@ import {
   syncUser,
   inviteUser,
   acceptInvite,
+  startGoogleAuth,
+  handleGoogleCallback,
 } from "../controllers/user.controller";
 import { requireAuth } from "../middleware/auth";
 
@@ -26,5 +28,9 @@ router.put("/:id", requireAuth, updateUser);
 router.delete("/:id", requireAuth, deleteUser);
 router.post("/invite", requireAuth, inviteUser);
 router.post("/accept-invite", acceptInvite);
+
+// Google OAuth routes
+router.get("/auth/google", startGoogleAuth);
+router.get("/auth/google/callback", handleGoogleCallback);
 
 export default router; 

@@ -6,6 +6,7 @@ import { fromNodeHeaders } from "better-auth/node";
 import jwt from 'jsonwebtoken';
 import { Resend } from 'resend';
 import NodeCache from 'node-cache';
+import * as googleAuthService from '../services/googleAuth.service';
 
 const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
@@ -247,5 +248,57 @@ export const acceptInvite = async (req: Request, res: Response) => {
     res.status(201).json(result);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Start Google OAuth (redirect to Google)
+export const startGoogleAuth = (req: Request, res: Response) => {
+  const { invitedBy, inviteToken } = req.query;
+  // Pass invite info as JSON string in state
+  const state = JSON.stringify({ invitedBy, inviteToken });
+  const url = googleAuthService.getGoogleAuthUrl(state);
+  res.redirect(url);
+};
+
+// Google OAuth callback
+export const handleGoogleCallback = async (req: Request, res: Response) => {
+  try {
+    const { code, state } = req.query;
+    const inviteInfo = state ? JSON.parse(state as string) : {};
+    const googleUser = await googleAuthService.getGoogleUser(code as string);
+
+    if (!googleUser.email) {
+      return res.status(400).send('Google account has no email.');
+    }
+
+    // Find or create user
+    let user = await User.findOne({ email: googleUser.email });
+    if (!user) {
+      user = await User.create({
+        email: googleUser.email,
+        provider: 'google',
+        firstName: googleUser.name?.split(' ')[0] || '',
+        lastName: googleUser.name?.split(' ').slice(1).join(' ') || '',
+        profilePicture: googleUser.picture,
+        role: inviteInfo.invitedBy ? 'member' : 'admin',
+        invitedBy: inviteInfo.invitedBy || null,
+      });
+    } else if (inviteInfo.invitedBy && user.role !== 'member') {
+      user.role = 'member';
+      user.invitedBy = inviteInfo.invitedBy;
+      await user.save();
+    }
+
+    // Issue JWT
+    const token = jwt.sign(
+      { userId: user._id, email: user.email, role: user.role },
+      process.env.JWT_SECRET!,
+      { expiresIn: '7d' }
+    );
+
+    // Redirect to frontend with token (or set cookie)
+    res.redirect(`${process.env.FRONTEND_URL}/home?token=${token}`);
+  } catch (err) {
+    res.status(500).send('Google authentication failed');
   }
 }; 
