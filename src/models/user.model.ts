@@ -13,6 +13,7 @@ export interface IUser extends Document {
   invitedBy?: mongoose.Types.ObjectId | null;
   emailVerified?: boolean;
   verificationToken?: string;
+  resetPasswordToken?: string;
   // Add other fields as needed
 }
 
@@ -27,6 +28,7 @@ const UserSchema = new Schema<IUser>({
   invitedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
   emailVerified: { type: Boolean, default: false },
   verificationToken: { type: String },
+  resetPasswordToken: { type: String },
 });
 
 export default mongoose.model<IUser>("User", UserSchema); 

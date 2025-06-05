@@ -67,7 +67,7 @@ export const createUserAccount = async (req: Request, res: Response) => {
       { expiresIn: '7d' }
     );
     // Send verification email
-    const frontendLoginUrl = process.env.FRONTEND_URL || 'http://localhost:3000/login?verified=1';
+    const frontendLoginUrl = `${process.env.FRONTEND_URL}/login?verified=1`;
     const backendVerifyUrl = `${process.env.BACKEND_URL || 'http://localhost:4000'}/api/users/verify-email?token=${verificationToken}&callbackURL=${encodeURIComponent(frontendLoginUrl)}`;
     await sendEmail({
       to: user.email,
@@ -181,17 +181,25 @@ export const emailLogin = async (req: Request, res: Response) => {
   if (!email || !password) {
     return res.status(400).json({ error: "Email and password are required." });
   }
-  const result = await betterAuthService.emailLogin({ email, password });
-  if (result.error) {
-    return res.status(400).json({ error: result.error.message });
+  const user = await User.findOne({ email });
+  if (!user || user.provider !== 'email') {
+    return res.status(400).json({ error: "No account found with this email." });
   }
-  // Explicitly check emailVerified before allowing login
-  if (!result.user || result.user.emailVerified === false) {
+  const isMatch = await bcrypt.compare(password, user.password || '');
+  if (!isMatch) {
+    return res.status(400).json({ error: "Incorrect password. Please try again." });
+  }
+  if (!user.emailVerified) {
     return res.status(400).json({ error: "Please verify your email address before logging in." });
   }
-  // Set the token in a custom header
-  res.setHeader("set-auth-token", result.token);
-  return res.status(200).json(result);
+  // Issue JWT
+  const token = jwt.sign(
+    { userId: user._id, email: user.email, role: user.role },
+    process.env.JWT_SECRET!,
+    { expiresIn: '7d' }
+  );
+  res.setHeader("set-auth-token", token);
+  return res.status(200).json({ user, token });
 };
 
 export const syncUser = async (req: Request, res: Response) => {
@@ -346,12 +354,27 @@ export const requestPasswordReset = async (req: Request, res: Response) => {
   if (!email) {
     return res.status(400).json({ error: "Email is required." });
   }
-  // Set your frontend reset page URL
-  const redirectTo = `${process.env.FRONTEND_URL}/reset-password`;
-  const result = await betterAuthService.sendPasswordResetEmail(email, redirectTo);
-  if (result.error) {
-    return res.status(400).json({ error: result.error.message });
+  const user = await User.findOne({ email });
+  if (!user || user.provider !== 'email') {
+    // Always return success for security
+    return res.json({ message: "If an account with that email exists, a password reset link has been sent." });
   }
+  // Generate reset token (JWT)
+  const resetToken = jwt.sign(
+    { email: user.email },
+    process.env.JWT_SECRET!,
+    { expiresIn: '1h' }
+  );
+  user.resetPasswordToken = resetToken;
+  await user.save();
+  // Send reset email
+  const resetUrl = `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
+  await sendEmail({
+    to: user.email,
+    subject: 'Reset your password',
+    html: `<p>Click the link to reset your password: <a href='${resetUrl}'>Reset Password</a></p>`,
+    text: `Click the link to reset your password: ${resetUrl}`
+  });
   return res.json({ message: "If an account with that email exists, a password reset link has been sent." });
 };
 
@@ -360,16 +383,24 @@ export const resetPassword = async (req: Request, res: Response) => {
   if (!token || !newPassword) {
     return res.status(400).json({ error: "Token and new password are required." });
   }
-  // Optionally validate password strength here
   if (!validatePassword(newPassword)) {
     return res.status(400).json({
       error: "Password must be at least 8 characters and include lowercase, uppercase, number, and special character."
     });
   }
-  const result = await betterAuthService.resetPassword(token, newPassword);
-  if (result.error) {
-    return res.status(400).json({ error: result.error.message });
+  let decoded: any;
+  try {
+    decoded = jwt.verify(token, process.env.JWT_SECRET!);
+  } catch {
+    return res.status(400).json({ error: "Invalid or expired reset token." });
   }
+  const user = await User.findOne({ email: decoded.email, resetPasswordToken: token });
+  if (!user) {
+    return res.status(400).json({ error: "Invalid or expired reset token." });
+  }
+  user.password = await bcrypt.hash(newPassword, 10);
+  user.resetPasswordToken = undefined;
+  await user.save();
   return res.json({ message: "Password has been reset successfully." });
 };
 
