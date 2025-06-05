@@ -182,8 +182,11 @@ export const emailLogin = async (req: Request, res: Response) => {
     return res.status(400).json({ error: "Email and password are required." });
   }
   const user = await User.findOne({ email });
-  if (!user || user.provider !== 'email') {
+  if (!user) {
     return res.status(400).json({ error: "No account found with this email." });
+  }
+  if (!user.password) {
+    return res.status(400).json({ error: "This account does not have a password set. Please log in with Google or use 'Forgot password' to set a password." });
   }
   const isMatch = await bcrypt.compare(password, user.password || '');
   if (!isMatch) {
