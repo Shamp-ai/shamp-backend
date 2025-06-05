@@ -30,8 +30,8 @@ export const createUserAccount = async (req: Request, res: Response) => {
     lastName = capitalizeName(lastName);
     // Check if user already exists
     const existingUser = await User.findOne({ email });
-    if (existingUser) {
-      return res.status(409).json({ error: "An account with this email already exists." });
+    if (existingUser && existingUser.provider === 'google') {
+      return res.status(409).json({ error: "You already created an account with Google for this email. Please log in with Google or use the 'Forgot password' flow to set a password for this account." });
     }
     // Ensure provider is set to 'email'
     const result = await betterAuthService.emailSignup({ firstName, lastName, email, password, profilePicture, provider: 'email', invitedBy });
