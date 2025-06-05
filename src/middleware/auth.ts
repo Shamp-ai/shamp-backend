@@ -11,7 +11,6 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
     const token = authHeader.substring(7);
     try {
       const payload = jwt.verify(token, process.env.JWT_SECRET!);
-      console.log('JWT payload:', payload);
       // Find the user in your DB
       const user = await User.findById((payload as any).userId);
       if (!user) return res.status(401).json({ error: "User not found" });
@@ -22,19 +21,8 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       return res.status(401).json({ error: "Invalid or expired token" });
     }
   }
-
-  // 2. Fallback: Better Auth session
-  const headers = fromNodeHeaders(req.headers);
-  const userInfo = await betterAuthService.getSession(headers);
-  if (!userInfo || !userInfo.email) {
-    return res.status(401).json({ error: "Invalid or expired token" });
-  }
-  const user = await User.findOne({ email: userInfo.email });
-  if (!user) {
-    return res.status(401).json({ error: "User not found" });
-  }
-  req.user = { _id: user._id.toString(), role: user.role };
-  next();
+  // No valid JWT found
+  return res.status(401).json({ error: "Invalid or expired token" });
 };
 
 export function extractBearerToken(req: Request, res: Response, next: NextFunction) {
