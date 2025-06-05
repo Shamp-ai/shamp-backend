@@ -371,4 +371,45 @@ export const resetPassword = async (req: Request, res: Response) => {
     return res.status(400).json({ error: result.error.message });
   }
   return res.json({ message: "Password has been reset successfully." });
+};
+
+export const verifyEmail = async (req: Request, res: Response) => {
+  const { token, callbackURL } = req.query;
+  if (!token || typeof token !== 'string') {
+    return res.status(400).send('Missing or invalid token');
+  }
+  try {
+    // Decode the token
+    const decoded: any = jwt.verify(token, process.env.JWT_SECRET!);
+    const email = decoded.email;
+    if (!email) {
+      throw new Error('Invalid token payload');
+    }
+    // Find the user
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(404).send('User not found');
+    }
+    if (user.emailVerified) {
+      // Already verified
+      if (callbackURL && typeof callbackURL === 'string') {
+        return res.redirect(`${callbackURL}`);
+      }
+      return res.send('Email already verified!');
+    }
+    // Optionally: check verificationToken matches (for extra security)
+    // if (user.verificationToken && user.verificationToken !== token) {
+    //   return res.status(400).send('Invalid or expired verification token');
+    // }
+    // Mark as verified
+    user.emailVerified = true;
+    user.verificationToken = undefined;
+    await user.save();
+    if (callbackURL && typeof callbackURL === 'string') {
+      return res.redirect(`${callbackURL}`);
+    }
+    return res.send('Your email has been verified. You can now log in.');
+  } catch (err: any) {
+    return res.status(400).send('Verification failed: ' + (err.message || 'Invalid token'));
+  }
 }; 

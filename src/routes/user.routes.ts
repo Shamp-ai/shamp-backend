@@ -13,6 +13,7 @@ import {
   handleGoogleCallback,
   requestPasswordReset,
   resetPassword,
+  verifyEmail,
 } from "../controllers/user.controller";
 import { requireAuth } from "../middleware/auth";
 
@@ -24,6 +25,9 @@ router.post("/create-account", createUserAccount);
 // Forgot password and reset password
 router.post("/forgot-password", requestPasswordReset);
 router.post("/reset-password", resetPassword);
+
+// Email verification
+router.get("/verify-email", verifyEmail);
 
 // TODO: Add authentication middleware
 router.post("/login", emailLogin);
