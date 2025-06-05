@@ -341,7 +341,7 @@ export const requestPasswordReset = async (req: Request, res: Response) => {
     return res.status(400).json({ error: "Email is required." });
   }
   const user = await User.findOne({ email });
-  if (!user || user.provider !== 'email') {
+  if (!user) {
     // Always return success for security
     return res.json({ message: "If an account with that email exists, a password reset link has been sent." });
   }
