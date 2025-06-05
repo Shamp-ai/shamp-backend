@@ -37,12 +37,19 @@ function getAuth() {
     const db = getNativeDb();
     if (!db) throw new Error("MongoDB is not connected yet.");
     authInstance = betterAuth({
-  database: mongodbAdapter(db),
-  emailAndPassword: {
-    enabled: true,
-  },
+      database: mongodbAdapter(db),
+      emailAndPassword: {
+        enabled: true,
+        sendResetPassword: async ({ user, url, token }, request) => {
+          await sendEmail({
+            to: user.email,
+            subject: "Reset your password",
+            text: `Click the link to reset your password: ${url}`,
+            html: `<p>Click the link to reset your password: <a href='${url}'>Reset Password</a></p>`
+          });
+        },
+      },
       emailVerification: {
-        sendOnSignUp: true,
         sendVerificationEmail: async ({ user, url, token }, request) => {
           // Set your frontend URL here:
           const frontendLoginUrl = 'http://localhost:3000/login?verified=1';
@@ -158,6 +165,36 @@ export const betterAuthService = {
       const result = await auth.api.verifyEmail({ query: { token } });
       return { success: true, result };
     } catch (error: any) {
+      return { error: { message: error.message } };
+    }
+  },
+
+  async sendPasswordResetEmail(email: string, redirectTo: string) {
+    try {
+      const auth = getAuth();
+      await auth.api.forgetPassword({
+        body: { email, redirectTo }
+      });
+      return { success: true };
+    } catch (error: any) {
+      if (error instanceof APIError) {
+        return { error: { message: error.message, status: error.status } };
+      }
+      return { error: { message: error.message } };
+    }
+  },
+
+  async resetPassword(token: string, newPassword: string) {
+    try {
+      const auth = getAuth();
+      await auth.api.resetPassword({
+        body: { newPassword, token }
+      });
+      return { success: true };
+    } catch (error: any) {
+      if (error instanceof APIError) {
+        return { error: { message: error.message, status: error.status } };
+      }
       return { error: { message: error.message } };
     }
   },

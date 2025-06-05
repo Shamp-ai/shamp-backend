@@ -303,4 +303,36 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
     console.error('Google OAuth error:', err);
     res.status(500).send('Google authentication failed');
   }
+};
+
+export const requestPasswordReset = async (req: Request, res: Response) => {
+  const { email } = req.body;
+  if (!email) {
+    return res.status(400).json({ error: "Email is required." });
+  }
+  // Set your frontend reset page URL
+  const redirectTo = `${process.env.FRONTEND_URL}/reset-password`;
+  const result = await betterAuthService.sendPasswordResetEmail(email, redirectTo);
+  if (result.error) {
+    return res.status(400).json({ error: result.error.message });
+  }
+  return res.json({ message: "If an account with that email exists, a password reset link has been sent." });
+};
+
+export const resetPassword = async (req: Request, res: Response) => {
+  const { token, newPassword } = req.body;
+  if (!token || !newPassword) {
+    return res.status(400).json({ error: "Token and new password are required." });
+  }
+  // Optionally validate password strength here
+  if (!validatePassword(newPassword)) {
+    return res.status(400).json({
+      error: "Password must be at least 8 characters and include lowercase, uppercase, number, and special character."
+    });
+  }
+  const result = await betterAuthService.resetPassword(token, newPassword);
+  if (result.error) {
+    return res.status(400).json({ error: result.error.message });
+  }
+  return res.json({ message: "Password has been reset successfully." });
 }; 

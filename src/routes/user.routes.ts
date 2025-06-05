@@ -11,6 +11,8 @@ import {
   acceptInvite,
   startGoogleAuth,
   handleGoogleCallback,
+  requestPasswordReset,
+  resetPassword,
 } from "../controllers/user.controller";
 import { requireAuth } from "../middleware/auth";
 
@@ -18,6 +20,10 @@ const router = Router();
 
 // Signup route
 router.post("/create-account", createUserAccount);
+
+// Forgot password and reset password
+router.post("/forgot-password", requestPasswordReset);
+router.post("/reset-password", resetPassword);
 
 // TODO: Add authentication middleware
 router.post("/login", emailLogin);
