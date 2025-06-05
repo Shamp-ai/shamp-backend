@@ -8,6 +8,8 @@ import { Resend } from 'resend';
 import NodeCache from 'node-cache';
 import * as googleAuthService from '../services/googleAuth.service';
 import bcrypt from 'bcryptjs';
+import { sendEmail } from '../services/resend.service';
+import crypto from 'crypto';
 
 const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
@@ -39,7 +41,13 @@ export const createUserAccount = async (req: Request, res: Response) => {
     }
     // Hash the password
     const hashedPassword = await bcrypt.hash(password, 10);
-    // Create user in MongoDB
+    // Generate a verification token (JWT)
+    const verificationToken = jwt.sign(
+      { email },
+      process.env.JWT_SECRET!,
+      { expiresIn: '1d' }
+    );
+    // Create user in MongoDB (unverified by default)
     const user = await User.create({
       firstName,
       lastName,
@@ -49,13 +57,24 @@ export const createUserAccount = async (req: Request, res: Response) => {
       provider: 'email',
       role: invitedBy ? 'member' : 'admin',
       invitedBy: invitedBy || null,
+      emailVerified: false,
+      verificationToken,
     });
-    // Issue JWT
+    // Issue JWT for login
     const token = jwt.sign(
       { userId: user._id, email: user.email, role: user.role },
       process.env.JWT_SECRET!,
       { expiresIn: '7d' }
     );
+    // Send verification email
+    const frontendLoginUrl = process.env.FRONTEND_URL || 'http://localhost:3000/login?verified=1';
+    const backendVerifyUrl = `${process.env.BACKEND_URL || 'http://localhost:4000'}/api/users/verify-email?token=${verificationToken}&callbackURL=${encodeURIComponent(frontendLoginUrl)}`;
+    await sendEmail({
+      to: user.email,
+      subject: 'Verify your email address',
+      html: `<p>Click the link to verify your email: <a href='${backendVerifyUrl}'>Verify Email</a></p>`,
+      text: `Click the link to verify your email: ${backendVerifyUrl}`
+    });
     // Invalidate cache for the admin group if invitedBy is present (member) or for self (admin)
     if (invitedBy) {
       cache.del(`users:${invitedBy}`);
