@@ -202,32 +202,6 @@ export const emailLogin = async (req: Request, res: Response) => {
   return res.status(200).json({ user, token });
 };
 
-export const syncUser = async (req: Request, res: Response) => {
-  try {
-    const headers = fromNodeHeaders(req.headers);
-    const userInfo = await betterAuthService.getSession(headers);
-    if (!userInfo) {
-      return res.status(401).json({ error: "Invalid or expired token" });
-    }
-    // Upsert user in MongoDB
-    const user = await User.findOneAndUpdate(
-      { email: userInfo.email },
-      {
-        email: userInfo.email,
-        firstName: userInfo.name?.split(" ")[0] || "",
-        lastName: userInfo.name?.split(" ")[1] || "",
-        profilePicture: userInfo.image,
-        provider: "google",
-        role: "admin", // or logic to determine role
-      },
-      { upsert: true, new: true }
-    );
-    res.json({ user });
-  } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
-  }
-};
-
 export const inviteUser = async (req: Request, res: Response) => {
   try {
     if (!req.user || req.user.role !== 'admin') {
@@ -243,14 +217,13 @@ export const inviteUser = async (req: Request, res: Response) => {
       INVITE_SECRET,
       { expiresIn: '7d' }
     );
-    // Send invite email
-    const resend = new Resend(process.env.RESEND_API_KEY!);
+    // Send invite email using sendEmail helper
     const inviteUrl = `${process.env.FRONTEND_URL}/accept-invite?token=${token}`;
-    await resend.emails.send({
-      from: process.env.EMAIL_FROM || "onboarding@resend.dev",
-      to: [email],
+    await sendEmail({
+      to: email,
       subject: "You're invited to join Shamp!",
-      html: `<p>Hello ${firstName},<br/>You've been invited to join Shamp. <a href="${inviteUrl}">Click here to accept your invite</a>.</p>`
+      html: `<p>Hello ${firstName},<br/>You've been invited to join Shamp. <a href="${inviteUrl}">Click here to accept your invite</a>.</p>`,
+      text: `Hello ${firstName},\nYou've been invited to join Shamp. Visit: ${inviteUrl}`
     });
     res.json({ message: "Invite sent." });
   } catch (err) {
@@ -276,20 +249,27 @@ export const acceptInvite = async (req: Request, res: Response) => {
     if (existingUser) {
       return res.status(409).json({ error: "User already exists." });
     }
-    // Create user as member, with invitedBy
-    const result = await betterAuthService.emailSignup({
+    // Hash the password
+    const hashedPassword = await bcrypt.hash(password, 10);
+    // Create user as member, with invitedBy, and set emailVerified true
+    const user = await User.create({
       firstName: payload.firstName,
       lastName: payload.lastName,
       email: payload.email,
-      password,
+      password: hashedPassword,
       profilePicture,
       provider: 'email',
-      invitedBy: payload.inviterId
+      role: 'member',
+      invitedBy: payload.inviterId,
+      emailVerified: true,
     });
-    if (result.error) {
-      return res.status(400).json({ error: result.error.message });
-    }
-    res.status(201).json(result);
+    // Issue JWT (optional: log in immediately)
+    const jwtToken = jwt.sign(
+      { userId: user._id, email: user.email, role: user.role },
+      process.env.JWT_SECRET!,
+      { expiresIn: '7d' }
+    );
+    res.status(201).json({ user, token: jwtToken });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

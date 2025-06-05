@@ -6,7 +6,6 @@ import {
   deleteUser,
   getCurrentUser,
   emailLogin,
-  syncUser,
   inviteUser,
   acceptInvite,
   startGoogleAuth,
@@ -31,7 +30,6 @@ router.get("/verify-email", verifyEmail);
 
 // TODO: Add authentication middleware
 router.post("/login", emailLogin);
-router.post("/sync", syncUser);
 router.get("/", requireAuth, getUsers);
 router.get("/me", requireAuth, getCurrentUser);
 router.put("/:id", requireAuth, updateUser);
