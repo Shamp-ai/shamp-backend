@@ -306,10 +306,16 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
         profilePicture: googleUser.picture,
         role: inviteInfo.invitedBy ? 'member' : 'admin',
         invitedBy: inviteInfo.invitedBy || null,
+        emailVerified: true,
       });
-    } else if (inviteInfo.invitedBy && user.role !== 'member') {
-      user.role = 'member';
-      user.invitedBy = inviteInfo.invitedBy;
+    } else {
+      if (inviteInfo.invitedBy && user.role !== 'member') {
+        user.role = 'member';
+        user.invitedBy = inviteInfo.invitedBy;
+      }
+      if (!user.emailVerified) {
+        user.emailVerified = true;
+      }
       await user.save();
     }
 
