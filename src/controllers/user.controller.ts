@@ -7,6 +7,7 @@ import jwt from 'jsonwebtoken';
 import { Resend } from 'resend';
 import NodeCache from 'node-cache';
 import * as googleAuthService from '../services/googleAuth.service';
+import bcrypt from 'bcryptjs';
 
 const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
@@ -30,22 +31,38 @@ export const createUserAccount = async (req: Request, res: Response) => {
     lastName = capitalizeName(lastName);
     // Check if user already exists
     const existingUser = await User.findOne({ email });
-    if (existingUser && existingUser.provider === 'google') {
-      return res.status(409).json({ error: "You already created an account with Google for this email. Please log in with Google or use the 'Forgot password' flow to set a password for this account." });
+    if (existingUser) {
+      if (existingUser.provider === 'google') {
+        return res.status(409).json({ error: "You already created an account with Google for this email. Please log in with Google or use the 'Forgot password' flow to set a password for this account." });
+      }
+      return res.status(409).json({ error: "An account with this email already exists." });
     }
-    // Ensure provider is set to 'email'
-    const result = await betterAuthService.emailSignup({ firstName, lastName, email, password, profilePicture, provider: 'email', invitedBy });
-    if (result.error) {
-      const status = Number(result.error.status);
-      return res.status(Number.isNaN(status) ? 400 : status).json({ error: result.error.message });
-    }
+    // Hash the password
+    const hashedPassword = await bcrypt.hash(password, 10);
+    // Create user in MongoDB
+    const user = await User.create({
+      firstName,
+      lastName,
+      email,
+      password: hashedPassword,
+      profilePicture,
+      provider: 'email',
+      role: invitedBy ? 'member' : 'admin',
+      invitedBy: invitedBy || null,
+    });
+    // Issue JWT
+    const token = jwt.sign(
+      { userId: user._id, email: user.email, role: user.role },
+      process.env.JWT_SECRET!,
+      { expiresIn: '7d' }
+    );
     // Invalidate cache for the admin group if invitedBy is present (member) or for self (admin)
     if (invitedBy) {
       cache.del(`users:${invitedBy}`);
-    } else if (result.user && result.user.id) {
-      cache.del(`users:${result.user.id}`);
+    } else {
+      cache.del(`users:${user._id}`);
     }
-    return res.status(201).json(result);
+    return res.status(201).json({ user, token });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
