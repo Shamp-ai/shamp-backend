@@ -1,8 +1,11 @@
 import { Router } from "express";
-import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash, analyzeTestOutputs, getTestAnalysisHistory } from "../controllers/test.controller";
+import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash, analyzeTestOutputs, getTestAnalysisHistory, getTestsCount } from "../controllers/test.controller";
 import { requireAuth } from "../middleware/auth";
 
 const router = Router();
+
+// Get total tests count (analytics)
+router.get("/count", requireAuth, getTestsCount);
 
 // Create a new test
 router.post("/", requireAuth, createTest);
