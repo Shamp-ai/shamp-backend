@@ -285,4 +285,42 @@ export const uploadPersonaDocument = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+// Get total personas count (analytics)
+export const getPersonasCount = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const allPersonas = await Persona.find().populate('createdBy');
+    let count = 0;
+    for (const persona of allPersonas) {
+      const creator = persona.createdBy as any;
+      let owningAdminId;
+      if (!creator.invitedBy) {
+        owningAdminId = creator._id.toString();
+      } else {
+        owningAdminId = creator.invitedBy.toString();
+      }
+      if (!requestingUser.invitedBy) {
+        // Requester is admin
+        if (requestingUser._id.toString() === owningAdminId) {
+          count++;
+        }
+      } else {
+        // Requester is member
+        if (requestingUser.invitedBy.toString() === owningAdminId) {
+          count++;
+        }
+      }
+    }
+    res.json({ count });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 
