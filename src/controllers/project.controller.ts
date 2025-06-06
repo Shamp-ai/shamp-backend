@@ -3,6 +3,8 @@ import Project from "../models/project.model";
 import { encrypt } from '../utils/crypto';
 import User from '../models/user.model';
 import NodeCache from 'node-cache';
+import Test from '../models/test.model';
+import TestRun from '../models/testrun.model';
 
 const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
@@ -81,16 +83,26 @@ export const getProjects = async (req: Request, res: Response) => {
       } else {
         owningAdminId = creator.invitedBy.toString();
       }
+      let isAccessible = false;
       if (!requestingUser.invitedBy) {
         // Requester is admin
         if (requestingUser._id.toString() === owningAdminId) {
-          accessibleProjects.push(project);
+          isAccessible = true;
         }
       } else {
         // Requester is member
         if (requestingUser.invitedBy.toString() === owningAdminId) {
-          accessibleProjects.push(project);
+          isAccessible = true;
         }
+      }
+      if (isAccessible) {
+        // Count tests and test runs for this project
+        const testsCount = await Test.countDocuments({ project: project._id });
+        const testRunsCount = await TestRun.countDocuments({ project: project._id });
+        const projectObj = project.toObject() as any;
+        projectObj.testsCount = testsCount;
+        projectObj.testRunsCount = testRunsCount;
+        accessibleProjects.push(projectObj);
       }
     }
     cache.set(cacheKey, accessibleProjects);
