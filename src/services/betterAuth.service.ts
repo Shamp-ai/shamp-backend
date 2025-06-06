@@ -37,9 +37,9 @@ function getAuth() {
     const db = getNativeDb();
     if (!db) throw new Error("MongoDB is not connected yet.");
     authInstance = betterAuth({
-      database: mongodbAdapter(db),
-      emailAndPassword: {
-        enabled: true,
+  database: mongodbAdapter(db),
+  emailAndPassword: {
+    enabled: true,
         sendResetPassword: async ({ user, url, token }, request) => {
           await sendEmail({
             to: user.email,
@@ -48,7 +48,7 @@ function getAuth() {
             html: `<p>Click the link to reset your password: <a href='${url}'>Reset Password</a></p>`
           });
         },
-      },
+  },
       emailVerification: {
         sendVerificationEmail: async ({ user, url, token }, request) => {
           // Set your frontend URL here:

@@ -285,7 +285,7 @@ export const uploadPersonaDocument = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
-};
+}; 
 
 // Get total personas count (analytics)
 export const getPersonasCount = async (req: Request, res: Response) => {
