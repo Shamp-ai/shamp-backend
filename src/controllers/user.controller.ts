@@ -319,6 +319,16 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
       if (!user.emailVerified) {
         user.emailVerified = true;
       }
+      // Update profilePicture if logging in with Google and picture is available
+      if (googleUser.picture && user.profilePicture !== googleUser.picture) {
+        user.profilePicture = googleUser.picture;
+      }
+      // Optionally update names as well
+      if (googleUser.name) {
+        const [firstName, ...lastName] = googleUser.name.split(' ');
+        user.firstName = firstName || user.firstName;
+        user.lastName = lastName.join(' ') || user.lastName;
+      }
       await user.save();
     }
 
