@@ -6,11 +6,14 @@ import {
   updateProject,
   deleteProject,
   moveProjectToTrash,
+  getProjectsCount,
 } from "../controllers/project.controller";
 import { requireAuth } from "../middleware/auth";
 
 const router = Router();
 
+// Get total projects count (analytics)
+router.get("/count", getProjectsCount);
 // Create a new project
 router.post("/", requireAuth, createProject);
 // Get all projects (admin: all, member: own)
