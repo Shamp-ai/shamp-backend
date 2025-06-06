@@ -195,12 +195,15 @@ async function finalizeTestRun(
     } catch (err) {
       status = 'unknown';
     }
+    // Always update the testRun's browserUseStatus to the latest polled status
+    testRun.browserUseStatus = status;
+    await testRun.save();
     // Always fetch the latest testRun from DB
     testRun = await TestRun.findById(testRunId);
     if (!testRun) return;
 
     // PHASE 1: Process screenshots/steps/analysis if status is finished and not yet processed
-    if (status === 'finished' && (!screenshotsProcessed || !stepsProcessed || !analysisProcessed)) {
+    if (status === 'finished' && (!screenshotsProcessed || !stepsProcessed || !analysisProcessed || !recordingsProcessed)) {
       // Fetch task details (output, steps, etc.)
       let taskDetails = null;
       try {
@@ -324,6 +327,36 @@ async function finalizeTestRun(
           }
           await testRun.save();
           analysisProcessed = true;
+        }
+        // Recordings (save if available and not already processed)
+        if (!recordingsProcessed) {
+          let media = [];
+          try {
+            const mediaData = await getBrowserUseTaskMedia(testRun.browserUseTaskId ?? '');
+            if (Array.isArray(mediaData)) {
+              media = mediaData;
+            } else if (mediaData && Array.isArray(mediaData.media)) {
+              media = mediaData.media;
+            } else if (mediaData && Array.isArray(mediaData.recordings)) {
+              media = mediaData.recordings;
+            }
+          } catch (err) {
+            media = [];
+          }
+          for (const url of media) {
+            try {
+              const artifact = await Artifact.create({
+                testRun: testRun._id,
+                type: "recording",
+                url: url ?? '',
+                createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
+                source: "browseruse",
+              });
+              testRun.artifacts.push(artifact._id);
+            } catch (err) {}
+          }
+          await testRun.save();
+          recordingsProcessed = true;
         }
       }
     }
