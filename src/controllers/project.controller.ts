@@ -321,6 +321,12 @@ export const getProjectsCount = async (req: Request, res: Response) => {
     if (!requestingUser) {
       return res.status(401).json({ error: "User not found" });
     }
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+    const cacheKey = `projectsCount:${adminId}`;
+    const cached = cache.get(cacheKey);
+    if (cached !== undefined) {
+      return res.json({ count: cached });
+    }
     // Find all projects accessible to this user (same logic as getProjects)
     const allProjects = await Project.find().populate('createdBy');
     let count = 0;
@@ -348,6 +354,7 @@ export const getProjectsCount = async (req: Request, res: Response) => {
         count++;
       }
     }
+    cache.set(cacheKey, count, 60); // cache for 60 seconds
     res.json({ count });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

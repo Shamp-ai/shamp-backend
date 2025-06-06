@@ -771,19 +771,12 @@ export const getTestRunStatus = async (req: Request, res: Response) => {
     if (!requestingUser) {
       return res.status(401).json({ error: "User not found" });
     }
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const cacheKey = `testRunStatus:${adminId}:${id}`;
-    const cached = cache.get(cacheKey);
-    if (cached) {
-      return res.json(cached);
-    }
     const testRun = await TestRun.findById(id).populate({ path: 'test persona artifacts', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "TestRun not found" });
     const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
     }
-    cache.set(cacheKey, testRun);
     res.json(testRun);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -924,6 +917,96 @@ export const getChatHistory = async (req: Request, res: Response) => {
       personaId: personaId as string | undefined,
     });
     res.json(messages);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Get total successful test runs count (analytics)
+export const getSuccessfulTestRunsCount = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+    const cacheKey = `successfulTestRunsCount:${adminId}`;
+    const cached = cache.get(cacheKey);
+    if (cached !== undefined) {
+      return res.json({ count: cached });
+    }
+    // Find all test runs accessible to this user
+    const allTestRuns = await TestRun.find({ status: 'succeeded' }).populate({ path: 'test', populate: { path: 'createdBy' } });
+    let count = 0;
+    for (const testRun of allTestRuns) {
+      const test = testRun.test as any;
+      if (!test || !test.createdBy) continue;
+      let owningAdminId;
+      if (!test.createdBy.invitedBy) {
+        owningAdminId = test.createdBy._id.toString();
+      } else {
+        owningAdminId = test.createdBy.invitedBy.toString();
+      }
+      if (!requestingUser.invitedBy) {
+        if (requestingUser._id.toString() === owningAdminId) {
+          count++;
+        }
+      } else {
+        if (requestingUser.invitedBy.toString() === owningAdminId) {
+          count++;
+        }
+      }
+    }
+    cache.set(cacheKey, count, 60); // cache for 60 seconds
+    res.json({ count });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Get total failed test runs count (analytics)
+export const getFailedTestRunsCount = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+    const cacheKey = `failedTestRunsCount:${adminId}`;
+    const cached = cache.get(cacheKey);
+    if (cached !== undefined) {
+      return res.json({ count: cached });
+    }
+    // Find all test runs accessible to this user
+    const allTestRuns = await TestRun.find({ status: 'failed' }).populate({ path: 'test', populate: { path: 'createdBy' } });
+    let count = 0;
+    for (const testRun of allTestRuns) {
+      const test = testRun.test as any;
+      if (!test || !test.createdBy) continue;
+      let owningAdminId;
+      if (!test.createdBy.invitedBy) {
+        owningAdminId = test.createdBy._id.toString();
+      } else {
+        owningAdminId = test.createdBy.invitedBy.toString();
+      }
+      if (!requestingUser.invitedBy) {
+        if (requestingUser._id.toString() === owningAdminId) {
+          count++;
+        }
+      } else {
+        if (requestingUser.invitedBy.toString() === owningAdminId) {
+          count++;
+        }
+      }
+    }
+    cache.set(cacheKey, count, 60); // cache for 60 seconds
+    res.json({ count });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

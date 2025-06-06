@@ -7,11 +7,17 @@ import {
   resumeTestRun,
   deleteTestRun,
   getTestRunStatus,
-  getChatHistory
+  getChatHistory,
+  getSuccessfulTestRunsCount,
+  getFailedTestRunsCount
 } from '../controllers/testrun.controller';
 import { requireAuth } from '../middleware/auth';
 
 const router = express.Router();
+
+// Analytics: successful and failed test runs count
+router.get('/count/successful', requireAuth, getSuccessfulTestRunsCount);
+router.get('/count/failed', requireAuth, getFailedTestRunsCount);
 
 // Start a test run
 router.post('/start', requireAuth, startTestRun);
