@@ -31,6 +31,10 @@ export async function runBrowserUseTask({
   messageContext,
   browserSettings, // Pass browser settings (e.g., { user_data_dir: null })
   agentSettings,   // Pass agent settings if needed
+  saveBrowserData = false,
+  useAdBlock = true,
+  useProxy = false,
+  highlightElements = false,
 }: {
   task: string;
   model?: string;
@@ -40,6 +44,10 @@ export async function runBrowserUseTask({
   messageContext?: string;
   browserSettings?: any; // e.g., { user_data_dir: null } for fresh session
   agentSettings?: any;
+  saveBrowserData?: boolean;
+  useAdBlock?: boolean;
+  useProxy?: boolean;
+  highlightElements?: boolean;
 }) {
   const payload: any = {
     task,
@@ -50,7 +58,10 @@ export async function runBrowserUseTask({
   if (messageContext) payload.message_context = messageContext;
   if (browserSettings) payload.browser_settings = browserSettings;
   if (agentSettings) payload.agent_settings = agentSettings;
-
+  if (saveBrowserData) payload.save_browser_data = saveBrowserData;
+  if (useAdBlock) payload.use_adblock = useAdBlock;
+  if (useProxy) payload.use_proxy = useProxy;
+  if (highlightElements) payload.highlight_elements = highlightElements;
   // To guarantee a fresh session, pass browserSettings: { user_data_dir: null }
   const response = await axios.post(`${BASE_URL}/run-task`, payload, { headers: getHeaders() });
   return response.data; // Contains taskId, live_url, etc.
