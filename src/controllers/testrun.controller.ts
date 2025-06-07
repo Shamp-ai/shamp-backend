@@ -6,7 +6,7 @@ import Artifact from "../models/artifact.model";
 import TestRun from "../models/testrun.model";
 import { addMemory, searchMemories, addChatMessage, getChatHistory as getChatHistoryService } from '../services/agentMemory.service';
 import OpenAI from 'openai';
-import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask } from "../services/browseruse.service";
+import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask, getBrowserUseTaskMedia } from "../services/browseruse.service";
 import { personaTaskPrompt, overrideSystemMessagePrompt } from '../prompts/testrun.prompts';
 import { chatAgentPrompt } from '../prompts/chat.prompts';
 import { decrypt } from '../utils/crypto';
@@ -203,7 +203,7 @@ async function finalizeTestRun(
     if (!testRun) return;
 
     // PHASE 1: Process screenshots/steps/analysis if status is finished and not yet processed
-    if (status === 'finished' && (!screenshotsProcessed || !stepsProcessed || !analysisProcessed || !recordingsProcessed)) {
+    if (status === 'finished' && (!screenshotsProcessed || !stepsProcessed || !analysisProcessed)) {
       // Fetch task details (output, steps, etc.)
       let taskDetails = null;
       try {
@@ -327,36 +327,6 @@ async function finalizeTestRun(
           }
           await testRun.save();
           analysisProcessed = true;
-        }
-        // Recordings (save if available and not already processed)
-        if (!recordingsProcessed) {
-          let media = [];
-          try {
-            const mediaData = await getBrowserUseTaskMedia(testRun.browserUseTaskId ?? '');
-            if (Array.isArray(mediaData)) {
-              media = mediaData;
-            } else if (mediaData && Array.isArray(mediaData.media)) {
-              media = mediaData.media;
-            } else if (mediaData && Array.isArray(mediaData.recordings)) {
-              media = mediaData.recordings;
-            }
-          } catch (err) {
-            media = [];
-          }
-          for (const url of media) {
-            try {
-              const artifact = await Artifact.create({
-                testRun: testRun._id,
-                type: "recording",
-                url: url ?? '',
-                createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
-                source: "browseruse",
-              });
-              testRun.artifacts.push(artifact._id);
-            } catch (err) {}
-          }
-          await testRun.save();
-          recordingsProcessed = true;
         }
       }
     }
@@ -513,38 +483,7 @@ async function finalizeTestRun(
       }
     }
   }
-  // If recordings not processed, do it now
-  if (!recordingsProcessed) {
-    let media = [];
-    try {
-      const mediaData = await getBrowserUseTaskMedia(testRun.browserUseTaskId ?? '');
-      if (Array.isArray(mediaData)) {
-        media = mediaData;
-      } else if (mediaData && Array.isArray(mediaData.media)) {
-        media = mediaData.media;
-      } else if (mediaData && Array.isArray(mediaData.recordings)) {
-        media = mediaData.recordings;
-      }
-    } catch (err) {
-      media = [];
-    }
-    for (const url of media) {
-      try {
-        const artifact = await Artifact.create({
-          testRun: testRun._id,
-          type: "recording",
-          url: url ?? '',
-          createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
-          source: "browseruse",
-        });
-        testRun.artifacts.push(artifact._id);
-      } catch (err) {}
-    }
-    testRun.status = 'succeeded';
-    testRun.finishedAt = new Date();
-    testRun.browserUseStatus = 'stopped';
-    await testRun.save();
-  }
+  // Do NOT process recordings here anymore
 }
 
 export const chatWithAgent = async (req: Request, res: Response) => {
@@ -1007,6 +946,32 @@ export const getFailedTestRunsCount = async (req: Request, res: Response) => {
     }
     cache.set(cacheKey, count, 60); // cache for 60 seconds
     res.json({ count });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+export const getTestRunMedia = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const { id } = req.params;
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const testRun = await TestRun.findById(id);
+    if (!testRun) return res.status(404).json({ error: "TestRun not found" });
+    const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    if (!testRun.browserUseTaskId) {
+      return res.status(400).json({ error: 'No browserUseTaskId for this test run' });
+    }
+    const media = await getBrowserUseTaskMedia(testRun.browserUseTaskId);
+    res.json(media);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

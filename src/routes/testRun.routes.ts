@@ -9,7 +9,8 @@ import {
   getTestRunStatus,
   getChatHistory,
   getSuccessfulTestRunsCount,
-  getFailedTestRunsCount
+  getFailedTestRunsCount,
+  getTestRunMedia
 } from '../controllers/testrun.controller';
 import { requireAuth } from '../middleware/auth';
 
@@ -32,6 +33,8 @@ router.delete('/:id', requireAuth, deleteTestRun);
 
 // Get the status, artifacts, and analysis of a test run
 router.get('/:id/status', requireAuth, getTestRunStatus);
+// Get media (recordings, etc) for a test run
+router.get('/:id/media', requireAuth, getTestRunMedia);
 
 // Get chat history for a test or test run
 router.get('/chat/history', requireAuth, getChatHistory);
