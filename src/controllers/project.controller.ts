@@ -224,6 +224,11 @@ export const updateProject = async (req: Request, res: Response) => {
     // Invalidate cache for this admin group and this project
     cache.del(`projects:${owningAdminId}`);
     cache.del(`project:${owningAdminId}:${req.params.id}`);
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('project:updated', projectObj);
+    }
     res.json(projectObj);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -280,6 +285,11 @@ export const deleteProject = async (req: Request, res: Response) => {
     // Invalidate cache for this admin group and this project
     cache.del(`projects:${owningAdminId}`);
     cache.del(`project:${owningAdminId}:${req.params.id}`);
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('project:deleted', { _id: req.params.id });
+    }
     res.json({ message: "Project deleted" });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -319,6 +329,11 @@ export const moveProjectToTrash = async (req: Request, res: Response) => {
     // Invalidate cache for this admin group and this project
     cache.del(`projects:${owningAdminId}`);
     cache.del(`project:${owningAdminId}:${req.params.id}`);
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('project:trashed', project.toObject());
+    }
     res.json({ message: "Project moved to trash", project });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
