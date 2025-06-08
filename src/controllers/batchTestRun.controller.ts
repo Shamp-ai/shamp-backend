@@ -60,7 +60,7 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     const existingTestRunPersonaIds = (batchTest.testRuns || []).map((tr: any) => tr.persona?.toString());
     const personasToRun = personaIds.filter((pid: string) => !existingTestRunPersonaIds.includes(pid));
     const testRunPromises = personasToRun.map((personaId: string) =>
-      runBrowserUseTestRunCore({ testId: testId.toString(), userId: req.user._id.toString(), personaId })
+      runBrowserUseTestRunCore({ testId: testId.toString(), userId: req.user._id.toString(), personaId, io: null })
     );
     const testRuns = await Promise.all(testRunPromises);
     // Update BatchTest with new testRuns

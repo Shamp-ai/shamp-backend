@@ -31,7 +31,7 @@ export async function processScheduledTestRuns() {
       const persona = await Persona.findById(personaId);
       if (!persona) throw new Error('Persona not found');
       // Only use Browser Use for all tests
-      await runBrowserUseTestRunCore({ testId: String(run.test), userId: String(run.createdBy) });
+      await runBrowserUseTestRunCore({ testId: String(run.test), userId: String(run.createdBy), io: null });
     } catch (err) {
       run.status = 'failed';
       run.error = (err as Error).message;

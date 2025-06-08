@@ -17,7 +17,7 @@ const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
 // Core function to start a Browser Use test and handle background polling
-export async function runBrowserUseTestRunCore({ testId, userId, personaId }: { testId: string, userId: string, personaId?: string }) {
+export async function runBrowserUseTestRunCore({ testId, userId, personaId, io }: { testId: string, userId: string, personaId?: string, io: any }) {
     // Fetch test, project, persona
     const test = await Test.findById(testId);
   if (!test) throw new Error("Test not found");
@@ -117,7 +117,7 @@ export async function runBrowserUseTestRunCore({ testId, userId, personaId }: { 
     });
 
   // Start background polling for task completion and artifact fetching
-  finalizeTestRun(testRun._id, test, project, persona);
+  finalizeTestRun(testRun._id, test, project, persona, io);
 
   return testRun;
 }
@@ -154,7 +154,12 @@ export const startTestRun = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
-    const testRun = await runBrowserUseTestRunCore({ testId, userId: req.user._id });
+    const io = req.app.get('io');
+    const testRun = await runBrowserUseTestRunCore({ testId, userId: req.user._id, io });
+    // Emit Socket.IO event for real-time updates
+    if (io) {
+      io.emit('testRun:started', { testRun });
+    }
     return res.status(201).json({ testRun, message: 'Test started. Results will be available when the task is finished.' });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -166,7 +171,8 @@ async function finalizeTestRun(
   testRunId: string,
   test: any,
   project: any,
-  persona: any
+  persona: any,
+  io: any
 ) {
   const TestRun = (await import('../models/testrun.model')).default;
   // Use statically imported Artifact model
@@ -254,6 +260,10 @@ async function finalizeTestRun(
                 source: "browseruse",
               });
               testRun.artifacts.push(artifact._id);
+              // Emit artifact event
+              if (io) {
+                io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
+              }
             } catch (err) {}
           }
           await testRun.save();
@@ -275,6 +285,10 @@ async function finalizeTestRun(
                 source: "browseruse",
               });
               testRun.artifacts.push(artifact._id);
+              // Emit artifact event
+              if (io) {
+                io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
+              }
             } catch (err) {}
           }
           // Build stepsWithScreenshots array and store on testRun
@@ -320,9 +334,17 @@ async function finalizeTestRun(
             if (analysis.success === 'yes') {
               testRun.status = 'succeeded';
               testRun.finishedAt = new Date();
+              // Emit finished event
+              if (io) {
+                io.emit('testRun:finished', { testRunId: testRun._id });
+              }
             } else if (analysis.success === 'partial' || analysis.success === 'no') {
               testRun.status = 'failed';
               testRun.finishedAt = new Date();
+              // Emit failed event
+              if (io) {
+                io.emit('testRun:failed', { testRunId: testRun._id });
+              }
             }
           }
           await testRun.save();
@@ -355,6 +377,10 @@ async function finalizeTestRun(
             source: "browseruse",
           });
           testRun.artifacts.push(artifact._id);
+          // Emit artifact event
+          if (io) {
+            io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
+          }
         } catch (err) {}
       }
       testRun.status = 'succeeded';
@@ -363,12 +389,20 @@ async function finalizeTestRun(
       await testRun.save();
       recordingsProcessed = true;
       polling = false;
+      // Emit stopped event
+      if (io) {
+        io.emit('testRun:stopped', { testRunId: testRun._id });
+      }
       break;
     } else if (status === 'failed' || status === 'cancelled') {
       polling = false;
       testRun.status = 'failed';
       testRun.finishedAt = new Date();
       await testRun.save();
+      // Emit failed/cancelled event
+      if (io) {
+        io.emit('testRun:failed', { testRunId: testRun._id });
+      }
       break;
     }
     // Wait before next poll
@@ -410,6 +444,10 @@ async function finalizeTestRun(
               source: "browseruse",
             });
             testRun.artifacts.push(artifact._id);
+            // Emit artifact event
+            if (io) {
+              io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
+            }
           } catch (err) {}
         }
         await testRun.save();
@@ -430,6 +468,10 @@ async function finalizeTestRun(
               source: "browseruse",
             });
             testRun.artifacts.push(artifact._id);
+            // Emit artifact event
+            if (io) {
+              io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
+            }
           } catch (err) {}
         }
         // Build stepsWithScreenshots array and store on testRun
@@ -474,16 +516,23 @@ async function finalizeTestRun(
           if (analysis.success === 'yes') {
             testRun.status = 'succeeded';
             testRun.finishedAt = new Date();
+            // Emit finished event
+            if (io) {
+              io.emit('testRun:finished', { testRunId: testRun._id });
+            }
           } else if (analysis.success === 'partial' || analysis.success === 'no') {
             testRun.status = 'failed';
             testRun.finishedAt = new Date();
+            // Emit failed event
+            if (io) {
+              io.emit('testRun:failed', { testRunId: testRun._id });
+            }
           }
         }
         await testRun.save();
       }
     }
   }
-  // Do NOT process recordings here anymore
 }
 
 export const chatWithAgent = async (req: Request, res: Response) => {
@@ -575,6 +624,17 @@ export const chatWithAgent = async (req: Request, res: Response) => {
 
     // Save user message
     await addChatMessage({ testId: effectiveTestId, testRunId, personaId, text: message, role: 'user' });
+    // Emit chat event for user message
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('testRun:chatMessage', {
+        testId: effectiveTestId,
+        testRunId,
+        personaId,
+        message,
+        role: 'user'
+      });
+    }
 
     // Retrieve relevant memories
     const memories = await searchMemories({
@@ -607,6 +667,16 @@ export const chatWithAgent = async (req: Request, res: Response) => {
     const agentResponse = completion.choices[0].message.content || '';
     // Save agent response
     await addChatMessage({ testId: effectiveTestId, testRunId, personaId, text: agentResponse, role: 'agent' });
+    // Emit chat event for agent message
+    if (io) {
+      io.emit('testRun:chatMessage', {
+        testId: effectiveTestId,
+        testRunId,
+        personaId,
+        message: agentResponse,
+        role: 'agent'
+      });
+    }
     res.json({ answer: agentResponse });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -652,6 +722,11 @@ export const moveTestRunToTrash = async (req: Request, res: Response) => {
     }
     testRun.trashed = true;
     await testRun.save();
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('testRun:trashed', { _id: testRun._id });
+    }
     res.json({ message: "Test run moved to trash", testRun });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -681,6 +756,11 @@ export const deleteTestRun = async (req: Request, res: Response) => {
     const Artifact = (await import('../models/artifact.model')).default;
     await Artifact.deleteMany({ testRun: testRun._id });
     await testRun.deleteOne();
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('testRun:deleted', { _id: id });
+    }
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -746,6 +826,11 @@ export const stopTestRun = async (req: Request, res: Response) => {
     testRun.status = 'cancelled'; // Use 'cancelled' for stopped
     testRun.finishedAt = new Date();
     await testRun.save();
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('testRun:stopped', { _id: testRun._id });
+    }
     res.json({ success: true, testRun });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -774,6 +859,11 @@ export const pauseTestRun = async (req: Request, res: Response) => {
     await pauseBrowserUseTask(testRun.browserUseTaskId);
     testRun.status = 'cancelled'; // Use 'cancelled' for paused (no explicit paused status)
     await testRun.save();
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('testRun:paused', { _id: testRun._id });
+    }
     res.json({ success: true, testRun });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -802,6 +892,11 @@ export const resumeTestRun = async (req: Request, res: Response) => {
     await resumeBrowserUseTask(testRun.browserUseTaskId);
     testRun.status = 'running';
     await testRun.save();
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('testRun:resumed', { _id: testRun._id });
+    }
     res.json({ success: true, testRun });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
