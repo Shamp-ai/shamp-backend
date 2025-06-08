@@ -51,6 +51,11 @@ export const createProject = async (req: Request, res: Response) => {
     const projectObj = project.toObject();
     projectObj.authCredentials = undefined;
     projectObj.paymentCredentials = undefined;
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('project:created', projectObj);
+    }
     res.status(201).json(projectObj);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
