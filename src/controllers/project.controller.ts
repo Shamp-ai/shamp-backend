@@ -5,6 +5,9 @@ import User from '../models/user.model';
 import NodeCache from 'node-cache';
 import Test from '../models/test.model';
 import TestRun from '../models/testrun.model';
+import { ScreenshotOneService } from '../services/screenshotone.service';
+import { CloudinaryService } from '../services/cloudinary.service';
+import { validateUrl } from '../utils/validation';
 
 const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
@@ -14,6 +17,9 @@ export const createProject = async (req: Request, res: Response) => {
     const { name, description, url, authCredentials, paymentCredentials } = req.body;
     if (!name || !url) {
       return res.status(400).json({ error: "Project name and url are required." });
+    }
+    if (!validateUrl(url)) {
+      return res.status(400).json({ error: "Invalid project URL. Please provide a valid http(s):// URL." });
     }
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
@@ -39,6 +45,14 @@ export const createProject = async (req: Request, res: Response) => {
         if (typeof v === 'string') encryptedPayment[k] = encrypt(v);
       }
     }
+    // Generate screenshot and upload to Cloudinary
+    let previewImageUrl: string | undefined = undefined;
+    try {
+      const screenshotBuffer = await ScreenshotOneService.getScreenshot(url);
+      previewImageUrl = await CloudinaryService.uploadScreenshotBuffer(screenshotBuffer, name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now());
+    } catch (err) {
+      previewImageUrl = undefined;
+    }
     const project = await Project.create({
       name,
       description,
@@ -46,6 +60,7 @@ export const createProject = async (req: Request, res: Response) => {
       authCredentials: encryptedAuth,
       paymentCredentials: encryptedPayment,
       createdBy: req.user._id,
+      previewImageUrl,
     });
     // Never return decrypted credentials
     const projectObj = project.toObject();
@@ -198,9 +213,16 @@ export const updateProject = async (req: Request, res: Response) => {
       }
     }
     const { name, description, url, authCredentials, paymentCredentials } = req.body;
+    let urlChanged = false;
     if (name !== undefined) project.name = name;
     if (description !== undefined) project.description = description;
-    if (url !== undefined) project.url = url;
+    if (url !== undefined && url !== project.url) {
+      if (!validateUrl(url)) {
+        return res.status(400).json({ error: "Invalid project URL. Please provide a valid http(s):// URL." });
+      }
+      project.url = url;
+      urlChanged = true;
+    }
     if (authCredentials !== undefined) {
       // Encrypt new/updated credentials
       const encryptedAuth: Record<string, string> = { ...project.authCredentials };
@@ -215,6 +237,15 @@ export const updateProject = async (req: Request, res: Response) => {
         if (typeof v === 'string') encryptedPayment[k] = encrypt(v);
       }
       project.paymentCredentials = encryptedPayment;
+    }
+    // If URL changed, regenerate screenshot
+    if (urlChanged) {
+      try {
+        const screenshotBuffer = await ScreenshotOneService.getScreenshot(project.url);
+        project.previewImageUrl = await CloudinaryService.uploadScreenshotBuffer(screenshotBuffer, project.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now());
+      } catch (err) {
+        project.previewImageUrl = undefined;
+      }
     }
     await project.save();
     // Never return decrypted credentials
@@ -279,6 +310,21 @@ export const deleteProject = async (req: Request, res: Response) => {
         await testRun.deleteOne();
       }
       await test.deleteOne();
+    }
+
+    // Delete preview image from Cloudinary if exists
+    if (project.previewImageUrl) {
+      try {
+        // Extract publicId from Cloudinary URL (project_previews/filename)
+        const matches = project.previewImageUrl.match(/\/project_previews\/([^\.\/]+)\./);
+        if (matches && matches[1]) {
+          const publicId = `project_previews/${matches[1]}`;
+          await CloudinaryService.deleteAvatar(publicId);
+        }
+      } catch (err) {
+        // Log error but continue deletion
+        console.error('Failed to delete project preview image from Cloudinary:', err);
+      }
     }
 
     await project.deleteOne();

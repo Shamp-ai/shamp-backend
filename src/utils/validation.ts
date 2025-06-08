@@ -18,4 +18,18 @@ export function validatePassword(password: string): boolean {
 export function capitalizeName(name: string): string {
   if (!name) return '';
   return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+}
+
+/**
+ * Validates a URL to ensure it is a valid HTTP/HTTPS URL.
+ * @param url - The URL string to validate
+ * @returns boolean
+ */
+export function validateUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 } 

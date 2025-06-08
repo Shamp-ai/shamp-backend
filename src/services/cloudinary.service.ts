@@ -32,4 +32,25 @@ export class CloudinaryService {
   static async deleteAvatar(publicId: string): Promise<void> {
     await cloudinary.uploader.destroy(publicId, { resource_type: 'image' });
   }
+
+  static uploadScreenshotBuffer(buffer: Buffer, filename: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const uploadStream = cloudinary.uploader.upload_stream(
+        {
+          resource_type: 'image',
+          folder: 'project_previews',
+          public_id: filename,
+          format: 'jpg',
+        },
+        (error, result) => {
+          if (error) return reject(error);
+          if (!result || !result.secure_url) {
+            return reject(new Error('Cloudinary upload failed: No result or secure_url.'));
+          }
+          resolve(result.secure_url);
+        }
+      );
+      streamifier.createReadStream(buffer).pipe(uploadStream);
+    });
+  }
 } 
