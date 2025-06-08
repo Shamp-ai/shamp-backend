@@ -99,9 +99,18 @@ export const getProjects = async (req: Request, res: Response) => {
         // Count tests and test runs for this project
         const testsCount = await Test.countDocuments({ project: project._id });
         const testRunsCount = await TestRun.countDocuments({ project: project._id });
+        // Find the most recent test run for this project
+        const lastTestRun = await TestRun.findOne({ project: project._id })
+          .sort({ finishedAt: -1, createdAt: -1 })
+          .select('finishedAt createdAt');
+        let lastTestRunAt = null;
+        if (lastTestRun) {
+          lastTestRunAt = lastTestRun.finishedAt || lastTestRun.createdAt;
+        }
         const projectObj = project.toObject() as any;
         projectObj.testsCount = testsCount;
         projectObj.testRunsCount = testRunsCount;
+        projectObj.lastTestRunAt = lastTestRunAt;
         accessibleProjects.push(projectObj);
       }
     }
