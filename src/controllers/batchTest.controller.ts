@@ -10,9 +10,9 @@ const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
 export const createBatchTest = async (req: Request, res: Response) => {
   try {
-    const { name, description, project, batchPersona } = req.body;
-    if (!name || !description || !project || !batchPersona) {
-      return res.status(400).json({ error: 'name, description, project, and batchPersona are required.' });
+    const { project, batchPersona, test } = req.body;
+    if (!project || !batchPersona || !test) {
+      return res.status(400).json({ error: 'project, batchPersona, and test are required.' });
     }
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: 'Not authenticated' });
@@ -52,13 +52,17 @@ export const createBatchTest = async (req: Request, res: Response) => {
     // Invalidate cache for this admin group
     cache.del(`batchTests:${owningAdminId}`);
     const batchTest = await BatchTest.create({
-      name,
-      description,
       project,
       batchPersona,
+      test,
       testRuns: [],
       createdBy: req.user._id,
     });
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('batchTest:created', batchTest);
+    }
     res.status(201).json(batchTest);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -148,7 +152,7 @@ export const getBatchTestById = async (req: Request, res: Response) => {
 export const updateBatchTest = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { name, description, batchPersona, test } = req.body;
+    const { batchPersona, test } = req.body;
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: 'Not authenticated' });
     }
@@ -176,8 +180,6 @@ export const updateBatchTest = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
-    if (name !== undefined) batchTest.name = name;
-    if (description !== undefined) batchTest.description = description;
     if (batchPersona !== undefined) batchTest.batchPersona = batchPersona;
     if (test !== undefined) batchTest.test = test;
     await batchTest.save();
@@ -189,6 +191,11 @@ export const updateBatchTest = async (req: Request, res: Response) => {
     cache.del(`batchTest:${owningAdminId}:${id}`);
     cache.del(`batchTestAnalysis:${owningAdminId}:${id}`);
     cache.del(`batchTestAnalysisHistory:${owningAdminId}:${id}`);
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('batchTest:updated', batchTest);
+    }
     res.json(batchTest);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -232,6 +239,11 @@ export const moveBatchTestToTrash = async (req: Request, res: Response) => {
     cache.del(`batchTest:${owningAdminId}:${id}`);
     cache.del(`batchTestAnalysis:${owningAdminId}:${id}`);
     cache.del(`batchTestAnalysisHistory:${owningAdminId}:${id}`);
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('batchTest:trashed', batchTest);
+    }
     res.json({ message: 'BatchTest moved to trash', batchTest });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -285,6 +297,11 @@ export const deleteBatchTest = async (req: Request, res: Response) => {
     cache.del(`batchTest:${owningAdminId}:${id}`);
     cache.del(`batchTestAnalysis:${owningAdminId}:${id}`);
     cache.del(`batchTestAnalysisHistory:${owningAdminId}:${id}`);
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('batchTest:deleted', { _id: id });
+    }
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

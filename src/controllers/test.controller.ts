@@ -5,6 +5,7 @@ import Persona from "../models/persona.model";
 import { analyzeTestOutputs as analyzeTestOutputsService } from '../services/analysis.service';
 import User from '../models/user.model';
 import NodeCache from 'node-cache';
+import BatchTest from '../models/batchTest.model';
 
 const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
@@ -42,6 +43,11 @@ export const createTest = async (req: Request, res: Response) => {
       persona,
       createdBy: req.user._id,
     });
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('test:created', test);
+    }
     res.status(201).json(test);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -87,6 +93,11 @@ export const updateTest = async (req: Request, res: Response) => {
     cache.del(`test:${owningAdminId}:${req.params.id}`);
     cache.del(`testAnalysis:${owningAdminId}:${req.params.id}`);
     cache.del(`testAnalysisHistory:${owningAdminId}:${req.params.id}`);
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('test:updated', test);
+    }
     res.json(test);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -216,6 +227,11 @@ export const moveTestToTrash = async (req: Request, res: Response) => {
     cache.del(`test:${owningAdminId}:${req.params.id}`);
     cache.del(`testAnalysis:${owningAdminId}:${req.params.id}`);
     cache.del(`testAnalysisHistory:${owningAdminId}:${req.params.id}`);
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('test:trashed', test);
+    }
     res.json({ message: "Test moved to trash", test });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -267,6 +283,11 @@ export const deleteTest = async (req: Request, res: Response) => {
     cache.del(`test:${owningAdminId}:${req.params.id}`);
     cache.del(`testAnalysis:${owningAdminId}:${req.params.id}`);
     cache.del(`testAnalysisHistory:${owningAdminId}:${req.params.id}`);
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('test:deleted', { _id: req.params.id });
+    }
     res.json({ message: "Test deleted" });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -371,8 +392,9 @@ export const getTestsCount = async (req: Request, res: Response) => {
     if (!requestingUser) {
       return res.status(401).json({ error: "User not found" });
     }
+    // Count only regular tests accessible to the user
     const allTests = await Test.find().populate('createdBy');
-    let count = 0;
+    let testCount = 0;
     for (const test of allTests) {
       const creator = test.createdBy as any;
       let owningAdminId;
@@ -384,16 +406,16 @@ export const getTestsCount = async (req: Request, res: Response) => {
       if (!requestingUser.invitedBy) {
         // Requester is admin
         if (requestingUser._id.toString() === owningAdminId) {
-          count++;
+          testCount++;
         }
       } else {
         // Requester is member
         if (requestingUser.invitedBy.toString() === owningAdminId) {
-          count++;
+          testCount++;
         }
       }
     }
-    res.json({ count });
+    res.json({ count: testCount });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

@@ -151,10 +151,12 @@ export async function analyzeTestOutputs(testId: string) {
 export async function analyzeBatchTestOutputs(batchTestId: string) {
   // Fetch the batch test and all its runs
   const BatchTest = (await import('../models/batchTest.model')).default;
+  const Test = (await import('../models/test.model')).default;
   const Persona = (await import('../models/persona.model')).default;
   const batchTest = await BatchTest.findById(batchTestId)
     .populate({ path: 'testRuns', populate: { path: 'persona' } })
-    .populate({ path: 'batchPersona', populate: { path: 'personas' } });
+    .populate({ path: 'batchPersona', populate: { path: 'personas' } })
+    .populate('test');
   if (!batchTest) throw new Error('BatchTest not found');
   if (!Array.isArray(batchTest.testRuns) || batchTest.testRuns.length === 0) throw new Error('No test runs found for this batch test');
 
@@ -177,9 +179,12 @@ export async function analyzeBatchTestOutputs(batchTestId: string) {
   if (!personaAnalyses.length) throw new Error('No analyses found for test runs');
 
   // Prepare context for the prompt
+  const test = batchTest.test;
+  const testName = test && typeof test === 'object' && 'name' in test ? String((test as any).name) : '';
+  const testDescription = test && typeof test === 'object' && 'description' in test ? String((test as any).description) : '';
   const prompt = aggregateBatchTestAnalysisPrompt(
-    batchTest.name,
-    batchTest.description || '',
+    testName,
+    testDescription,
     personaAnalyses
   );
 

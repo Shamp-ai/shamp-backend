@@ -1,8 +1,6 @@
 import mongoose, { Schema, Document } from "mongoose";
 
 export interface IBatchTest extends Document {
-  name: string;
-  description?: string;
   project: mongoose.Types.ObjectId;
   batchPersona: mongoose.Types.ObjectId;
   test: mongoose.Types.ObjectId;
@@ -20,8 +18,6 @@ export interface IBatchTest extends Document {
 
 const BatchTestSchema: Schema = new Schema(
   {
-    name: { type: String, required: true },
-    description: { type: String },
     project: { type: Schema.Types.ObjectId, ref: "Project", required: true },
     batchPersona: { type: Schema.Types.ObjectId, ref: "BatchPersona", required: true },
     test: { type: Schema.Types.ObjectId, ref: "Test", required: true },
