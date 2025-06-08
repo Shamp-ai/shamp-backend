@@ -59,8 +59,9 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     // Avoid duplicate runs: only start for personas not already in testRuns
     const existingTestRunPersonaIds = (batchTest.testRuns || []).map((tr: any) => tr.persona?.toString());
     const personasToRun = personaIds.filter((pid: string) => !existingTestRunPersonaIds.includes(pid));
+    const io = req.app.get('io');
     const testRunPromises = personasToRun.map((personaId: string) =>
-      runBrowserUseTestRunCore({ testId: testId.toString(), userId: req.user._id.toString(), personaId, io: null })
+      runBrowserUseTestRunCore({ testId: testId.toString(), userId: req.user._id.toString(), personaId, io })
     );
     const testRuns = await Promise.all(testRunPromises);
     // Update BatchTest with new testRuns
@@ -68,6 +69,7 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     await batchTest.save();
     // Optionally, populate testRuns for response
     await batchTest.populate('testRuns');
+
     res.json(batchTest);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -109,6 +111,7 @@ export const pauseBatchTestRuns = async (req: Request, res: Response) => {
       }
     }
     // Pause all running testRuns
+    const io = req.app.get('io');
     const affectedTestRuns = [];
     for (const testRunId of batchTest.testRuns) {
       const testRun = await TestRun.findById(testRunId);
@@ -117,6 +120,7 @@ export const pauseBatchTestRuns = async (req: Request, res: Response) => {
         testRun.status = 'cancelled'; // Use 'cancelled' for paused
         await testRun.save();
         affectedTestRuns.push(testRun);
+        if (io) io.emit('testRun:paused', { testRunId: testRun._id });
       }
     }
     await batchTest.populate('testRuns');
@@ -161,6 +165,7 @@ export const resumeBatchTestRuns = async (req: Request, res: Response) => {
       }
     }
     // Resume all cancelled testRuns
+    const io = req.app.get('io');
     const affectedTestRuns = [];
     for (const testRunId of batchTest.testRuns) {
       const testRun = await TestRun.findById(testRunId);
@@ -169,6 +174,7 @@ export const resumeBatchTestRuns = async (req: Request, res: Response) => {
         testRun.status = 'running';
         await testRun.save();
         affectedTestRuns.push(testRun);
+        if (io) io.emit('testRun:resumed', { testRunId: testRun._id });
       }
     }
     await batchTest.populate('testRuns');
@@ -213,6 +219,7 @@ export const stopBatchTestRuns = async (req: Request, res: Response) => {
       }
     }
     // Stop all running or cancelled testRuns
+    const io = req.app.get('io');
     const affectedTestRuns = [];
     for (const testRunId of batchTest.testRuns) {
       const testRun = await TestRun.findById(testRunId);
@@ -222,6 +229,7 @@ export const stopBatchTestRuns = async (req: Request, res: Response) => {
         testRun.finishedAt = new Date();
         await testRun.save();
         affectedTestRuns.push(testRun);
+        if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
       }
     }
     await batchTest.populate('testRuns');
