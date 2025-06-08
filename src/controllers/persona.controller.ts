@@ -51,6 +51,11 @@ export const createPersona = async (req: Request, res: Response) => {
       createdBy: req.user._id,
       avatarUrl,
     });
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('persona:created', persona);
+    }
     res.status(201).json(persona);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -186,6 +191,11 @@ export const updatePersona = async (req: Request, res: Response) => {
     // Invalidate cache for this admin group and this persona
     cache.del(`personas:${owningAdminId}`);
     cache.del(`persona:${owningAdminId}:${req.params.id}`);
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('persona:updated', persona);
+    }
     res.json(persona);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -238,6 +248,11 @@ export const deletePersona = async (req: Request, res: Response) => {
     // Invalidate cache for this admin group and this persona
     cache.del(`personas:${owningAdminId}`);
     cache.del(`persona:${owningAdminId}:${req.params.id}`);
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('persona:deleted', { _id: req.params.id });
+    }
     res.json({ message: "Persona deleted" });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -259,6 +274,7 @@ export const uploadPersonaDocument = async (req: Request, res: Response) => {
     // Pre-validate and create Persona documents
     const createdPersonas = [];
     const errors = [];
+    const io = req.app.get('io');
     for (const [i, p] of personas.entries()) {
       if (!p.name || !p.description) {
         errors.push({ index: i, error: 'Missing required field: name or description', persona: p });
@@ -277,6 +293,10 @@ export const uploadPersonaDocument = async (req: Request, res: Response) => {
           createdBy: req.user._id,
         });
         createdPersonas.push(persona);
+        // Emit real-time event for each created persona
+        if (io) {
+          io.emit('persona:created', persona);
+        }
       } catch (err) {
         errors.push({ index: i, error: (err as Error).message, persona: p });
       }

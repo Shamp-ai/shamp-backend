@@ -34,6 +34,11 @@ export const createBatchPersona = async (req: Request, res: Response) => {
       additionalContext,
       createdBy: new mongoose.Types.ObjectId(req.user._id),
     });
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('batchPersona:created', batchPersona);
+    }
     res.status(201).json(batchPersona);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -195,6 +200,11 @@ export const deleteBatchPersona = async (req: Request, res: Response) => {
     cache.del(`batchPersonas:${owningAdminId}`);
     cache.del(`batchPersona:${owningAdminId}:${id}`);
     await batchPersona.deleteOne();
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('batchPersona:deleted', { _id: id });
+    }
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
