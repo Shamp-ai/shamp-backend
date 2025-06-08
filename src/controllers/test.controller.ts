@@ -371,12 +371,6 @@ export const getTestsCount = async (req: Request, res: Response) => {
     if (!requestingUser) {
       return res.status(401).json({ error: "User not found" });
     }
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const cacheKey = `testsCount:${adminId}`;
-    const cached = cache.get(cacheKey);
-    if (cached !== undefined) {
-      return res.json({ count: cached });
-    }
     const allTests = await Test.find().populate('createdBy');
     let count = 0;
     for (const test of allTests) {
@@ -399,7 +393,6 @@ export const getTestsCount = async (req: Request, res: Response) => {
         }
       }
     }
-    cache.set(cacheKey, count, 60); // cache for 60 seconds
     res.json({ count });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

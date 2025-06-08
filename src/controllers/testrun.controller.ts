@@ -871,12 +871,6 @@ export const getSuccessfulTestRunsCount = async (req: Request, res: Response) =>
     if (!requestingUser) {
       return res.status(401).json({ error: "User not found" });
     }
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const cacheKey = `successfulTestRunsCount:${adminId}`;
-    const cached = cache.get(cacheKey);
-    if (cached !== undefined) {
-      return res.json({ count: cached });
-    }
     // Find all test runs accessible to this user
     const allTestRuns = await TestRun.find({ status: 'succeeded' }).populate({ path: 'test', populate: { path: 'createdBy' } });
     let count = 0;
@@ -899,7 +893,6 @@ export const getSuccessfulTestRunsCount = async (req: Request, res: Response) =>
         }
       }
     }
-    cache.set(cacheKey, count, 60); // cache for 60 seconds
     res.json({ count });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -915,12 +908,6 @@ export const getFailedTestRunsCount = async (req: Request, res: Response) => {
     const requestingUser = await User.findById(req.user._id);
     if (!requestingUser) {
       return res.status(401).json({ error: "User not found" });
-    }
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const cacheKey = `failedTestRunsCount:${adminId}`;
-    const cached = cache.get(cacheKey);
-    if (cached !== undefined) {
-      return res.json({ count: cached });
     }
     // Find all test runs accessible to this user
     const allTestRuns = await TestRun.find({ status: 'failed' }).populate({ path: 'test', populate: { path: 'createdBy' } });
@@ -944,7 +931,6 @@ export const getFailedTestRunsCount = async (req: Request, res: Response) => {
         }
       }
     }
-    cache.set(cacheKey, count, 60); // cache for 60 seconds
     res.json({ count });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
