@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const SCREENSHOTONE_KEY = process.env.SCREENSHOTONE_KEY || 'FsfC58teLxwAQw';
+const SCREENSHOTONE_KEY = process.env.SCREENSHOTONE_KEY;
 
 export class ScreenshotOneService {
   /**
