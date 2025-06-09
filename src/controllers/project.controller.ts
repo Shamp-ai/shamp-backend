@@ -134,6 +134,16 @@ export const getProjects = async (req: Request, res: Response) => {
         accessibleProjects.push(projectObj);
       }
     }
+    // Sort projects by most recent lastTestRunAt (descending)
+    accessibleProjects.sort((a, b) => {
+      if (a.lastTestRunAt && b.lastTestRunAt) {
+        return new Date(b.lastTestRunAt).getTime() - new Date(a.lastTestRunAt).getTime();
+      }
+      if (a.lastTestRunAt) return -1;
+      if (b.lastTestRunAt) return 1;
+      // Fallback: sort by _id string comparison
+      return b._id.toString().localeCompare(a._id.toString());
+    });
     cache.set(cacheKey, accessibleProjects);
     res.json(accessibleProjects);
   } catch (err) {
