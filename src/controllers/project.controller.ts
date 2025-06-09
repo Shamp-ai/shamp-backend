@@ -121,6 +121,31 @@ export const getProjects = async (req: Request, res: Response) => {
         projectObj.testsCount = testsCount;
         projectObj.testRunsCount = testRunsCount;
         projectObj.lastTestRunAt = lastTestRunAt;
+        // Decrypt credentials before pushing
+        if (projectObj.authCredentials) {
+          projectObj.authCredentials = Object.fromEntries(
+            Object.entries(projectObj.authCredentials).map(([k, v]) => {
+              try {
+                const decrypted = decrypt(v as string);
+                return [k, decrypted];
+              } catch (err) {
+                return [k, ''];
+              }
+            })
+          );
+        }
+        if (projectObj.paymentCredentials) {
+          projectObj.paymentCredentials = Object.fromEntries(
+            Object.entries(projectObj.paymentCredentials).map(([k, v]) => {
+              try {
+                const decrypted = decrypt(v as string);
+                return [k, decrypted];
+              } catch (err) {
+                return [k, ''];
+              }
+            })
+          );
+        }
         accessibleProjects.push(projectObj);
       }
     }
@@ -176,7 +201,7 @@ export const getProject = async (req: Request, res: Response) => {
       projectObj.authCredentials = Object.fromEntries(
         Object.entries(projectObj.authCredentials).map(([k, v]) => {
           try {
-            const decrypted = decrypt(v);
+            const decrypted = decrypt(v as string);
             return [k, decrypted];
           } catch (err) {
             return [k, ''];
@@ -188,7 +213,7 @@ export const getProject = async (req: Request, res: Response) => {
       projectObj.paymentCredentials = Object.fromEntries(
         Object.entries(projectObj.paymentCredentials).map(([k, v]) => {
           try {
-            const decrypted = decrypt(v);
+            const decrypted = decrypt(v as string);
             return [k, decrypted];
           } catch (err) {
             return [k, ''];
