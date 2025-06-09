@@ -7,6 +7,7 @@ import {
   deleteProject,
   moveProjectToTrash,
   getProjectsCount,
+  getTrashedProjects,
 } from "../controllers/project.controller";
 import { requireAuth } from "../middleware/auth";
 
@@ -26,5 +27,7 @@ router.patch("/:id", requireAuth, updateProject);
 router.patch("/:id/trash", requireAuth, moveProjectToTrash);
 // Delete a project
 router.delete("/:id", requireAuth, deleteProject);
+// Get trashed projects
+router.get("/trashed", requireAuth, getTrashedProjects);
 
 export default router; 

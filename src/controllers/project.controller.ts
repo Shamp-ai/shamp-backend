@@ -115,7 +115,7 @@ export const getProjects = async (req: Request, res: Response) => {
           isAccessible = true;
         }
       }
-      if (isAccessible) {
+      if (isAccessible && project.trashed !== true) {
         // Count tests and test runs for this project
         const testsCount = await Test.countDocuments({ project: project._id });
         const testRunsCount = await TestRun.countDocuments({ project: project._id });
@@ -429,11 +429,53 @@ export const getProjectsCount = async (req: Request, res: Response) => {
           isAccessible = true;
         }
       }
-      if (isAccessible) {
+      if (isAccessible && project.trashed !== true) {
         count++;
       }
     }
     res.json({ count });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Get trashed projects (admin and members: all)
+export const getTrashedProjects = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const allProjects = await Project.find().populate('createdBy');
+    const trashedProjects = [];
+    for (const project of allProjects) {
+      const creator = project.createdBy as any;
+      let owningAdminId;
+      if (!creator.invitedBy) {
+        owningAdminId = creator._id.toString();
+      } else {
+        owningAdminId = creator.invitedBy.toString();
+      }
+      let isAccessible = false;
+      if (!requestingUser.invitedBy) {
+        // Requester is admin
+        if (requestingUser._id.toString() === owningAdminId) {
+          isAccessible = true;
+        }
+      } else {
+        // Requester is member
+        if (requestingUser.invitedBy.toString() === owningAdminId) {
+          isAccessible = true;
+        }
+      }
+      if (isAccessible && project.trashed === true) {
+        trashedProjects.push(project);
+      }
+    }
+    res.json(trashedProjects);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
