@@ -13,6 +13,8 @@ import { requireAuth } from "../middleware/auth";
 
 const router = Router();
 
+// Get trashed projects
+router.get("/trashed", requireAuth, getTrashedProjects);
 // Get total projects count (analytics)
 router.get("/count", requireAuth, getProjectsCount);
 // Create a new project
@@ -27,7 +29,5 @@ router.patch("/:id", requireAuth, updateProject);
 router.patch("/:id/trash", requireAuth, moveProjectToTrash);
 // Delete a project
 router.delete("/:id", requireAuth, deleteProject);
-// Get trashed projects
-router.get("/trashed", requireAuth, getTrashedProjects);
 
 export default router; 
