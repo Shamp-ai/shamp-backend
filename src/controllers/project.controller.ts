@@ -480,4 +480,76 @@ export const getTrashedProjects = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+// Get all tests for a project
+export const getProjectTests = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const project = await Project.findById(req.params.projectId).populate('createdBy');
+    if (!project) return res.status(404).json({ error: "Project not found" });
+    const creator = project.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    if (!requestingUser.invitedBy) {
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
+    const tests = await Test.find({ project: req.params.projectId, trashed: { $ne: true } });
+    res.json(tests);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Get all testruns for a project
+export const getProjectTestruns = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const project = await Project.findById(req.params.projectId).populate('createdBy');
+    if (!project) return res.status(404).json({ error: "Project not found" });
+    const creator = project.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    if (!requestingUser.invitedBy) {
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
+    const tests = await Test.find({ project: req.params.projectId, trashed: { $ne: true } }).select('_id');
+    const testIds = tests.map(t => t._id);
+    const testruns = await TestRun.find({ test: { $in: testIds }, trashed: { $ne: true } }).populate('persona');
+    res.json(testruns);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 

@@ -8,6 +8,8 @@ import {
   moveProjectToTrash,
   getProjectsCount,
   getTrashedProjects,
+  getProjectTests,
+  getProjectTestruns,
 } from "../controllers/project.controller";
 import { requireAuth } from "../middleware/auth";
 
@@ -23,6 +25,10 @@ router.post("/", requireAuth, createProject);
 router.get("/", requireAuth, getProjects);
 // Get a single project by ID
 router.get("/:id", requireAuth, getProject);
+// Get all tests for a project
+router.get("/:projectId/tests", requireAuth, getProjectTests);
+// Get all testruns for a project
+router.get("/:projectId/testruns", requireAuth, getProjectTestruns);
 // Update a project
 router.patch("/:id", requireAuth, updateProject);
 // Move a project to trash (soft delete)
