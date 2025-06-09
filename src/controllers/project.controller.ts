@@ -172,18 +172,13 @@ export const getProject = async (req: Request, res: Response) => {
     }
     // Decrypt credentials before returning
     const projectObj = project.toObject();
-    console.log('getProject ENCRYPTION_KEY:', process.env.CREDENTIALS_ENCRYPTION_KEY);
-    console.log('getProject Encrypted authCredentials:', projectObj.authCredentials);
-    console.log('getProject Encrypted paymentCredentials:', projectObj.paymentCredentials);
     if (projectObj.authCredentials) {
       projectObj.authCredentials = Object.fromEntries(
         Object.entries(projectObj.authCredentials).map(([k, v]) => {
           try {
             const decrypted = decrypt(v);
-            console.log(`Decrypted authCredentials ${k}:`, decrypted);
             return [k, decrypted];
           } catch (err) {
-            console.error(`Failed to decrypt authCredentials ${k}:`, err);
             return [k, ''];
           }
         })
@@ -194,10 +189,8 @@ export const getProject = async (req: Request, res: Response) => {
         Object.entries(projectObj.paymentCredentials).map(([k, v]) => {
           try {
             const decrypted = decrypt(v);
-            console.log(`Decrypted paymentCredentials ${k}:`, decrypted);
             return [k, decrypted];
           } catch (err) {
-            console.error(`Failed to decrypt paymentCredentials ${k}:`, err);
             return [k, ''];
           }
         })
@@ -249,15 +242,15 @@ export const updateProject = async (req: Request, res: Response) => {
       urlChanged = true;
     }
     if (authCredentials !== undefined) {
-      // Encrypt new/updated credentials
-      const encryptedAuth: Record<string, string> = { ...project.authCredentials };
+      // Replace credentials with new/updated ones (removes deleted/renamed keys)
+      const encryptedAuth: Record<string, string> = {};
       for (const [k, v] of Object.entries(authCredentials)) {
         if (typeof v === 'string') encryptedAuth[k] = isEncrypted(v) ? v : encrypt(v);
       }
       project.authCredentials = encryptedAuth;
     }
     if (paymentCredentials !== undefined) {
-      const encryptedPayment: Record<string, string> = { ...project.paymentCredentials };
+      const encryptedPayment: Record<string, string> = {};
       for (const [k, v] of Object.entries(paymentCredentials)) {
         if (typeof v === 'string') encryptedPayment[k] = isEncrypted(v) ? v : encrypt(v);
       }
