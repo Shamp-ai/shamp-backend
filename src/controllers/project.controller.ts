@@ -1,15 +1,16 @@
 import { Request, Response } from "express";
 import Project from "../models/project.model";
-import { encrypt } from '../utils/crypto';
+import { encrypt, decrypt } from '../utils/crypto';
 import User from '../models/user.model';
-import NodeCache from 'node-cache';
 import Test from '../models/test.model';
 import TestRun from '../models/testrun.model';
 import { ScreenshotOneService } from '../services/screenshotone.service';
 import { CloudinaryService } from '../services/cloudinary.service';
 import { validateUrl, capitalizeName } from '../utils/validation';
 
-const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
+function isEncrypted(val: string) {
+  return typeof val === 'string' && val.split(':').length === 3;
+}
 
 // Create a new project
 export const createProject = async (req: Request, res: Response) => {
@@ -25,25 +26,19 @@ export const createProject = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    // Invalidate cache for this admin group
-    const requestingUser = await User.findById(req.user._id);
-    if (requestingUser) {
-      const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-      cache.del(`projects:${adminId}`);
-    }
     // Encrypt credentials if present
     let encryptedAuth: Record<string, string> | undefined = undefined;
     if (authCredentials && typeof authCredentials === 'object') {
       encryptedAuth = {};
       for (const [k, v] of Object.entries(authCredentials)) {
-        if (typeof v === 'string') encryptedAuth[k] = encrypt(v);
+        if (typeof v === 'string') encryptedAuth[k] = isEncrypted(v) ? v : encrypt(v);
       }
     }
     let encryptedPayment: Record<string, string> | undefined = undefined;
     if (paymentCredentials && typeof paymentCredentials === 'object') {
       encryptedPayment = {};
       for (const [k, v] of Object.entries(paymentCredentials)) {
-        if (typeof v === 'string') encryptedPayment[k] = encrypt(v);
+        if (typeof v === 'string') encryptedPayment[k] = isEncrypted(v) ? v : encrypt(v);
       }
     }
     // Generate screenshot and upload to Cloudinary
@@ -87,12 +82,6 @@ export const getProjects = async (req: Request, res: Response) => {
     const requestingUser = await User.findById(req.user._id);
     if (!requestingUser) {
       return res.status(401).json({ error: "User not found" });
-    }
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const cacheKey = `projects:${adminId}`;
-    const cached = cache.get(cacheKey);
-    if (cached) {
-      return res.json(cached);
     }
     const allProjects = await Project.find().populate('createdBy');
     const accessibleProjects = [];
@@ -145,7 +134,6 @@ export const getProjects = async (req: Request, res: Response) => {
       // Fallback: sort by _id string comparison
       return b._id.toString().localeCompare(a._id.toString());
     });
-    cache.set(cacheKey, accessibleProjects);
     res.json(accessibleProjects);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -161,12 +149,6 @@ export const getProject = async (req: Request, res: Response) => {
     const requestingUser = await User.findById(req.user._id);
     if (!requestingUser) {
       return res.status(401).json({ error: "User not found" });
-    }
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const cacheKey = `project:${adminId}:${req.params.id}`;
-    const cached = cache.get(cacheKey);
-    if (cached) {
-      return res.json(cached);
     }
     const project = await Project.findById(req.params.id).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
@@ -188,8 +170,40 @@ export const getProject = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
-    cache.set(cacheKey, project);
-    res.json(project);
+    // Decrypt credentials before returning
+    const projectObj = project.toObject();
+    console.log('getProject ENCRYPTION_KEY:', process.env.CREDENTIALS_ENCRYPTION_KEY);
+    console.log('getProject Encrypted authCredentials:', projectObj.authCredentials);
+    console.log('getProject Encrypted paymentCredentials:', projectObj.paymentCredentials);
+    if (projectObj.authCredentials) {
+      projectObj.authCredentials = Object.fromEntries(
+        Object.entries(projectObj.authCredentials).map(([k, v]) => {
+          try {
+            const decrypted = decrypt(v);
+            console.log(`Decrypted authCredentials ${k}:`, decrypted);
+            return [k, decrypted];
+          } catch (err) {
+            console.error(`Failed to decrypt authCredentials ${k}:`, err);
+            return [k, ''];
+          }
+        })
+      );
+    }
+    if (projectObj.paymentCredentials) {
+      projectObj.paymentCredentials = Object.fromEntries(
+        Object.entries(projectObj.paymentCredentials).map(([k, v]) => {
+          try {
+            const decrypted = decrypt(v);
+            console.log(`Decrypted paymentCredentials ${k}:`, decrypted);
+            return [k, decrypted];
+          } catch (err) {
+            console.error(`Failed to decrypt paymentCredentials ${k}:`, err);
+            return [k, ''];
+          }
+        })
+      );
+    }
+    res.json(projectObj);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -238,14 +252,14 @@ export const updateProject = async (req: Request, res: Response) => {
       // Encrypt new/updated credentials
       const encryptedAuth: Record<string, string> = { ...project.authCredentials };
       for (const [k, v] of Object.entries(authCredentials)) {
-        if (typeof v === 'string') encryptedAuth[k] = encrypt(v);
+        if (typeof v === 'string') encryptedAuth[k] = isEncrypted(v) ? v : encrypt(v);
       }
       project.authCredentials = encryptedAuth;
     }
     if (paymentCredentials !== undefined) {
       const encryptedPayment: Record<string, string> = { ...project.paymentCredentials };
       for (const [k, v] of Object.entries(paymentCredentials)) {
-        if (typeof v === 'string') encryptedPayment[k] = encrypt(v);
+        if (typeof v === 'string') encryptedPayment[k] = isEncrypted(v) ? v : encrypt(v);
       }
       project.paymentCredentials = encryptedPayment;
     }
@@ -263,9 +277,6 @@ export const updateProject = async (req: Request, res: Response) => {
     const projectObj = project.toObject();
     projectObj.authCredentials = undefined;
     projectObj.paymentCredentials = undefined;
-    // Invalidate cache for this admin group and this project
-    cache.del(`projects:${owningAdminId}`);
-    cache.del(`project:${owningAdminId}:${req.params.id}`);
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
@@ -339,9 +350,6 @@ export const deleteProject = async (req: Request, res: Response) => {
     }
 
     await project.deleteOne();
-    // Invalidate cache for this admin group and this project
-    cache.del(`projects:${owningAdminId}`);
-    cache.del(`project:${owningAdminId}:${req.params.id}`);
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
@@ -383,9 +391,6 @@ export const moveProjectToTrash = async (req: Request, res: Response) => {
     }
     project.trashed = true;
     await project.save();
-    // Invalidate cache for this admin group and this project
-    cache.del(`projects:${owningAdminId}`);
-    cache.del(`project:${owningAdminId}:${req.params.id}`);
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
