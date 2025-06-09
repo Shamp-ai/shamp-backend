@@ -7,17 +7,18 @@ import Test from '../models/test.model';
 import TestRun from '../models/testrun.model';
 import { ScreenshotOneService } from '../services/screenshotone.service';
 import { CloudinaryService } from '../services/cloudinary.service';
-import { validateUrl } from '../utils/validation';
+import { validateUrl, capitalizeName } from '../utils/validation';
 
 const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
 // Create a new project
 export const createProject = async (req: Request, res: Response) => {
   try {
-    const { name, description, url, authCredentials, paymentCredentials } = req.body;
+    let { name, description, url, authCredentials, paymentCredentials } = req.body;
     if (!name || !url) {
       return res.status(400).json({ error: "Project name and url are required." });
     }
+    name = capitalizeName(name);
     if (!validateUrl(url)) {
       return res.status(400).json({ error: "Invalid project URL. Please provide a valid http(s):// URL." });
     }
@@ -222,9 +223,9 @@ export const updateProject = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
-    const { name, description, url, authCredentials, paymentCredentials } = req.body;
+    let { name, description, url, authCredentials, paymentCredentials } = req.body;
     let urlChanged = false;
-    if (name !== undefined) project.name = name;
+    if (name !== undefined) project.name = capitalizeName(name);
     if (description !== undefined) project.description = description;
     if (url !== undefined && url !== project.url) {
       if (!validateUrl(url)) {
