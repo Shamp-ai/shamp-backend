@@ -75,7 +75,7 @@ export const getPersonas = async (req: Request, res: Response) => {
     // if (cached) {
     //   return res.json(cached);
     // }
-    const allPersonas = await Persona.find().populate('createdBy');
+    const allPersonas = await Persona.find().sort({ createdAt: -1 }).populate('createdBy');
     const accessiblePersonas = [];
     for (const persona of allPersonas) {
       const creator = persona.createdBy as any;
