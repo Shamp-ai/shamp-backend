@@ -240,9 +240,13 @@ export const updateBatchPersonaName = async (req: Request, res: Response) => {
     batchPersona.name = capitalizedName;
     await batchPersona.save();
 
-    // Emit socket event
+    // Repopulate personas so client receives avatars and full data
+    await batchPersona.populate('personas');
+
     const io = req.app.get('io');
-    if (io) io.emit('batchPersona:updated', batchPersona);
+    if (io) {
+      io.emit('batchPersona:updated', batchPersona);
+    }
 
     res.json(batchPersona);
   } catch (err) {
