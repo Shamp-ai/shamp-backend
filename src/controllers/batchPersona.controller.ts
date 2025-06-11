@@ -54,7 +54,10 @@ export const getAllBatchPersonas = async (req: Request, res: Response) => {
     if (!requestingUser) {
       return res.status(401).json({ error: 'User not found' });
     }
-    const allBatchPersonas = await BatchPersona.find().populate('personas').populate('createdBy');
+    const allBatchPersonas = await BatchPersona.find()
+      .sort({ createdAt: -1 })
+      .populate('personas')
+      .populate('createdBy');
     // Filter by admin group access
     const accessibleBatchPersonas = [];
     for (const batch of allBatchPersonas) {
