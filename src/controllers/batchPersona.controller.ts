@@ -3,11 +3,8 @@ import { generateBatchPersona } from '../services/batchPersona.service';
 import mongoose from 'mongoose';
 import BatchPersona from '../models/batchPersona.model';
 import User from '../models/user.model';
-import NodeCache from 'node-cache';
 import { CloudinaryService } from '../services/cloudinary.service';
 import Persona from '../models/persona.model';
-
-const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
 export const createBatchPersona = async (req: Request, res: Response) => {
   try {
@@ -18,12 +15,7 @@ export const createBatchPersona = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: 'Not authenticated' });
     }
-    // Invalidate cache for this admin group
     const requestingUser = await User.findById(req.user._id);
-    if (requestingUser) {
-      const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-      cache.del(`batchPersonas:${adminId}`);
-    }
     const batchPersona = await generateBatchPersona({
       count,
       name,
@@ -38,6 +30,14 @@ export const createBatchPersona = async (req: Request, res: Response) => {
     const io = req.app.get('io');
     if (io) {
       io.emit('batchPersona:created', batchPersona);
+      // Emit persona:created for each persona in the batch
+      if (Array.isArray(batchPersona.personas)) {
+        // Populate personas if not already
+        const personaDocs = await Persona.find({ _id: { $in: batchPersona.personas } });
+        personaDocs.forEach(persona => {
+          io.emit('persona:created', persona);
+        });
+      }
     }
     res.status(201).json(batchPersona);
   } catch (err) {
@@ -53,13 +53,6 @@ export const getAllBatchPersonas = async (req: Request, res: Response) => {
     const requestingUser = await User.findById(req.user._id);
     if (!requestingUser) {
       return res.status(401).json({ error: 'User not found' });
-    }
-    // Determine admin group id for cache key
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const cacheKey = `batchPersonas:${adminId}`;
-    const cached = cache.get(cacheKey);
-    if (cached) {
-      return res.json(cached);
     }
     const allBatchPersonas = await BatchPersona.find().populate('personas').populate('createdBy');
     // Filter by admin group access
@@ -84,7 +77,6 @@ export const getAllBatchPersonas = async (req: Request, res: Response) => {
         }
       }
     }
-    cache.set(cacheKey, accessibleBatchPersonas);
     res.json(accessibleBatchPersonas);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -100,13 +92,6 @@ export const getBatchPersonaById = async (req: Request, res: Response) => {
     const requestingUser = await User.findById(req.user._id);
     if (!requestingUser) {
       return res.status(401).json({ error: 'User not found' });
-    }
-    // Determine admin group id for cache key
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const cacheKey = `batchPersona:${adminId}:${id}`;
-    const cached = cache.get(cacheKey);
-    if (cached) {
-      return res.json(cached);
     }
     const batchPersona = await BatchPersona.findById(id).populate('personas').populate('createdBy');
     if (!batchPersona) {
@@ -130,7 +115,6 @@ export const getBatchPersonaById = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
-    cache.set(cacheKey, batchPersona);
     res.json(batchPersona);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -168,6 +152,7 @@ export const deleteBatchPersona = async (req: Request, res: Response) => {
       }
     }
     // Delete avatars from Cloudinary for all personas in the batch and delete persona documents
+    const deletedPersonaIds: string[] = [];
     if (Array.isArray(batchPersona.personas)) {
       for (const persona of batchPersona.personas) {
         // Delete avatar from Cloudinary if exists
@@ -191,19 +176,21 @@ export const deleteBatchPersona = async (req: Request, res: Response) => {
           : persona;
         try {
           await Persona.findByIdAndDelete(personaId);
+          deletedPersonaIds.push(personaId.toString());
         } catch (err) {
           console.error('Failed to delete persona document:', err);
         }
       }
     }
-    // Invalidate cache for this admin group and this batch persona
-    cache.del(`batchPersonas:${owningAdminId}`);
-    cache.del(`batchPersona:${owningAdminId}:${id}`);
     await batchPersona.deleteOne();
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
       io.emit('batchPersona:deleted', { _id: id });
+      // Emit persona:deleted for each deleted persona
+      deletedPersonaIds.forEach(personaId => {
+        io.emit('persona:deleted', { _id: personaId });
+      });
     }
     res.json({ success: true });
   } catch (err) {
