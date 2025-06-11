@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { generateBatchPersona } from '../services/batchPersona.service';
+import { capitalizeName } from "../utils/validation";
 import mongoose from 'mongoose';
 import BatchPersona from '../models/batchPersona.model';
 import User from '../models/user.model';
@@ -9,7 +10,8 @@ import Persona from '../models/persona.model';
 export const createBatchPersona = async (req: Request, res: Response) => {
   try {
     const { count, name, description, targetAudience, diversity, requiredFields, additionalContext } = req.body;
-    if (!count || !name || !description) {
+    const capitalizedName = capitalizeName(name);
+    if (!count || !capitalizedName || !description) {
       return res.status(400).json({ error: 'count, name, and description are required.' });
     }
     if (!req.user || !req.user._id) {
@@ -18,7 +20,7 @@ export const createBatchPersona = async (req: Request, res: Response) => {
     const requestingUser = await User.findById(req.user._id);
     const batchPersona = await generateBatchPersona({
       count,
-      name,
+      name: capitalizedName,
       description,
       targetAudience,
       diversity,
@@ -196,6 +198,53 @@ export const deleteBatchPersona = async (req: Request, res: Response) => {
       });
     }
     res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+export const updateBatchPersonaName = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+    const { id } = req.params;
+    const { name } = req.body;
+    if (!name) {
+      return res.status(400).json({ error: 'name is required.' });
+    }
+    const capitalizedName = capitalizeName(name);
+    const batchPersona = await BatchPersona.findById(id).populate('createdBy');
+    if (!batchPersona) {
+      return res.status(404).json({ error: 'BatchPersona not found' });
+    }
+    const creator = batchPersona.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) return res.status(401).json({ error: 'User not found' });
+    if (!requestingUser.invitedBy) {
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
+
+    batchPersona.name = capitalizedName;
+    await batchPersona.save();
+
+    // Emit socket event
+    const io = req.app.get('io');
+    if (io) io.emit('batchPersona:updated', batchPersona);
+
+    res.json(batchPersona);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

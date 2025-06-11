@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { createBatchPersona, getAllBatchPersonas, getBatchPersonaById, deleteBatchPersona } from '../controllers/batchPersona.controller';
+import { createBatchPersona, getAllBatchPersonas, getBatchPersonaById, deleteBatchPersona, updateBatchPersonaName } from '../controllers/batchPersona.controller';
 import { requireAuth } from '../middleware/auth';
 
 const router = Router();
@@ -12,5 +12,7 @@ router.get('/', requireAuth, getAllBatchPersonas);
 router.get('/:id', requireAuth, getBatchPersonaById);
 // DELETE /api/batchpersonas/:id
 router.delete('/:id', requireAuth, deleteBatchPersona);
+// PATCH /api/batchpersonas/:id
+router.patch('/:id', requireAuth, updateBatchPersonaName);
 
 export default router; 

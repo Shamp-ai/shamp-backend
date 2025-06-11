@@ -4,12 +4,14 @@ import User from '../models/user.model';
 import { extractPersonasFromFile } from '../services/persona.service';
 import { DicebearService } from '../services/dicebear.service';
 import { CloudinaryService } from '../services/cloudinary.service';
+import { capitalizeName } from "../utils/validation";
 
 // Create a new persona
 export const createPersona = async (req: Request, res: Response) => {
   try {
     const { name, description, goals, frustrations, traits, background, preferredDevices, gender } = req.body;
-    if (!name || !description) {
+    const capitalizedName = capitalizeName(name);
+    if (!capitalizedName || !description) {
       return res.status(400).json({ error: "Persona name and description are required." });
     }
     if (!req.user || !req.user._id) {
@@ -23,13 +25,13 @@ export const createPersona = async (req: Request, res: Response) => {
     // }
 
     // 1. Generate avatar SVG with DiceBear
-    const personaData = { name, gender, traits, background, description, goals, frustrations, preferredDevices };
+    const personaData = { name: capitalizedName, gender, traits, background, description, goals, frustrations, preferredDevices };
     const avatarSvg = await DicebearService.generateAvatarSvg(personaData);
 
     // 2. Upload SVG to Cloudinary
     let avatarUrl = '';
     try {
-      avatarUrl = await CloudinaryService.uploadAvatarSvg(avatarSvg, name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now());
+      avatarUrl = await CloudinaryService.uploadAvatarSvg(avatarSvg, capitalizedName.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now());
     } catch (uploadErr) {
       // If upload fails, continue without avatar
       avatarUrl = '';
@@ -37,7 +39,7 @@ export const createPersona = async (req: Request, res: Response) => {
 
     // 3. Create persona with avatarUrl
     const persona = await Persona.create({
-      name,
+      name: capitalizedName,
       description,
       goals,
       frustrations,
