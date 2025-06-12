@@ -102,7 +102,11 @@ export const getTests = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "User not found" });
     }
     const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const allTests = await Test.find().populate('createdBy').populate('project', 'name').populate('persona', 'name');
+    const allTests = await Test.find()
+      .populate('createdBy')
+      .populate('project', 'name')
+      .populate('persona', 'name')
+      .populate({ path: 'runs', select: 'status' });
     const accessibleTests = [];
     for (const test of allTests) {
       const creator = test.createdBy as any;
@@ -535,7 +539,8 @@ export const searchTests = async (req: Request, res: Response) => {
     const allTests = await Test.find()
       .populate('createdBy')
       .populate('project', 'name')
-      .populate('persona', 'name');
+      .populate('persona', 'name')
+      .populate({ path: 'runs', select: 'status' });
 
     const accessible: any[] = [];
     for (const t of allTests) {
@@ -593,14 +598,19 @@ export const searchTests = async (req: Request, res: Response) => {
       filtered = filtered.filter(t => (t.createdBy as any).role === role);
     }
     if (runStatus) {
-      filtered = filtered.filter(t => {
-        const succ = (t as any).runs?.filter((r: any) => r.status === 'succeeded')?.length || 0;
-        const fail = (t as any).runs?.filter((r: any) => r.status === 'failed')?.length || 0;
-        if (runStatus === 'never') return succ === 0 && fail === 0;
-        if (runStatus === 'success') return succ > 0;
-        if (runStatus === 'failed') return fail > 0;
-        return true;
-      });
+      const withStatus: typeof filtered = [];
+      for (const t of filtered) {
+        const succ = await TestRun.countDocuments({ test: t._id, status: 'succeeded' });
+        const fail = await TestRun.countDocuments({ test: t._id, status: 'failed' });
+        if (runStatus === 'never' && succ === 0 && fail === 0) {
+          withStatus.push(t);
+        } else if (runStatus === 'success' && succ > 0) {
+          withStatus.push(t);
+        } else if (runStatus === 'failed' && fail > 0) {
+          withStatus.push(t);
+        }
+      }
+      filtered = withStatus;
     }
     if (createdFrom || createdTo) {
       const from = createdFrom ? new Date(createdFrom) : new Date(0);
@@ -649,22 +659,28 @@ export const searchTests = async (req: Request, res: Response) => {
     const total = filtered.length;
     const paged = filtered.slice((pageNum - 1) * lim, pageNum * lim);
 
-    // 5. Map to response schema (same as getTest list item)
-    const resp = paged.map(t => ({
-      _id: t._id,
-      name: t.name,
-      description: t.description,
-      project: t.project ? { _id: (t.project as any)._id, name: (t.project as any).name } : null,
-      persona: t.persona ? { _id: (t.persona as any)._id, name: (t.persona as any).name } : null,
-      createdBy: {
-        name: `${(t.createdBy as any).firstName} ${(t.createdBy as any).lastName}`.trim(),
-        role: (t.createdBy as any).role,
-      },
-      runsCount: t.runs?.length ?? 0,
-      successfulRuns: t.runs?.filter((r: any) => r.status === 'succeeded').length ?? 0,
-      failedRuns: t.runs?.filter((r: any) => r.status === 'failed').length ?? 0,
-      updatedAt: t.updatedAt,
-      createdAt: t.createdAt,
+    // 5. Map to response schema with accurate run counts
+    const resp = await Promise.all(paged.map(async (t) => {
+      const [successfulRuns, failedRuns] = await Promise.all([
+        TestRun.countDocuments({ test: t._id, status: 'succeeded' }),
+        TestRun.countDocuments({ test: t._id, status: 'failed' }),
+      ]);
+      return {
+        _id: t._id,
+        name: t.name,
+        description: t.description,
+        project: t.project ? { _id: (t.project as any)._id, name: (t.project as any).name } : null,
+        persona: t.persona ? { _id: (t.persona as any)._id, name: (t.persona as any).name } : null,
+        createdBy: {
+          name: `${(t.createdBy as any).firstName} ${(t.createdBy as any).lastName}`.trim(),
+          role: (t.createdBy as any).role,
+        },
+        runsCount: successfulRuns + failedRuns,
+        successfulRuns,
+        failedRuns,
+        updatedAt: t.updatedAt,
+        createdAt: t.createdAt,
+      };
     }));
 
     res.json({ total, page: pageNum, limit: lim, data: resp });
