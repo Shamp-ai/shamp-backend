@@ -6,6 +6,7 @@ import {
   updateProject,
   deleteProject,
   moveProjectToTrash,
+  restoreProjectFromTrash,
   getProjectsCount,
   getTrashedProjects,
   getProjectTests,
@@ -33,6 +34,8 @@ router.get("/:projectId/testruns", requireAuth, getProjectTestruns);
 router.patch("/:id", requireAuth, updateProject);
 // Move a project to trash (soft delete)
 router.patch("/:id/trash", requireAuth, moveProjectToTrash);
+// Restore a trashed project
+router.patch("/:id/restore", requireAuth, restoreProjectFromTrash);
 // Delete a project
 router.delete("/:id", requireAuth, deleteProject);
 

@@ -420,6 +420,33 @@ export const moveProjectToTrash = async (req: Request, res: Response) => {
   }
 };
 
+// Restore a project from trash
+export const restoreProjectFromTrash = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const project = await Project.findById(req.params.id).populate('createdBy');
+    if (!project) return res.status(404).json({ error: "Project not found" });
+    const creator = project.createdBy as any;
+    const owningAdminId = (!creator.invitedBy ? creator._id : creator.invitedBy).toString();
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) return res.status(401).json({ error: "User not found" });
+    const requesterAdminId = (!requestingUser.invitedBy ? requestingUser._id : requestingUser.invitedBy).toString();
+    if (owningAdminId !== requesterAdminId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    project.trashed = false;
+    await project.save();
+    // Emit event
+    const io = req.app.get('io');
+    if (io) io.emit('project:updated', project.toObject());
+    res.json({ message: 'Project restored', project });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
 // Get total projects count (analytics)
 export const getProjectsCount = async (req: Request, res: Response) => {
   try {
