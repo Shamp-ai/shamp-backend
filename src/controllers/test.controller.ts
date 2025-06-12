@@ -102,7 +102,7 @@ export const getTests = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "User not found" });
     }
     const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const allTests = await Test.find().populate('createdBy');
+    const allTests = await Test.find().populate('createdBy').populate('project', 'name').populate('persona', 'name');
     const accessibleTests = [];
     for (const test of allTests) {
       const creator = test.createdBy as any;
@@ -124,7 +124,36 @@ export const getTests = async (req: Request, res: Response) => {
         }
       }
     }
-    res.json(accessibleTests);
+    // Build detailed response objects for each accessible test
+    const detailedTests = await Promise.all(accessibleTests.map(async (testDoc: any) => {
+      // Compute run counts
+      const [successfulRuns, failedRuns] = await Promise.all([
+        TestRun.countDocuments({ test: testDoc._id, status: 'succeeded' }),
+        TestRun.countDocuments({ test: testDoc._id, status: 'failed' }),
+      ]);
+
+      const creator = testDoc.createdBy as any;
+      const creatorSafe = creator ? {
+        name: `${creator.firstName} ${creator.lastName}`.trim(),
+        role: creator.role,
+      } : null;
+
+      return {
+        _id: testDoc._id,
+        name: testDoc.name,
+        description: testDoc.description,
+        project: testDoc.project ? { _id: (testDoc.project as any)._id, name: (testDoc.project as any).name } : null,
+        persona: testDoc.persona ? { _id: (testDoc.persona as any)._id, name: (testDoc.persona as any).name } : null,
+        successfulRuns,
+        failedRuns,
+        analysis: testDoc.analysis,
+        createdBy: creatorSafe,
+        createdAt: testDoc.createdAt,
+        updatedAt: testDoc.updatedAt,
+      };
+    }));
+
+    res.json(detailedTests);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
