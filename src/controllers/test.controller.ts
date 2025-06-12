@@ -540,6 +540,11 @@ export const searchTests = async (req: Request, res: Response) => {
     const accessible: any[] = [];
     for (const t of allTests) {
       const creator = t.createdBy as any;
+      // Skip orphaned tests that have no creator (data inconsistency)
+      if (!creator) {
+        console.warn(`searchTests: skipping test ${t._id} without createdBy reference`);
+        continue;
+      }
       const owningAdminId = (!creator.invitedBy ? creator._id : creator.invitedBy).toString();
       const requesterAdminId = (requestingUser.invitedBy || requestingUser._id).toString();
       if (owningAdminId === requesterAdminId) accessible.push(t);
@@ -569,11 +574,20 @@ export const searchTests = async (req: Request, res: Response) => {
 
     if (project) {
       const arr = project.split(',');
-      filtered = filtered.filter(t => arr.includes(String(t.project)) || arr.includes(String((t.project as any)._id)));
+      filtered = filtered.filter(t => {
+        if (!t.project) return false;
+        // t.project can be populated object or ID string
+        const projId = typeof t.project === 'string' ? t.project : (t.project as any)._id;
+        return arr.includes(String(projId));
+      });
     }
     if (persona) {
       const arr = persona.split(',');
-      filtered = filtered.filter(t => arr.includes(String(t.persona)) || arr.includes(String((t.persona as any)._id)));
+      filtered = filtered.filter(t => {
+        if (!t.persona) return false;
+        const persId = typeof t.persona === 'string' ? t.persona : (t.persona as any)._id;
+        return arr.includes(String(persId));
+      });
     }
     if (role) {
       filtered = filtered.filter(t => (t.createdBy as any).role === role);
