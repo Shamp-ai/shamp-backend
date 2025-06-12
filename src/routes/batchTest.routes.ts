@@ -6,6 +6,8 @@ import {
   getBatchTestById,
   updateBatchTest,
   moveBatchTestToTrash,
+  restoreBatchTestFromTrash,
+  duplicateBatchTest,
   deleteBatchTest,
   analyzeBatchTestOutputs,
   getBatchTestAnalysisHistory
@@ -27,6 +29,12 @@ router.patch('/:id', requireAuth, updateBatchTest);
 
 // MOVE batch test to trash
 router.post('/:id/trash', requireAuth, moveBatchTestToTrash);
+
+// RESTORE batch test from trash
+router.patch('/:id/restore', requireAuth, restoreBatchTestFromTrash);
+
+// DUPLICATE batch test
+router.post('/:id/duplicate', requireAuth, duplicateBatchTest);
 
 // DELETE batch test
 router.delete('/:id', requireAuth, deleteBatchTest);
