@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash, analyzeTestOutputs, getTestAnalysisHistory, getTestsCount, searchTests } from "../controllers/test.controller";
+import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash, restoreTestFromTrash, duplicateTest, analyzeTestOutputs, getTestAnalysisHistory, getTestsCount, searchTests } from "../controllers/test.controller";
 import { requireAuth } from "../middleware/auth";
 
 const router = Router();
@@ -27,6 +27,12 @@ router.delete("/:id", requireAuth, deleteTest);
 
 // Move a test to trash (soft delete)
 router.patch("/:id/trash", requireAuth, moveTestToTrash);
+
+// Restore a trashed test
+router.patch("/:id/restore", requireAuth, restoreTestFromTrash);
+
+// Duplicate a test
+router.post("/:id/duplicate", requireAuth, duplicateTest);
 
 // Analyze all test runs for a test (aggregate analysis)
 router.get("/:id/analyze-outputs", requireAuth, analyzeTestOutputs);

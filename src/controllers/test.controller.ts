@@ -236,6 +236,88 @@ export const moveTestToTrash = async (req: Request, res: Response) => {
   }
 };
 
+// Restore a test from trash
+export const restoreTestFromTrash = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const test = await Test.findById(req.params.id).populate('createdBy');
+    if (!test) return res.status(404).json({ error: "Test not found" });
+    const creator = test.createdBy as any;
+    const owningAdminId = (!creator.invitedBy ? creator._id : creator.invitedBy).toString();
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const requesterAdminId = (!requestingUser.invitedBy ? requestingUser._id : requestingUser.invitedBy).toString();
+    if (owningAdminId !== requesterAdminId) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+    test.trashed = false;
+    await test.save();
+    // Emit realtime event
+    const io = req.app.get('io');
+    if (io) io.emit('test:updated', test);
+    res.json({ message: "Test restored", test });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Duplicate a test (clone name, description, project, persona)
+export const duplicateTest = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    // Find original test
+    const original = await Test.findById(req.params.id).populate('createdBy');
+    if (!original) return res.status(404).json({ error: "Test not found" });
+
+    // Ownership check (same as moveTestToTrash)
+    const creator = original.createdBy as any;
+    const owningAdminId = (!creator.invitedBy ? creator._id : creator.invitedBy).toString();
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) return res.status(401).json({ error: "User not found" });
+    const requesterAdminId = (!requestingUser.invitedBy ? requestingUser._id : requestingUser.invitedBy).toString();
+    if (owningAdminId !== requesterAdminId) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+
+    // Determine new unique name
+    const baseName = original.name.replace(/ \(\d+\)$/g, "");
+    const regex = new RegExp(`^${baseName} \\((\\d+)\\)$`);
+    const siblings = await Test.find({ name: { $regex: `^${baseName}` } });
+    let max = 0;
+    siblings.forEach(t => {
+      const m = t.name.match(regex);
+      if (m) {
+        const num = parseInt(m[1], 10);
+        if (num > max) max = num;
+      }
+    });
+    const newName = `${baseName} (${max + 1})`;
+
+    const duplicated = await Test.create({
+      name: newName,
+      description: original.description,
+      project: original.project,
+      persona: original.persona,
+      createdBy: req.user._id,
+    });
+
+    // Emit realtime event
+    const io = req.app.get('io');
+    if (io) io.emit('test:created', duplicated);
+
+    res.status(201).json(duplicated);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
 // Update deleteTest to support an optional ?deleteTestRuns=true query parameter. If true, delete all test runs and their artifacts as before. If false or absent, only delete the test document itself.
 export const deleteTest = async (req: Request, res: Response) => {
   try {
