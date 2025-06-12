@@ -153,7 +153,14 @@ export const getTests = async (req: Request, res: Response) => {
       };
     }));
 
-    res.json(detailedTests);
+    // Pagination
+    const pageNum = parseInt(String(req.query.page || '1'), 10);
+    const lim = parseInt(String(req.query.limit || '25'), 10);
+    const total = detailedTests.length;
+    const start = (pageNum - 1) * lim;
+    const paged = detailedTests.sort((a,b)=> new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).slice(start, start + lim);
+
+    res.json({ total, page: pageNum, limit: lim, data: paged });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
