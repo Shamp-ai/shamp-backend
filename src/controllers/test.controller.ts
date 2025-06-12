@@ -4,11 +4,8 @@ import Project from "../models/project.model";
 import Persona from "../models/persona.model";
 import { analyzeTestOutputs as analyzeTestOutputsService } from '../services/analysis.service';
 import User from '../models/user.model';
-import NodeCache from 'node-cache';
 import BatchTest from '../models/batchTest.model';
 import TestRun from '../models/testrun.model';
-
-const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
@@ -19,12 +16,6 @@ export const createTest = async (req: Request, res: Response) => {
     }
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
-    }
-    // Invalidate cache for this admin group
-    const requestingUser = await User.findById(req.user._id);
-    if (requestingUser) {
-      const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-      cache.del(`tests:${adminId}`);
     }
     // Check that project exists
     const projectDoc = await Project.findById(project);
@@ -89,11 +80,6 @@ export const updateTest = async (req: Request, res: Response) => {
     if (project !== undefined) test.project = project;
     if (persona !== undefined) test.persona = persona;
     await test.save();
-    // Invalidate cache for this admin group and this test
-    cache.del(`tests:${owningAdminId}`);
-    cache.del(`test:${owningAdminId}:${req.params.id}`);
-    cache.del(`testAnalysis:${owningAdminId}:${req.params.id}`);
-    cache.del(`testAnalysisHistory:${owningAdminId}:${req.params.id}`);
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
@@ -116,11 +102,6 @@ export const getTests = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "User not found" });
     }
     const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const cacheKey = `tests:${adminId}`;
-    const cached = cache.get(cacheKey);
-    if (cached) {
-      return res.json(cached);
-    }
     const allTests = await Test.find().populate('createdBy');
     const accessibleTests = [];
     for (const test of allTests) {
@@ -143,7 +124,6 @@ export const getTests = async (req: Request, res: Response) => {
         }
       }
     }
-    cache.set(cacheKey, accessibleTests);
     res.json(accessibleTests);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -161,11 +141,6 @@ export const getTest = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "User not found" });
     }
     const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const cacheKey = `test:${adminId}:${req.params.id}`;
-    const cached = cache.get(cacheKey);
-    if (cached) {
-      return res.json(cached);
-    }
     const test = await Test.findById(req.params.id)
       .populate('createdBy')
       .populate('project', 'name')
@@ -214,7 +189,6 @@ export const getTest = async (req: Request, res: Response) => {
       updatedAt: test.updatedAt,
     };
 
-    cache.set(cacheKey, response);
     res.json(response);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -251,11 +225,6 @@ export const moveTestToTrash = async (req: Request, res: Response) => {
     }
     test.trashed = true;
     await test.save();
-    // Invalidate cache for this admin group and this test
-    cache.del(`tests:${owningAdminId}`);
-    cache.del(`test:${owningAdminId}:${req.params.id}`);
-    cache.del(`testAnalysis:${owningAdminId}:${req.params.id}`);
-    cache.del(`testAnalysisHistory:${owningAdminId}:${req.params.id}`);
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
@@ -307,11 +276,6 @@ export const deleteTest = async (req: Request, res: Response) => {
       }
     }
     await test.deleteOne();
-    // Invalidate cache for this admin group and this test
-    cache.del(`tests:${owningAdminId}`);
-    cache.del(`test:${owningAdminId}:${req.params.id}`);
-    cache.del(`testAnalysis:${owningAdminId}:${req.params.id}`);
-    cache.del(`testAnalysisHistory:${owningAdminId}:${req.params.id}`);
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
@@ -335,11 +299,6 @@ export const analyzeTestOutputs = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "User not found" });
     }
     const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const cacheKey = `testAnalysis:${adminId}:${id}`;
-    const cached = cache.get(cacheKey);
-    if (cached) {
-      return res.json(cached);
-    }
     const test = await Test.findById(id).populate('createdBy');
     if (!test) return res.status(404).json({ error: "Test not found" });
     const creator = test.createdBy as any;
@@ -361,7 +320,6 @@ export const analyzeTestOutputs = async (req: Request, res: Response) => {
       }
     }
     const latestAnalysis = await analyzeTestOutputsService(id);
-    cache.set(cacheKey, latestAnalysis);
     res.json(latestAnalysis);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -378,11 +336,6 @@ export const getTestAnalysisHistory = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "User not found" });
     }
     const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const cacheKey = `testAnalysisHistory:${adminId}:${req.params.id}`;
-    const cached = cache.get(cacheKey);
-    if (cached) {
-      return res.json(cached);
-    }
     const test = await Test.findById(req.params.id).populate('createdBy');
     if (!test) return res.status(404).json({ error: "Test not found" });
     const creator = test.createdBy as any;
@@ -404,7 +357,6 @@ export const getTestAnalysisHistory = async (req: Request, res: Response) => {
       }
     }
     const analysisHistory = Array.isArray(test.analysis) ? test.analysis : [];
-    cache.set(cacheKey, analysisHistory);
     res.json(analysisHistory);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -449,5 +401,144 @@ export const getTestsCount = async (req: Request, res: Response) => {
     res.status(500).json({ error: (err as Error).message });
   }
 };
+
+// --- Advanced search, filter, sort & paginate tests ---
+export const searchTests = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+
+    // 1. Load all accessible tests (re-use getTests logic but without cache)
+    const allTests = await Test.find()
+      .populate('createdBy')
+      .populate('project', 'name')
+      .populate('persona', 'name');
+
+    const accessible: any[] = [];
+    for (const t of allTests) {
+      const creator = t.createdBy as any;
+      const owningAdminId = (!creator.invitedBy ? creator._id : creator.invitedBy).toString();
+      const requesterAdminId = (requestingUser.invitedBy || requestingUser._id).toString();
+      if (owningAdminId === requesterAdminId) accessible.push(t);
+    }
+
+    // 2. Apply query-param filters
+    const {
+      q,
+      project,
+      persona,
+      role,
+      runStatus,
+      createdFrom,
+      createdTo,
+      sort = 'updated',
+      order = 'desc',
+      page = '1',
+      limit = '25',
+    } = req.query as Record<string, string>;
+
+    let filtered = accessible;
+
+    if (q) {
+      const regex = new RegExp(q, 'i');
+      filtered = filtered.filter(t => regex.test(t.name) || regex.test(t.description || ''));
+    }
+
+    if (project) {
+      const arr = project.split(',');
+      filtered = filtered.filter(t => arr.includes(String(t.project)) || arr.includes(String((t.project as any)._id)));
+    }
+    if (persona) {
+      const arr = persona.split(',');
+      filtered = filtered.filter(t => arr.includes(String(t.persona)) || arr.includes(String((t.persona as any)._id)));
+    }
+    if (role) {
+      filtered = filtered.filter(t => (t.createdBy as any).role === role);
+    }
+    if (runStatus) {
+      filtered = filtered.filter(t => {
+        const succ = (t as any).runs?.filter((r: any) => r.status === 'succeeded')?.length || 0;
+        const fail = (t as any).runs?.filter((r: any) => r.status === 'failed')?.length || 0;
+        if (runStatus === 'never') return succ === 0 && fail === 0;
+        if (runStatus === 'success') return succ > 0;
+        if (runStatus === 'failed') return fail > 0;
+        return true;
+      });
+    }
+    if (createdFrom || createdTo) {
+      const from = createdFrom ? new Date(createdFrom) : new Date(0);
+      const to = createdTo ? new Date(createdTo) : new Date();
+      filtered = filtered.filter(t => t.createdAt >= from && t.createdAt <= to);
+    }
+
+    // 3. Sorting
+    const dir = order === 'asc' ? 1 : -1;
+    filtered.sort((a, b) => {
+      let av: any;
+      let bv: any;
+      switch (sort) {
+        case 'name':
+          av = a.name.toLowerCase();
+          bv = b.name.toLowerCase();
+          break;
+        case 'project':
+          av = ((a.project as any)?.name || '').toLowerCase();
+          bv = ((b.project as any)?.name || '').toLowerCase();
+          break;
+        case 'succRuns':
+          av = a.runs?.filter((r: any) => r.status === 'succeeded').length || 0;
+          bv = b.runs?.filter((r: any) => r.status === 'succeeded').length || 0;
+          break;
+        case 'failRuns':
+          av = a.runs?.filter((r: any) => r.status === 'failed').length || 0;
+          bv = b.runs?.filter((r: any) => r.status === 'failed').length || 0;
+          break;
+        case 'created':
+          av = a.createdAt;
+          bv = b.createdAt;
+          break;
+        default: // updated
+          av = a.updatedAt;
+          bv = b.updatedAt;
+      }
+      if (av < bv) return -1 * dir;
+      if (av > bv) return 1 * dir;
+      return 0;
+    });
+
+    // 4. Pagination
+    const pageNum = Math.max(1, parseInt(page, 10));
+    const lim = Math.max(1, Math.min(100, parseInt(limit, 10)));
+    const total = filtered.length;
+    const paged = filtered.slice((pageNum - 1) * lim, pageNum * lim);
+
+    // 5. Map to response schema (same as getTest list item)
+    const resp = paged.map(t => ({
+      _id: t._id,
+      name: t.name,
+      description: t.description,
+      project: t.project ? { _id: (t.project as any)._id, name: (t.project as any).name } : null,
+      persona: t.persona ? { _id: (t.persona as any)._id, name: (t.persona as any).name } : null,
+      createdBy: {
+        name: `${(t.createdBy as any).firstName} ${(t.createdBy as any).lastName}`.trim(),
+        role: (t.createdBy as any).role,
+      },
+      runsCount: t.runs?.length ?? 0,
+      successfulRuns: t.runs?.filter((r: any) => r.status === 'succeeded').length ?? 0,
+      failedRuns: t.runs?.filter((r: any) => r.status === 'failed').length ?? 0,
+      updatedAt: t.updatedAt,
+      createdAt: t.createdAt,
+    }));
+
+    res.json({ total, page: pageNum, limit: lim, data: resp });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+}
 
 

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash, analyzeTestOutputs, getTestAnalysisHistory, getTestsCount } from "../controllers/test.controller";
+import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash, analyzeTestOutputs, getTestAnalysisHistory, getTestsCount, searchTests } from "../controllers/test.controller";
 import { requireAuth } from "../middleware/auth";
 
 const router = Router();
@@ -15,6 +15,9 @@ router.patch("/:id", requireAuth, updateTest);
 
 // Get all tests
 router.get("/", requireAuth, getTests);
+
+// Advanced search/filter/sort
+router.get("/search", requireAuth, searchTests);
 
 // Get a single test by ID
 router.get("/:id", requireAuth, getTest);
