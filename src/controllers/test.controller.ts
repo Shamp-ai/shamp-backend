@@ -6,6 +6,7 @@ import { analyzeTestOutputs as analyzeTestOutputsService } from '../services/ana
 import User from '../models/user.model';
 import NodeCache from 'node-cache';
 import BatchTest from '../models/batchTest.model';
+import TestRun from '../models/testrun.model';
 
 const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
@@ -165,7 +166,10 @@ export const getTest = async (req: Request, res: Response) => {
     if (cached) {
       return res.json(cached);
     }
-    const test = await Test.findById(req.params.id).populate('createdBy');
+    const test = await Test.findById(req.params.id)
+      .populate('createdBy')
+      .populate('project', 'name')
+      .populate('persona', 'name');
     if (!test) return res.status(404).json({ error: "Test not found" });
     const creator = test.createdBy as any;
     let owningAdminId;
@@ -185,8 +189,33 @@ export const getTest = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
-    cache.set(cacheKey, test);
-    res.json(test);
+    // Compute run counts
+    const [successfulRuns, failedRuns] = await Promise.all([
+      TestRun.countDocuments({ test: req.params.id, status: 'succeeded' }),
+      TestRun.countDocuments({ test: req.params.id, status: 'failed' }),
+    ]);
+
+    const creatorSafe = creator ? {
+      name: `${creator.firstName} ${creator.lastName}`.trim(),
+      role: creator.role,
+    } : null;
+
+    const response = {
+      _id: test._id,
+      name: test.name,
+      description: test.description,
+      project: test.project ? { _id: (test.project as any)._id, name: (test.project as any).name } : null,
+      persona: test.persona ? { _id: (test.persona as any)._id, name: (test.persona as any).name } : null,
+      successfulRuns,
+      failedRuns,
+      analysis: test.analysis,
+      createdBy: creatorSafe,
+      createdAt: test.createdAt,
+      updatedAt: test.updatedAt,
+    };
+
+    cache.set(cacheKey, response);
+    res.json(response);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
