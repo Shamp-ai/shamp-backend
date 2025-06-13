@@ -394,6 +394,7 @@ export const deleteTest = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
+    const io = req.app.get('io');
     const deleteTestRuns = req.query.deleteTestRuns === 'true';
     if (deleteTestRuns) {
     // Delete all test runs and artifacts associated with this test
@@ -403,11 +404,13 @@ export const deleteTest = async (req: Request, res: Response) => {
     for (const testRun of testRuns) {
       await Artifact.deleteMany({ testRun: testRun._id });
       await testRun.deleteOne();
+      if (io) {
+        io.emit('testRun:deleted', { _id: testRun._id });
       }
+    }
     }
     await test.deleteOne();
     // Emit Socket.IO event for real-time updates
-    const io = req.app.get('io');
     if (io) {
       io.emit('test:deleted', { _id: req.params.id });
     }
