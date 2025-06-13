@@ -1071,6 +1071,12 @@ export const getTestRunMedia = async (req: Request, res: Response) => {
     else if (mediaData && Array.isArray((mediaData as any).media)) mediaArr = (mediaData as any).media;
     else if (mediaData && Array.isArray((mediaData as any).recordings)) mediaArr = (mediaData as any).recordings;
 
+    // If a recording artifact already exists for this test run, assume media is already saved
+    const recordingExists = await Artifact.exists({ testRun: testRun._id, type: 'recording' });
+    if (recordingExists) {
+      return res.json(mediaArr);
+    }
+
     const io = req.app.get('io');
 
     for (const url of mediaArr) {
