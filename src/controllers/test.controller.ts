@@ -578,7 +578,7 @@ export const searchTests = async (req: Request, res: Response) => {
       limit = '25',
     } = req.query as Record<string, string>;
 
-    let filtered = accessible;
+    let filtered = accessible.filter(t => t.trashed !== true);
 
     if (q) {
       const regex = new RegExp(q, 'i');
