@@ -11,8 +11,8 @@ import TestRun from '../models/testrun.model';
 export const createTest = async (req: Request, res: Response) => {
   try {
     const { name, description, project, persona } = req.body;
-    if (!name || !project || !persona) {
-      return res.status(400).json({ error: "Test name, project, and persona are required." });
+    if (!name || !description || !project || !persona) {
+      return res.status(400).json({ error: "Test name, description, project, and persona are required." });
     }
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
@@ -75,8 +75,15 @@ export const updateTest = async (req: Request, res: Response) => {
       }
     }
     const { name, description, project, persona } = req.body;
+
+    // Require description field for updates
+    if (description === undefined || description === "") {
+      return res.status(400).json({ error: "Description is required." });
+    }
+
     if (name !== undefined) test.name = name;
-    if (description !== undefined) test.description = description;
+    // description guaranteed defined above
+    test.description = description;
     if (project !== undefined) test.project = project;
     if (persona !== undefined) test.persona = persona;
     await test.save();

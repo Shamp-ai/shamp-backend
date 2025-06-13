@@ -2,7 +2,7 @@ import mongoose, { Schema, Document } from "mongoose";
 
 export interface ITest extends Document {
   name: string;
-  description?: string;
+  description: string;
   project: mongoose.Types.ObjectId;
   persona: mongoose.Types.ObjectId;
   createdBy: mongoose.Types.ObjectId;
@@ -20,7 +20,7 @@ export interface ITest extends Document {
 const TestSchema: Schema = new Schema(
   {
     name: { type: String, required: true },
-    description: { type: String },
+    description: { type: String, required: true },
     project: { type: Schema.Types.ObjectId, ref: "Project", required: true },
     persona: { type: Schema.Types.ObjectId, ref: "Persona", required: true },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
