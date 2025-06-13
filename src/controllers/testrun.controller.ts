@@ -349,6 +349,10 @@ async function finalizeTestRun(
           }
           await testRun.save();
           analysisProcessed = true;
+          // Emit test updated event so UIs can refresh test status/counts
+          if (io && test && test._id) {
+            io.emit('test:updated', { _id: String(test._id) });
+          }
         }
       }
     }
@@ -392,6 +396,9 @@ async function finalizeTestRun(
       // Emit stopped event
       if (io) {
         io.emit('testRun:stopped', { testRunId: testRun._id });
+        if (test && test._id) {
+          io.emit('test:updated', { _id: String(test._id) });
+        }
       }
       break;
     } else if (status === 'failed' || status === 'cancelled') {
@@ -530,6 +537,11 @@ async function finalizeTestRun(
           }
         }
         await testRun.save();
+        analysisProcessed = true;
+        // Emit test updated event so UIs can refresh test status/counts
+        if (io && test && test._id) {
+          io.emit('test:updated', { _id: String(test._id) });
+        }
       }
     }
   }
@@ -1051,8 +1063,36 @@ export const getTestRunMedia = async (req: Request, res: Response) => {
     if (!testRun.browserUseTaskId) {
       return res.status(400).json({ error: 'No browserUseTaskId for this test run' });
     }
-    const media = await getBrowserUseTaskMedia(testRun.browserUseTaskId);
-    res.json(media);
+    const mediaData = await getBrowserUseTaskMedia(testRun.browserUseTaskId);
+
+    // Normalize media array
+    let mediaArr: string[] = [];
+    if (Array.isArray(mediaData)) mediaArr = mediaData;
+    else if (mediaData && Array.isArray((mediaData as any).media)) mediaArr = (mediaData as any).media;
+    else if (mediaData && Array.isArray((mediaData as any).recordings)) mediaArr = (mediaData as any).recordings;
+
+    const io = req.app.get('io');
+
+    for (const url of mediaArr) {
+      // avoid duplicates
+      const exists = await Artifact.findOne({ testRun: testRun._id, type: 'recording', url });
+      if (exists) continue;
+      try {
+        const artifact = await Artifact.create({
+          testRun: testRun._id,
+          type: 'recording',
+          url,
+          createdBy: req.user._id,
+          source: 'browseruse',
+        });
+        testRun.artifacts.push(artifact._id);
+        if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
+      } catch {}
+    }
+
+    await testRun.save();
+
+    res.json(mediaArr);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
