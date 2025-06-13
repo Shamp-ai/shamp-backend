@@ -109,7 +109,8 @@ export const getTests = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "User not found" });
     }
     const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const allTests = await Test.find()
+    // Fetch only tests that are not trashed
+    const allTests = await Test.find({ trashed: { $ne: true } })
       .populate('createdBy')
       .populate('project', 'name')
       .populate('persona', 'name')
