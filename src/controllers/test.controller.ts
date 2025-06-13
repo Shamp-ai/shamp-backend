@@ -574,7 +574,20 @@ export const searchTests = async (req: Request, res: Response) => {
 
     if (q) {
       const regex = new RegExp(q, 'i');
-      filtered = filtered.filter(t => regex.test(t.name) || regex.test(t.description || ''));
+      filtered = filtered.filter(t => {
+        if (regex.test(t.name) || regex.test(t.description || '')) return true;
+        // project name
+        if (t.project && regex.test(((t.project as any)?.name || ''))) return true;
+        // persona name
+        if (t.persona && regex.test(((t.persona as any)?.name || ''))) return true;
+        // creator name
+        const creator = t.createdBy as any;
+        if (creator) {
+          const creatorName = `${creator.firstName ?? ''} ${creator.lastName ?? ''}`.trim();
+          if (regex.test(creatorName)) return true;
+        }
+        return false;
+      });
     }
 
     if (project) {
