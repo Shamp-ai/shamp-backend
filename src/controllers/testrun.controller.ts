@@ -35,7 +35,14 @@ export async function runBrowserUseTestRunCore({ testId, userId, personaId, io }
   if (persona.gender) personaDesc += `. Gender: ${persona.gender}`;
   if (persona.preferredDevices && persona.preferredDevices.length) personaDesc += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
 
-  let loginStep = "";
+  // Allowed domains for Browser-Use security sandbox
+  let allowedDomains: string[] = [];
+  try {
+    const urlObj = new URL(project.url);
+    allowedDomains.push(urlObj.hostname);
+  } catch {}
+
+  // Add both auth and payment credentials to secrets
   let secrets: Record<string,string> = {};
   if (project.authCredentials && Object.keys(project.authCredentials).length) {
     const decryptedAuth = Object.fromEntries(
@@ -47,12 +54,8 @@ export async function runBrowserUseTestRunCore({ testId, userId, personaId, io }
         }
       })
     );
-    // Store every credential as secret
     secrets = { ...secrets, ...decryptedAuth };
-    loginStep = "Log in with the provided credentials.";
   }
-
-  let paymentStep = "";
   if (project.paymentCredentials && Object.keys(project.paymentCredentials).length) {
     const decryptedPayment = Object.fromEntries(
       Object.entries(project.paymentCredentials).map(([k, v]) => {
@@ -64,19 +67,11 @@ export async function runBrowserUseTestRunCore({ testId, userId, personaId, io }
       })
     );
     secrets = { ...secrets, ...decryptedPayment };
-    paymentStep = "Use the provided payment credentials for any payment or checkout flows.";
   }
 
-  // Allowed domains for Browser-Use security sandbox
-  let allowedDomains: string[] = [];
-  try {
-    const urlObj = new URL(project.url);
-    allowedDomains.push(urlObj.hostname);
-  } catch {}
-
   // Use prompt from prompts/testrun.prompts.ts
-  const task = personaTaskPrompt(personaDesc, project.url, loginStep, paymentStep, test.description || '');
-  const overrideSystemMessage = overrideSystemMessagePrompt(paymentStep);
+  const task = personaTaskPrompt(personaDesc, project.url, test.description || '');
+  const overrideSystemMessage = overrideSystemMessagePrompt();
 
   // Start Browser Use task
   let browserUseTask;
