@@ -343,11 +343,7 @@ async function finalizeTestRun(
             testRun.status = 'succeeded';
             testRun.finishedAt = new Date();
             if (io) io.emit('testRun:finished', { testRunId: testRun._id });
-          } else if (analysis.success === 'partial') {
-            testRun.status = 'partial';
-            testRun.finishedAt = new Date();
-            if (io) io.emit('testRun:partial', { testRunId: testRun._id });
-          } else if (analysis.success === 'no') {
+          } else if (analysis.success === 'partial' || analysis.success === 'no') {
             testRun.status = 'failed';
             testRun.finishedAt = new Date();
             if (io) io.emit('testRun:failed', { testRunId: testRun._id });
