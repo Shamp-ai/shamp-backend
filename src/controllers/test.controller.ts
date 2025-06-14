@@ -713,4 +713,57 @@ export const searchTests = async (req: Request, res: Response) => {
   }
 }
 
+// Get all testruns for a test (non-trashed only)
+export const getTestRunsForTest = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const { id } = req.params;
+    // Check test exists and access
+    const test = await Test.findById(id).populate('createdBy');
+    if (!test) return res.status(404).json({ error: "Test not found" });
+    const creator = test.createdBy as any;
+    let owningAdminId;
+    if (!creator.invitedBy) {
+      owningAdminId = creator._id.toString();
+    } else {
+      owningAdminId = creator.invitedBy.toString();
+    }
+    if (!requestingUser.invitedBy) {
+      if (requestingUser._id.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    } else {
+      if (requestingUser.invitedBy.toString() !== owningAdminId) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+    }
+    // Find all non-trashed testruns for this test
+    const testruns = await TestRun.find({ test: id, trashed: { $ne: true } })
+      .populate({ path: 'persona', select: 'name' })
+      .populate('artifacts');
+    const result = testruns.map(tr => {
+      const personaName = tr.persona && typeof tr.persona === 'object' && 'name' in tr.persona ? (tr.persona as any).name : undefined;
+      const recordings = (tr.artifacts || []).filter((a: any) => a.type === 'recording');
+      return {
+        _id: tr._id,
+        personaName,
+        status: tr.status,
+        browserUseStatus: tr.browserUseStatus,
+        stepsWithScreenshots: tr.stepsWithScreenshots,
+        recordings,
+        analysis: tr.analysis,
+      };
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
 

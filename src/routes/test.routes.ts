@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash, restoreTestFromTrash, duplicateTest, analyzeTestOutputs, getTestAnalysisHistory, getTestsCount, searchTests } from "../controllers/test.controller";
+import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash, restoreTestFromTrash, duplicateTest, analyzeTestOutputs, getTestAnalysisHistory, getTestsCount, searchTests, getTestRunsForTest } from "../controllers/test.controller";
 import { requireAuth } from "../middleware/auth";
 
 const router = Router();
@@ -39,5 +39,8 @@ router.get("/:id/analyze-outputs", requireAuth, analyzeTestOutputs);
 
 // Get full analysis history for a test
 router.get("/:id/analysis-history", requireAuth, getTestAnalysisHistory);
+
+// Get all testruns for a test (non-trashed only)
+router.get('/:id/testruns', requireAuth, getTestRunsForTest);
 
 export default router; 
