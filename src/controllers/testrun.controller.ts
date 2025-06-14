@@ -11,9 +11,7 @@ import { personaTaskPrompt, overrideSystemMessagePrompt } from '../prompts/testr
 import { chatAgentPrompt } from '../prompts/chat.prompts';
 import { decrypt } from '../utils/crypto';
 import User from '../models/user.model';
-import NodeCache from 'node-cache';
 
-const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
 // Core function to start a Browser Use test and handle background polling
@@ -593,12 +591,6 @@ export const moveTestRunToTrash = async (req: Request, res: Response) => {
     }
     const testRun = await TestRun.findById(req.params.id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    // Invalidate cache for this admin group and test run
-    const requestingUser = await User.findById(req.user._id);
-    if (requestingUser) {
-      const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-      cache.del(`testRunStatus:${adminId}:${testRun._id}`);
-    }
     const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
@@ -625,12 +617,6 @@ export const deleteTestRun = async (req: Request, res: Response) => {
     const { id } = req.params;
     const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    // Invalidate cache for this admin group and test run
-    const requestingUser = await User.findById(req.user._id);
-    if (requestingUser) {
-      const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-      cache.del(`testRunStatus:${adminId}:${testRun._id}`);
-    }
     const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
@@ -705,12 +691,6 @@ export const stopTestRun = async (req: Request, res: Response) => {
     const { id } = req.params;
     const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    // Invalidate cache for this admin group and test run
-    const requestingUser = await User.findById(req.user._id);
-    if (requestingUser) {
-      const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-      cache.del(`testRunStatus:${adminId}:${testRun._id}`);
-    }
     const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
@@ -739,12 +719,6 @@ export const pauseTestRun = async (req: Request, res: Response) => {
     const { id } = req.params;
     const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    // Invalidate cache for this admin group and test run
-    const requestingUser = await User.findById(req.user._id);
-    if (requestingUser) {
-      const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-      cache.del(`testRunStatus:${adminId}:${testRun._id}`);
-    }
     const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
@@ -772,12 +746,6 @@ export const resumeTestRun = async (req: Request, res: Response) => {
     const { id } = req.params;
     const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    // Invalidate cache for this admin group and test run
-    const requestingUser = await User.findById(req.user._id);
-    if (requestingUser) {
-      const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-      cache.del(`testRunStatus:${adminId}:${testRun._id}`);
-    }
     const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
