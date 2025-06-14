@@ -24,7 +24,7 @@ function applySystemMessageOptions(payload: any, extendSystemMessage?: string, o
 // Start a new browser automation task
 export async function runBrowserUseTask({
   task,
-  model = 'gpt-4.1',
+  model = 'claude-sonnet-4-20250514',
   useVision = true,
   extendSystemMessage,
   overrideSystemMessage,
@@ -35,6 +35,8 @@ export async function runBrowserUseTask({
   useAdBlock = true,
   useProxy = false,
   highlightElements = false,
+  secrets,
+  allowedDomains,
 }: {
   task: string;
   model?: string;
@@ -48,6 +50,8 @@ export async function runBrowserUseTask({
   useAdBlock?: boolean;
   useProxy?: boolean;
   highlightElements?: boolean;
+  secrets?: Record<string, string>;
+  allowedDomains?: string[];
 }) {
   const payload: any = {
     task,
@@ -62,6 +66,8 @@ export async function runBrowserUseTask({
   if (useAdBlock) payload.use_adblock = useAdBlock;
   if (useProxy) payload.use_proxy = useProxy;
   if (highlightElements) payload.highlight_elements = highlightElements;
+  if (secrets && Object.keys(secrets).length) payload.secrets = secrets;
+  if (allowedDomains && allowedDomains.length) payload.allowed_domains = allowedDomains;
   // To guarantee a fresh session, pass browserSettings: { user_data_dir: null }
   const response = await axios.post(`${BASE_URL}/run-task`, payload, { headers: getHeaders() });
   return response.data; // Contains taskId, live_url, etc.

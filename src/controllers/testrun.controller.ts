@@ -36,8 +36,8 @@ export async function runBrowserUseTestRunCore({ testId, userId, personaId, io }
   if (persona.preferredDevices && persona.preferredDevices.length) personaDesc += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
 
   let loginStep = "";
+  let secrets: Record<string,string> = {};
   if (project.authCredentials && Object.keys(project.authCredentials).length) {
-    // Decrypt credentials for agent use only
     const decryptedAuth = Object.fromEntries(
       Object.entries(project.authCredentials).map(([k, v]) => {
         try {
@@ -47,8 +47,9 @@ export async function runBrowserUseTestRunCore({ testId, userId, personaId, io }
         }
       })
     );
-    loginStep = "Log in with the following credentials: " +
-      Object.entries(decryptedAuth).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
+    // Store every credential as secret
+    secrets = { ...secrets, ...decryptedAuth };
+    loginStep = "Log in with the provided credentials.";
   }
 
   let paymentStep = "";
@@ -62,9 +63,16 @@ export async function runBrowserUseTestRunCore({ testId, userId, personaId, io }
         }
       })
     );
-    paymentStep = "Use the following payment credentials for any payment or checkout flows: " +
-      Object.entries(decryptedPayment).map(([k, v]) => `${k}: ${v}`).join(", ") + ".";
+    secrets = { ...secrets, ...decryptedPayment };
+    paymentStep = "Use the provided payment credentials for any payment or checkout flows.";
   }
+
+  // Allowed domains for Browser-Use security sandbox
+  let allowedDomains: string[] = [];
+  try {
+    const urlObj = new URL(project.url);
+    allowedDomains.push(urlObj.hostname);
+  } catch {}
 
   // Use prompt from prompts/testrun.prompts.ts
   const task = personaTaskPrompt(personaDesc, project.url, loginStep, paymentStep, test.description || '');
@@ -73,7 +81,7 @@ export async function runBrowserUseTestRunCore({ testId, userId, personaId, io }
   // Start Browser Use task
   let browserUseTask;
   try {
-    browserUseTask = await runBrowserUseTask({ task, overrideSystemMessage, browserSettings: { user_data_dir: null } });
+    browserUseTask = await runBrowserUseTask({ task, overrideSystemMessage, browserSettings: { user_data_dir: null }, secrets, allowedDomains });
   } catch (err) {
     throw new Error("Failed to start Browser Use task: " + (err as Error).message);
   }
