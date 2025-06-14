@@ -116,9 +116,7 @@ export async function runBrowserUseTestRunCore({ testId, userId, personaId, io }
       timestamp: new Date(),
     });
 
-  // Start background polling for status/recordings
-  pollBrowserUseStatusAndArtifacts(testRun._id, io);
-  // Start background processing for screenshots/steps/analysis
+  // Start background polling for task completion and artifact fetching
   finalizeTestRun(testRun._id, test, project, persona, io);
 
   return testRun;
@@ -530,6 +528,42 @@ async function finalizeTestRun(
           }
         }
       }
+      // Recordings (fallback) – if we never processed them during polling
+      if (!recordingsProcessed) {
+        let media = [];
+        try {
+          const mediaData = await getBrowserUseTaskMedia(testRun.browserUseTaskId ?? '');
+          if (Array.isArray(mediaData)) {
+            media = mediaData;
+          } else if (mediaData && Array.isArray(mediaData.media)) {
+            media = mediaData.media;
+          } else if (mediaData && Array.isArray(mediaData.recordings)) {
+            media = mediaData.recordings;
+          }
+        } catch (err) {
+          media = [];
+        }
+        for (const url of media) {
+          try {
+            const artifact = await Artifact.create({
+              testRun: testRun._id,
+              type: "recording",
+              url: url ?? '',
+              createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
+              source: "browseruse",
+            });
+            testRun.artifacts.push(artifact._id);
+            if (io) {
+              io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
+            }
+          } catch (err) {}
+        }
+        if (media.length > 0) {
+          testRun.browserUseStatus = 'stopped';
+          await testRun.save();
+        }
+        recordingsProcessed = true;
+      }
       // Analysis
       if (!analysisProcessed && taskDetails.output) {
         const stepArtifacts = await Artifact.find({ testRun: testRun._id, type: 'step' });
@@ -569,91 +603,6 @@ async function finalizeTestRun(
         }
       }
     }
-  }
-}
-
-// Polls Browser-Use status and saves recordings as artifacts, emitting events as needed
-async function pollBrowserUseStatusAndArtifacts(testRunId: string, io: any) {
-  const TestRun = (await import('../models/testrun.model')).default;
-  const Artifact = (await import('../models/artifact.model')).default;
-  const { getBrowserUseTaskStatus, getBrowserUseTaskMedia } = await import('../services/browseruse.service');
-  let polling = true;
-  let pollInterval = 5000;
-  let testRun = await TestRun.findById(testRunId);
-  if (!testRun) return;
-  let recordingsProcessed = false;
-  while (polling) {
-    let status = 'unknown';
-    try {
-      const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId ?? '');
-      if (statusData && statusData.status) status = statusData.status;
-    } catch (err) {
-      status = 'unknown';
-    }
-    testRun.browserUseStatus = status;
-    await testRun.save();
-    testRun = await TestRun.findById(testRunId);
-    if (!testRun) return;
-    if ((status === 'stopped') && !recordingsProcessed) {
-      let media = [];
-      try {
-        const mediaData = await getBrowserUseTaskMedia(testRun.browserUseTaskId ?? '');
-        if (Array.isArray(mediaData)) {
-          media = mediaData;
-        } else if (mediaData && Array.isArray(mediaData.media)) {
-          media = mediaData.media;
-        } else if (mediaData && Array.isArray(mediaData.recordings)) {
-          media = mediaData.recordings;
-        }
-      } catch (err) {
-        media = [];
-      }
-      for (const url of media) {
-        try {
-          const artifact = await Artifact.create({
-            testRun: testRun._id,
-            type: "recording",
-            url: url ?? '',
-            createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
-            source: "browseruse",
-          });
-          testRun.artifacts.push(artifact._id);
-          if (io) {
-            io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
-          }
-        } catch (err) {}
-      }
-      if (media.length > 0) {
-        testRun.browserUseStatus = 'stopped';
-        testRun.status = 'succeeded';
-        testRun.finishedAt = new Date();
-        await testRun.save();
-        recordingsProcessed = true;
-        if (io) {
-          io.emit('testRun:stopped', { testRunId: testRun._id });
-        }
-      } else {
-        if (status === 'stopped') {
-          testRun.browserUseStatus = 'stopped';
-          await testRun.save();
-          polling = false;
-          break;
-        }
-      }
-    }
-    if (status === 'stopped' || status === 'failed' || status === 'cancelled') {
-      polling = false;
-      if (status === 'failed' || status === 'cancelled') {
-        testRun.status = 'failed';
-        testRun.finishedAt = new Date();
-        await testRun.save();
-        if (io) {
-          io.emit('testRun:failed', { testRunId: testRun._id });
-        }
-      }
-      break;
-    }
-    await new Promise(resolve => setTimeout(resolve, pollInterval));
   }
 }
 
