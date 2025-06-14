@@ -116,7 +116,9 @@ export async function runBrowserUseTestRunCore({ testId, userId, personaId, io }
       timestamp: new Date(),
     });
 
-  // Start background polling for task completion and artifact fetching
+  // Start background polling for status/recordings
+  pollBrowserUseStatusAndArtifacts(testRun._id, io);
+  // Start background processing for screenshots/steps/analysis
   finalizeTestRun(testRun._id, test, project, persona, io);
 
   return testRun;
@@ -182,8 +184,7 @@ async function finalizeTestRun(
 
   let polling = true;
   let pollInterval = 5000; // 5 seconds
-  let maxAttempts = 120; // up to 10 minutes
-  let attempts = 0;
+
   let testRun = await TestRun.findById(testRunId);
   if (!testRun) return;
 
@@ -192,8 +193,7 @@ async function finalizeTestRun(
   let recordingsProcessed = false;
   let analysisProcessed = false;
 
-  while (polling && attempts < maxAttempts) {
-    attempts++;
+  while (polling) {
     let status = 'unknown';
     try {
       const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId ?? '');
@@ -356,8 +356,9 @@ async function finalizeTestRun(
         }
       }
     }
-    // PHASE 2: Process recordings if status is stopped and not yet processed
-    if (status === 'stopped' && !recordingsProcessed) {
+    // PHASE 2: Process recordings if the task reports it is stopped or finished and recordings haven't been handled yet.
+    // Do NOT break on 'finished'—keep polling until 'stopped', 'failed', or 'cancelled'.
+    if ((status === 'stopped') && !recordingsProcessed) {
       let media = [];
       try {
         const mediaData = await getBrowserUseTaskMedia(testRun.browserUseTaskId ?? '');
@@ -381,34 +382,48 @@ async function finalizeTestRun(
             source: "browseruse",
           });
           testRun.artifacts.push(artifact._id);
-          // Emit artifact event
           if (io) {
             io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
           }
         } catch (err) {}
       }
-      testRun.status = 'succeeded';
-      testRun.finishedAt = new Date();
-      testRun.browserUseStatus = 'stopped';
-      await testRun.save();
-      recordingsProcessed = true;
-      polling = false;
-      // Emit stopped event
-      if (io) {
-        io.emit('testRun:stopped', { testRunId: testRun._id });
-        if (test && test._id) {
-          io.emit('test:updated', { _id: String(test._id) });
+      if (media.length > 0) {
+        testRun.browserUseStatus = 'stopped';
+        testRun.status = 'succeeded';
+        testRun.finishedAt = new Date();
+        await testRun.save();
+        recordingsProcessed = true;
+
+        // Emit event and optionally stop polling if task fully stopped
+        if (io) {
+          const evt = status === 'stopped' ? 'testRun:stopped' : 'testRun:finished';
+          io.emit(evt, { testRunId: testRun._id });
+          if (test && test._id) {
+            io.emit('test:updated', { _id: String(test._id) });
+          }
         }
+      } else {
+        // No recordings yet; if task isn't stopped, keep polling.
+        if (status === 'stopped') {
+          // Task stopped but still no media; mark status and exit loop to allow final check to handle.
+          testRun.browserUseStatus = 'stopped';
+          await testRun.save();
+          polling = false;
+          break;
+        }
+        // If status is only "finished" and no media yet, continue polling.
       }
-      break;
-    } else if (status === 'failed' || status === 'cancelled') {
+    }
+    if (status === 'stopped' || status === 'failed' || status === 'cancelled') {
       polling = false;
-      testRun.status = 'failed';
-      testRun.finishedAt = new Date();
-      await testRun.save();
-      // Emit failed/cancelled event
-      if (io) {
-        io.emit('testRun:failed', { testRunId: testRun._id });
+      if (status === 'failed' || status === 'cancelled') {
+        testRun.status = 'failed';
+        testRun.finishedAt = new Date();
+        await testRun.save();
+        // Emit failed/cancelled event
+        if (io) {
+          io.emit('testRun:failed', { testRunId: testRun._id });
+        }
       }
       break;
     }
@@ -419,6 +434,16 @@ async function finalizeTestRun(
   // FINAL CHECK: After polling, ensure all artifacts are fetched
   testRun = await TestRun.findById(testRunId);
   if (!testRun) return;
+  // Always update browserUseStatus to the latest status from Browser-Use in the final check
+  let finalStatus = 'unknown';
+  try {
+    const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId ?? '');
+    if (statusData && statusData.status) finalStatus = statusData.status;
+  } catch (err) {
+    finalStatus = 'unknown';
+  }
+  testRun.browserUseStatus = finalStatus;
+  await testRun.save();
   // If screenshots/steps/analysis not processed, do it now
   if (!screenshotsProcessed || !stepsProcessed || !analysisProcessed) {
     let taskDetails = null;
@@ -544,6 +569,91 @@ async function finalizeTestRun(
         }
       }
     }
+  }
+}
+
+// Polls Browser-Use status and saves recordings as artifacts, emitting events as needed
+async function pollBrowserUseStatusAndArtifacts(testRunId: string, io: any) {
+  const TestRun = (await import('../models/testrun.model')).default;
+  const Artifact = (await import('../models/artifact.model')).default;
+  const { getBrowserUseTaskStatus, getBrowserUseTaskMedia } = await import('../services/browseruse.service');
+  let polling = true;
+  let pollInterval = 5000;
+  let testRun = await TestRun.findById(testRunId);
+  if (!testRun) return;
+  let recordingsProcessed = false;
+  while (polling) {
+    let status = 'unknown';
+    try {
+      const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId ?? '');
+      if (statusData && statusData.status) status = statusData.status;
+    } catch (err) {
+      status = 'unknown';
+    }
+    testRun.browserUseStatus = status;
+    await testRun.save();
+    testRun = await TestRun.findById(testRunId);
+    if (!testRun) return;
+    if ((status === 'stopped') && !recordingsProcessed) {
+      let media = [];
+      try {
+        const mediaData = await getBrowserUseTaskMedia(testRun.browserUseTaskId ?? '');
+        if (Array.isArray(mediaData)) {
+          media = mediaData;
+        } else if (mediaData && Array.isArray(mediaData.media)) {
+          media = mediaData.media;
+        } else if (mediaData && Array.isArray(mediaData.recordings)) {
+          media = mediaData.recordings;
+        }
+      } catch (err) {
+        media = [];
+      }
+      for (const url of media) {
+        try {
+          const artifact = await Artifact.create({
+            testRun: testRun._id,
+            type: "recording",
+            url: url ?? '',
+            createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
+            source: "browseruse",
+          });
+          testRun.artifacts.push(artifact._id);
+          if (io) {
+            io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
+          }
+        } catch (err) {}
+      }
+      if (media.length > 0) {
+        testRun.browserUseStatus = 'stopped';
+        testRun.status = 'succeeded';
+        testRun.finishedAt = new Date();
+        await testRun.save();
+        recordingsProcessed = true;
+        if (io) {
+          io.emit('testRun:stopped', { testRunId: testRun._id });
+        }
+      } else {
+        if (status === 'stopped') {
+          testRun.browserUseStatus = 'stopped';
+          await testRun.save();
+          polling = false;
+          break;
+        }
+      }
+    }
+    if (status === 'stopped' || status === 'failed' || status === 'cancelled') {
+      polling = false;
+      if (status === 'failed' || status === 'cancelled') {
+        testRun.status = 'failed';
+        testRun.finishedAt = new Date();
+        await testRun.save();
+        if (io) {
+          io.emit('testRun:failed', { testRunId: testRun._id });
+        }
+      }
+      break;
+    }
+    await new Promise(resolve => setTimeout(resolve, pollInterval));
   }
 }
 
