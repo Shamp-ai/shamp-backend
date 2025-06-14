@@ -382,6 +382,16 @@ async function finalizeTestRun(
           if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
         } catch (err) {}
       }
+      // Check if there are any screenshots, steps, or analysis
+      const hasScreenshots = await Artifact.exists({ testRun: testRun._id, type: 'screenshot' });
+      const hasSteps = await Artifact.exists({ testRun: testRun._id, type: 'step' });
+      const hasAnalysis = !!testRun.analysis;
+      if (!hasScreenshots && !hasSteps && !hasAnalysis) {
+        testRun.status = 'failed';
+        testRun.finishedAt = new Date();
+        await testRun.save();
+        if (io) io.emit('testRun:failed', { testRunId: testRun._id });
+      }
       testRun.browserUseStatus = 'stopped';
       await testRun.save();
       if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
