@@ -6,7 +6,7 @@ import {
   pauseTestRun,
   resumeTestRun,
   deleteTestRun,
-  getTestRunStatus,
+  getTestRun,
   getChatHistory,
   getSuccessfulTestRunsCount,
   getFailedTestRunsCount,
@@ -32,7 +32,7 @@ router.patch('/:id/resume', requireAuth, resumeTestRun);
 router.delete('/:id', requireAuth, deleteTestRun);
 
 // Get the status, artifacts, and analysis of a test run
-router.get('/:id/status', requireAuth, getTestRunStatus);
+router.get('/:id', requireAuth, getTestRun);
 // Get media (recordings, etc) for a test run
 router.get('/:id/media', requireAuth, getTestRunMedia);
 

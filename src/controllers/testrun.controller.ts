@@ -663,7 +663,7 @@ function buildPersonaContext(persona: any): string {
 } 
 
 // Polling endpoint to get the latest TestRun, artifacts, and analysis
-export const getTestRunStatus = async (req: Request, res: Response) => {
+export const getTestRun = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
@@ -679,7 +679,18 @@ export const getTestRunStatus = async (req: Request, res: Response) => {
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
     }
-    res.json(testRun);
+    // Only return the requested fields
+    const personaName = testRun.persona && typeof testRun.persona === 'object' && 'name' in testRun.persona ? (testRun.persona as any).name : undefined;
+    const recordings = (testRun.artifacts || []).filter((a: any) => a.type === 'recording');
+    res.json({
+      _id: testRun._id,
+      personaName,
+      status: testRun.status,
+      browserUseStatus: testRun.browserUseStatus,
+      stepsWithScreenshots: testRun.stepsWithScreenshots,
+      recordings,
+      analysis: testRun.analysis,
+    });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
