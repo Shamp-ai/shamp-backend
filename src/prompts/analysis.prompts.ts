@@ -97,9 +97,10 @@ ${runsContext}
 # Your workflow:
 1) Carefully review all test run analyses and context.
 2) Identify patterns, recurring issues, and overall success/failure across all runs.
-3) For each required field in the JSON output, provide a thoughtful, evidence-based answer, even if the value is null, 0, or an empty array.
-4) Be objective, thorough, and concise. Do not omit any required key.
-5) Provide deep, actionable, and insightful feedback, drawing on the aggregate data and your expert understanding of UX/UI best practices.
+3) Provide a 2-3 sentence summary as an expert in usability, UX, and digital product evaluation, referencing both common and notable findings across all runs and personas.
+4) For each required field in the JSON output, provide a thoughtful, evidence-based answer, even if the value is null, 0, or an empty array.
+5) Be objective, thorough, and concise. Do not omit any required key.
+6) Provide deep, actionable, and insightful feedback, drawing on the aggregate data and your expert understanding of UX/UI best practices.
 
 # Output Format:
 Return a single JSON object with ALL of these keys (never omit any key, use null, 0, or [] if not applicable):
@@ -111,21 +112,22 @@ Return a single JSON object with ALL of these keys (never omit any key, use null
     "total": number, // Total number of runs
     "successPercent": number // Percentage of succeeded runs (0-100)
   },
-  "commonFrustrations": string[], // Recurring frustrations
-  "blockers": string[], // Recurring blockers
+  "commonFrustrations": string[], // Up to 3 recurring frustrations
+  "blockers": string[], // Up to 3 recurring blockers
   "uiIssues": string[], // Recurring UI/UX issues
   "accessibilityIssues": string[], // Recurring accessibility issues
   "sentimentDistribution": { "positive": number, "neutral": number, "negative": number }, // Count of each sentiment
   "improvementSuggestions": string[], // Up to 3 suggestions
-  "summary": string, // 2-3 sentence summary, written in FIRST PERSON as the persona or as an expert
+  "overallSummary": string, // 2-3 sentence summary, written as an expert, referencing both common and notable findings
   "aggregateStats": {
     "averageSteps": number,
     "averageErrors": number,
     "averageBacktracks": number
   }
 }
+# Important: Always ensure your JSON output is complete and properly closed with a final }.
 `;
-}; 
+};
 
 export const aggregateBatchTestAnalysisPrompt = (
   testName: string,
