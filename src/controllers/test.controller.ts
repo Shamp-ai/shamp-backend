@@ -226,7 +226,7 @@ export const getTest = async (req: Request, res: Response) => {
       persona: test.persona ? { _id: (test.persona as any)._id, name: (test.persona as any).name } : null,
       successfulRuns,
       failedRuns,
-      analysis: test.analysis,
+      analysis: test.analysis?.sort((a,b)=> new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
       createdBy: creatorSafe,
       createdAt: test.createdAt,
       updatedAt: test.updatedAt,
