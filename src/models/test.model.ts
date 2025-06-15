@@ -38,8 +38,15 @@ const TestSchema: Schema = new Schema(
   { timestamps: true }
 );
 
-TestSchema.virtual('persona').get(function (this: any) {
-  return Array.isArray(this.personas) && this.personas.length > 0 ? this.personas[0] : undefined;
+TestSchema.virtual('persona', {
+  ref: 'Persona',
+  localField: 'personas',
+  foreignField: '_id',
+  justOne: true,
 });
+
+// Ensure virtuals are included when converting to JSON / Object
+TestSchema.set('toObject', { virtuals: true });
+TestSchema.set('toJSON', { virtuals: true });
 
 export default mongoose.model<ITest>("Test", TestSchema); 
