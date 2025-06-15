@@ -80,7 +80,14 @@ export const updateTest = async (req: Request, res: Response) => {
     if (name !== undefined) test.name = name;
     if (description !== undefined) test.description = description;
     if (project !== undefined) test.project = project;
-    if (persona !== undefined) test.persona = persona;
+    if (persona !== undefined) {
+      // If personas array does not exist, initialize it
+      if (!Array.isArray(test.personas)) test.personas = [];
+      // Remove if already present (to avoid duplicates)
+      test.personas = test.personas.filter((p: any) => String(p) !== String(persona));
+      // Unshift new persona to the front
+      test.personas.unshift(persona);
+    }
     await test.save();
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');

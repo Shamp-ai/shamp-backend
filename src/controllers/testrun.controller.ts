@@ -18,11 +18,20 @@ const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 export async function runBrowserUseTestRunCore({ testId, userId, personaId, io }: { testId: string, userId: string, personaId?: string, io: any }) {
     // Fetch test, project, persona
     const test = await Test.findById(testId);
-  if (!test) throw new Error("Test not found");
+    if (!test) throw new Error("Test not found");
     const project = await Project.findById(test.project);
-  if (!project) throw new Error("Project not found");
-    const persona = await Persona.findById(personaId || test.persona);
-  if (!persona) throw new Error("Persona not found");
+    if (!project) throw new Error("Project not found");
+    // Use the latest persona (first in array), fallback to test.persona for backward compatibility
+    let personaToUse = personaId;
+    if (!personaToUse) {
+      if (Array.isArray(test.personas) && test.personas.length > 0) {
+        personaToUse = String(test.personas[0]);
+      } else if (test.persona) {
+        personaToUse = String(test.persona);
+      }
+    }
+    const persona = await Persona.findById(personaToUse ? String(personaToUse) : undefined);
+    if (!persona) throw new Error("Persona not found");
 
   // Build task string
   let personaDesc = `${persona.name}`;
