@@ -76,14 +76,9 @@ export const updateTest = async (req: Request, res: Response) => {
     }
     const { name, description, project, persona } = req.body;
 
-    // Require description field for updates
-    if (description === undefined || description === "") {
-      return res.status(400).json({ error: "Description is required." });
-    }
-
+    // Allow partial updates: only update fields that are present
     if (name !== undefined) test.name = name;
-    // description guaranteed defined above
-    test.description = description;
+    if (description !== undefined) test.description = description;
     if (project !== undefined) test.project = project;
     if (persona !== undefined) test.persona = persona;
     await test.save();
