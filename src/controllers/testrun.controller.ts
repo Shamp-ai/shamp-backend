@@ -177,7 +177,7 @@ async function finalizeTestRun(
 ) {
   const TestRun = (await import('../models/testrun.model')).default;
   const { addMemory } = await import('../services/agentMemory.service');
-  const { analyzeTestRunOutput } = await import('../services/analysis.service');
+  const { analyzeTestRunOutput, analyzeTestOutputs } = await import('../services/analysis.service');
   const { getBrowserUseTask, getBrowserUseTaskScreenshots, getBrowserUseTaskMedia, getBrowserUseTaskStatus } = await import('../services/browseruse.service');
   const Artifact = (await import('../models/artifact.model')).default;
 
@@ -341,13 +341,25 @@ async function finalizeTestRun(
             testRun.status = 'succeeded';
             testRun.finishedAt = new Date();
             if (io) io.emit('testRun:finished', { testRunId: testRun._id });
-          } else if (analysis.success === 'partial' || analysis.success === 'no') {
+          } else if (analysis.success === 'no' || analysis.success === 'partial') {
             testRun.status = 'failed';
             testRun.finishedAt = new Date();
             if (io) io.emit('testRun:failed', { testRunId: testRun._id });
           }
         }
         await testRun.save();
+
+        // After saving the individual analysis, trigger an aggregate analysis for the whole test
+        try {
+          const aggregateResult = await analyzeTestOutputs(String(test._id));
+          // Notify front-end that aggregate analysis has been updated
+          if (io && test && test._id) {
+            io.emit('test:aggregateAnalysisUpdated', { _id: String(test._id), latestAnalysis: aggregateResult });
+          }
+        } catch (err) {
+          console.error('Aggregate analysis error:', err);
+        }
+
         analysisProcessed = true;
         if (io && test && test._id) {
           io.emit('test:updated', { _id: String(test._id) });

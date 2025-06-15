@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash, restoreTestFromTrash, duplicateTest, analyzeTestOutputs, getTestAnalysisHistory, getTestsCount, searchTests, getTestRunsForTest } from "../controllers/test.controller";
+import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash, restoreTestFromTrash, duplicateTest, getTestAnalysisHistory, getTestsCount, searchTests, getTestRunsForTest } from "../controllers/test.controller";
 import { requireAuth } from "../middleware/auth";
 
 const router = Router();
@@ -33,9 +33,6 @@ router.patch("/:id/restore", requireAuth, restoreTestFromTrash);
 
 // Duplicate a test
 router.post("/:id/duplicate", requireAuth, duplicateTest);
-
-// Analyze all test runs for a test (aggregate analysis)
-router.get("/:id/analyze-outputs", requireAuth, analyzeTestOutputs);
 
 // Get full analysis history for a test
 router.get("/:id/analysis-history", requireAuth, getTestAnalysisHistory);

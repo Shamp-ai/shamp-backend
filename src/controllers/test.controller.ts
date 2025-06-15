@@ -415,45 +415,6 @@ export const deleteTest = async (req: Request, res: Response) => {
   }
 };
 
-// Analyze all test runs for a test (aggregate analysis)
-export const analyzeTestOutputs = async (req: Request, res: Response) => {
-  try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
-    }
-    const { id } = req.params;
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const test = await Test.findById(id).populate('createdBy');
-    if (!test) return res.status(404).json({ error: "Test not found" });
-    const creator = test.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
-    }
-    if (!requestingUser.invitedBy) {
-      // Requester is admin
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      // Requester is member
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    }
-    const latestAnalysis = await analyzeTestOutputsService(id);
-    res.json(latestAnalysis);
-  } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
-  }
-};
-
 export const getTestAnalysisHistory = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user._id) {
