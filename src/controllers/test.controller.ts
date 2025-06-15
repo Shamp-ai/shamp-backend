@@ -2,9 +2,7 @@ import { Request, Response } from "express";
 import Test from "../models/test.model";
 import Project from "../models/project.model";
 import Persona from "../models/persona.model";
-import { analyzeTestOutputs as analyzeTestOutputsService } from '../services/analysis.service';
 import User from '../models/user.model';
-import BatchTest from '../models/batchTest.model';
 import TestRun from '../models/testrun.model';
 
 // Create a new test
@@ -32,7 +30,7 @@ export const createTest = async (req: Request, res: Response) => {
       name,
       description,
       project,
-      persona,
+      personas: [persona],
       createdBy: req.user._id,
     });
     // Emit Socket.IO event for real-time updates
@@ -358,7 +356,7 @@ export const duplicateTest = async (req: Request, res: Response) => {
       name: newName,
       description: original.description,
       project: original.project,
-      persona: original.persona,
+      personas: original.personas,
       createdBy: req.user._id,
     });
 
