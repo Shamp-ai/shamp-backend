@@ -194,7 +194,7 @@ export const getTest = async (req: Request, res: Response) => {
     const test = await Test.findById(req.params.id)
       .populate('createdBy')
       .populate('project', 'name')
-      .populate('persona', 'name');
+      .populate('personas', 'name');
     if (!test) return res.status(404).json({ error: "Test not found" });
     const creator = test.createdBy as any;
     let owningAdminId;
@@ -225,12 +225,16 @@ export const getTest = async (req: Request, res: Response) => {
       role: creator.role,
     } : null;
 
+    const personaNames = Array.isArray(test.personas)
+      ? (test.personas as any[]).map(p => p && p.name).filter(Boolean)
+      : [];
+
     const response = {
       _id: test._id,
       name: test.name,
       description: test.description,
       project: test.project ? { _id: (test.project as any)._id, name: (test.project as any).name } : null,
-      persona: test.persona ? { _id: (test.persona as any)._id, name: (test.persona as any).name } : null,
+      personaNames,
       successfulRuns,
       failedRuns,
       analysis: test.analysis?.sort((a,b)=> new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
