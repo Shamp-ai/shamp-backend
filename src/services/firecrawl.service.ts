@@ -26,7 +26,7 @@ export const TOP_UX_UI_URLS = [
 /**
  * Extract UX/UI best practices from a list of URLs using Firecrawl.
  * @param urls Array of URLs to extract from (defaults to TOP_UX_UI_URLS)
- * @returns Array of best practices: { title, description, quote, url }
+ * @returns Array of best practices: { title, content }
  */
 export async function extractUxUiBestPractices(urls: string[] = TOP_UX_UI_URLS) {
   const schema = {
@@ -38,12 +38,9 @@ export async function extractUxUiBestPractices(urls: string[] = TOP_UX_UI_URLS) 
           type: "object",
           properties: {
             title: { type: "string" },
-            description: { type: "string" },
-            quote: { type: "string" },
-            url: { type: "string" },
             content: { type: "string" }
           },
-          required: ["title", "description"]
+          required: ["title", "content"]
         }
       }
     },
@@ -51,7 +48,7 @@ export async function extractUxUiBestPractices(urls: string[] = TOP_UX_UI_URLS) 
   };
   const result = await app.extract(urls, { prompt: firecrawlUxUiBestPracticesPrompt, schema, enableWebSearch: true });
   if (result && (result as any).success && (result as any).data && (result as any).data.best_practices) {
-    const bestPractices = (result as any).data.best_practices;
+    const bestPractices = (result as any).data.best_practices as Array<{ title: string; content: string }>;
     // Delete old best practices only if extraction succeeded
     await UxUiBestPractice.deleteMany({});
     // Add each best practice to memory and collect the created docs

@@ -8,14 +8,11 @@ const openai = new OpenAI({ apiKey: OPENAI_API_KEY });
 /**
  * Add a best practice to memory with embedding
  */
-export async function addBestPracticeMemory({ title, description, quote, url, content }: {
+export async function addBestPracticeMemory({ title, content }: {
   title: string;
-  description: string;
-  quote?: string;
-  url?: string;
-  content?: string;
+  content: string;
 }) {
-  const text = `${title}\n${description}\n${quote || ''}\n${content || ''}`;
+  const text = `${title}\n${content}`;
   const embeddingRes = await openai.embeddings.create({
     model: EMBEDDING_MODEL,
     input: text,
@@ -23,9 +20,6 @@ export async function addBestPracticeMemory({ title, description, quote, url, co
   const embedding = embeddingRes.data[0].embedding;
   const doc = await UxUiBestPractice.create({
     title,
-    description,
-    quote,
-    url,
     content,
     embedding,
     timestamp: new Date(),
@@ -54,7 +48,7 @@ export async function searchBestPracticeMemories({ query, topK = 5 }: { query: s
       },
     },
     { $limit: topK },
-    { $project: { title: 1, description: 1, quote: 1, url: 1, content: 1, timestamp: 1, score: { $meta: 'searchScore' } } },
+    { $project: { title: 1, content: 1, timestamp: 1, score: { $meta: 'searchScore' } } },
   ];
   const results = await UxUiBestPractice.aggregate(pipeline).exec();
   return results;
