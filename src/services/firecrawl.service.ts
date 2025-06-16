@@ -2,6 +2,7 @@
 import FirecrawlApp from '@mendable/firecrawl-js';
 import { firecrawlUxUiBestPracticesPrompt } from '../prompts/firecrawl.prompts';
 import { Request, Response } from 'express';
+import { addBestPracticeMemory } from './firecrawlMemory.service';
 
 const FIRECRAWL_API_KEY = process.env.FIRECRAWL_API_KEY;
 if (!FIRECRAWL_API_KEY) throw new Error('FIRECRAWL_API_KEY is not set');
@@ -36,7 +37,6 @@ export async function extractUxUiBestPractices(urls: string[] = TOP_UX_UI_URLS) 
     required: ["title", "content"]
   };
   const result = await app.extract(urls, { prompt: firecrawlUxUiBestPracticesPrompt, schema, enableWebSearch: false });
-  console.log('Firecrawl raw result:', JSON.stringify(result, null, 2));
 
   let rawData: any = null;
   if (result && typeof result === 'object') {
@@ -46,7 +46,9 @@ export async function extractUxUiBestPractices(urls: string[] = TOP_UX_UI_URLS) 
   }
 
   if (rawData && typeof rawData === 'object' && rawData.title && rawData.content) {
-    return rawData;
+    // Save to DB
+    const saved = await addBestPracticeMemory({ title: rawData.title, content: rawData.content });
+    return saved;
   }
   if (result && (result as any).error) {
     throw new Error((result as any).error);
@@ -65,11 +67,11 @@ export async function extractBestPracticeFromUrl(url: string) {
   return await extractUxUiBestPractices([url]);
 }
 
-/** Express controller: GET /api/firecrawl/extract-single?url=https://… */
+/** Express controller: POST /api/firecrawl/extract-single { url } */
 export async function runExtractBestPracticeFromUrlController(req: Request, res: Response) {
-  const { url } = req.query;
+  const { url } = req.body;
   if (!url || typeof url !== 'string') {
-    return res.status(400).json({ error: 'Missing ?url parameter' });
+    return res.status(400).json({ error: 'Missing url in request body' });
   }
   try {
     const doc = await extractBestPracticeFromUrl(url);
