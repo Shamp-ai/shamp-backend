@@ -5,6 +5,7 @@ import {
   stopTestRun,
   pauseTestRun,
   resumeTestRun,
+  moveTestRunToTrash,
   deleteTestRun,
   getTestRun,
   getChatHistory,
@@ -28,6 +29,8 @@ router.post('/chat', requireAuth, chatWithAgent);
 router.patch('/:id/stop', requireAuth, stopTestRun);
 router.patch('/:id/pause', requireAuth, pauseTestRun);
 router.patch('/:id/resume', requireAuth, resumeTestRun);
+// Move a test run to trash (soft delete)
+router.patch('/:id/trash', requireAuth, moveTestRunToTrash);
 // Delete a test run
 router.delete('/:id', requireAuth, deleteTestRun);
 
