@@ -139,9 +139,10 @@ export const getTests = async (req: Request, res: Response) => {
     // Build detailed response objects for each accessible test
     const detailedTests = await Promise.all(accessibleTests.map(async (testDoc: any) => {
       // Compute run counts
-      const [successfulRuns, failedRuns] = await Promise.all([
+      const [successfulRuns, failedRuns, totalRuns] = await Promise.all([
         TestRun.countDocuments({ test: testDoc._id, status: 'succeeded' }),
         TestRun.countDocuments({ test: testDoc._id, status: 'failed' }),
+        TestRun.countDocuments({ test: testDoc._id }),
       ]);
 
       const creator = testDoc.createdBy as any;
@@ -158,6 +159,7 @@ export const getTests = async (req: Request, res: Response) => {
         persona: testDoc.persona ? { _id: (testDoc.persona as any)._id, name: (testDoc.persona as any).name } : null,
         successfulRuns,
         failedRuns,
+        totalRuns,
         analysis: testDoc.analysis,
         createdBy: creatorSafe,
         createdAt: testDoc.createdAt,
@@ -213,9 +215,10 @@ export const getTest = async (req: Request, res: Response) => {
       }
     }
     // Compute run counts
-    const [successfulRuns, failedRuns] = await Promise.all([
+    const [successfulRuns, failedRuns, totalRuns] = await Promise.all([
       TestRun.countDocuments({ test: req.params.id, status: 'succeeded' }),
       TestRun.countDocuments({ test: req.params.id, status: 'failed' }),
+      TestRun.countDocuments({ test: req.params.id }),
     ]);
 
     const creatorSafe = creator ? {
@@ -235,6 +238,7 @@ export const getTest = async (req: Request, res: Response) => {
       personaNames,
       successfulRuns,
       failedRuns,
+      totalRuns,
       analysis: test.analysis?.sort((a,b)=> new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
       createdBy: creatorSafe,
       createdAt: test.createdAt,
@@ -650,9 +654,10 @@ export const searchTests = async (req: Request, res: Response) => {
 
     // 5. Map to response schema with accurate run counts
     const resp = await Promise.all(paged.map(async (t) => {
-      const [successfulRuns, failedRuns] = await Promise.all([
+      const [successfulRuns, failedRuns, totalRuns] = await Promise.all([
         TestRun.countDocuments({ test: t._id, status: 'succeeded' }),
         TestRun.countDocuments({ test: t._id, status: 'failed' }),
+        TestRun.countDocuments({ test: t._id }),
       ]);
       return {
         _id: t._id,
@@ -667,6 +672,7 @@ export const searchTests = async (req: Request, res: Response) => {
         runsCount: successfulRuns + failedRuns,
         successfulRuns,
         failedRuns,
+        totalRuns,
         updatedAt: t.updatedAt,
         createdAt: t.createdAt,
       };
