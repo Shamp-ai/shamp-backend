@@ -13,7 +13,7 @@ import testScheduleRoutes from "./routes/testSchedule.routes";
 import testRunRoutes from "./routes/testRun.routes";
 import testRoutes from "./routes/test.routes";
 import cron from 'node-cron';
-import { extractUxUiBestPractices, runExtractUxUiBestPracticesController } from './services/firecrawl.service';
+import { extractUxUiBestPractices, runExtractUxUiBestPracticesController, runExtractBestPracticeFromUrlController } from './services/firecrawl.service';
 import batchPersonaRoutes from "./routes/batchPersona.routes";
 import batchTestRoutes from "./routes/batchTest.routes";
 import batchTestRunRoutes from "./routes/batchTestRun.routes";
@@ -61,8 +61,9 @@ app.use(cors({
   exposedHeaders: ['set-auth-token'],
 }));
 
-// Quick test route for extracting best practices
+// Quick test routes for Firecrawl
 app.post('/api/firecrawl/extract-best-practices', runExtractUxUiBestPracticesController);
+app.get('/api/firecrawl/extract-single', runExtractBestPracticeFromUrlController);
 
 app.get("/health", (_req: Request, res: Response) => {
   res.status(200).json({ status: "ok" });
