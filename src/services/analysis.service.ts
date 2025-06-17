@@ -46,18 +46,18 @@ export async function analyzeTestRunOutput(
     const completion = await openai.chat.completions.create({
       model: 'gpt-4.1',
       messages: [{ role: 'system', content: prompt }],
-      max_tokens: 700,
+      max_tokens: 1500,
       temperature: 0.3,
       response_format: { type: 'json_object' }
     });
     llmRaw = completion.choices[0].message.content || '';
-    llmAnalysis = safeJSONParse(llmRaw) ?? { raw: llmRaw };
+    llmAnalysis = JSON.parse(llmRaw);
   } catch (err) {
     try {
       const jsonStart = llmRaw.indexOf('{');
       const jsonEnd = llmRaw.lastIndexOf('}');
       if (jsonStart !== -1 && jsonEnd !== -1) {
-        llmAnalysis = safeJSONParse(llmRaw.slice(jsonStart, jsonEnd + 1)) ?? { raw: llmRaw };
+        llmAnalysis = JSON.parse(llmRaw.slice(jsonStart, jsonEnd + 1));
       } else {
         llmAnalysis = { raw: llmRaw };
       }
@@ -112,7 +112,7 @@ export async function analyzeTestOutputs(testId: string) {
     const completion = await openai.chat.completions.create({
       model: 'gpt-4.1',
       messages: [{ role: 'system', content: prompt }],
-      max_tokens: 700,
+      max_tokens: 1500,
       temperature: 0.3,
       response_format: { type: 'json_object' }
     });
@@ -197,7 +197,7 @@ export async function analyzeBatchTestOutputs(batchTestId: string) {
     const completion = await openai.chat.completions.create({
       model: 'gpt-4.1',
       messages: [{ role: 'system', content: prompt }],
-      max_tokens: 900,
+      max_tokens: 1500,
       temperature: 0.3,
       response_format: { type: 'json_object' }
     });
@@ -231,12 +231,4 @@ export async function analyzeBatchTestOutputs(batchTestId: string) {
   }
   await batchTest.save();
   return batchTest.analysis[batchTest.analysis.length - 1];
-}
-
-function safeJSONParse(str: string): any {
-  try {
-    return JSON.parse(str);
-  } catch {
-    return undefined;
-  }
 } 
