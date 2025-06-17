@@ -51,13 +51,13 @@ export async function analyzeTestRunOutput(
       response_format: { type: 'json_object' }
     });
     llmRaw = completion.choices[0].message.content || '';
-    llmAnalysis = JSON.parse(llmRaw);
+    llmAnalysis = safeJSONParse(llmRaw) ?? { raw: llmRaw };
   } catch (err) {
     try {
       const jsonStart = llmRaw.indexOf('{');
       const jsonEnd = llmRaw.lastIndexOf('}');
       if (jsonStart !== -1 && jsonEnd !== -1) {
-        llmAnalysis = JSON.parse(llmRaw.slice(jsonStart, jsonEnd + 1));
+        llmAnalysis = safeJSONParse(llmRaw.slice(jsonStart, jsonEnd + 1)) ?? { raw: llmRaw };
       } else {
         llmAnalysis = { raw: llmRaw };
       }
@@ -231,4 +231,12 @@ export async function analyzeBatchTestOutputs(batchTestId: string) {
   }
   await batchTest.save();
   return batchTest.analysis[batchTest.analysis.length - 1];
+}
+
+function safeJSONParse(str: string): any {
+  try {
+    return JSON.parse(str);
+  } catch {
+    return undefined;
+  }
 } 

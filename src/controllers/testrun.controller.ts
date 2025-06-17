@@ -203,7 +203,7 @@ async function finalizeTestRun(
   }
   testRun.status = 'running';
   testRun.browserUseStatus = 'running';
-  await testRun.save();
+  if(!(await safeSave(testRun))) return;
 
   let polling = true;
   let pollInterval = 5000; // 5 seconds
@@ -222,7 +222,7 @@ async function finalizeTestRun(
       status = 'unknown';
     }
     testRun.browserUseStatus = status;
-    await testRun.save();
+    if(!(await safeSave(testRun))) return;
     testRun = await TestRun.findById(testRunId);
     if (!testRun) { return; }
 
@@ -257,20 +257,20 @@ async function finalizeTestRun(
           } catch (err) {}
         }
       }
-      await testRun.save();
+      if(!(await safeSave(testRun))) return;
 
-      // --- Steps ---
+      // --- Steps processing ---
       let steps = [];
       try {
         const taskDetails = await getBrowserUseTask(testRun.browserUseTaskId ?? '');
         if (taskDetails && Array.isArray(taskDetails.steps)) {
           steps = taskDetails.steps;
         }
-      } catch (err) {
-        steps = [];
-      }
-      // Save new step artifacts and addMemory for each
+      } catch {}
+
+      // Fetch existing screenshot artifacts just once to align indexes
       const screenshotsArr = await Artifact.find({ testRun: testRun._id, type: 'screenshot' });
+
       for (let i = 0; i < steps.length; i++) {
         const step = steps[i];
         const stepHash = JSON.stringify(step);
@@ -279,16 +279,16 @@ async function finalizeTestRun(
           try {
             const artifact = await Artifact.create({
               testRun: testRun._id,
-              type: "step",
+              type: 'step',
               metadata: step,
               url: screenshotUrl,
               createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
-              source: "browseruse",
+              source: 'browseruse',
             });
             testRun.artifacts.push(artifact._id);
             if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
             lastStepHashes.add(stepHash);
-            // Add step memory
+            // Memory
             const stepText = step && step.evaluation_previous_goal ? step.evaluation_previous_goal : '';
             if (stepText) {
               await addMemory({
@@ -300,7 +300,7 @@ async function finalizeTestRun(
                 timestamp: new Date(),
               });
             }
-          } catch (err) {}
+          } catch {}
         }
         stepsWithScreenshots[i] = {
           step,
@@ -308,7 +308,7 @@ async function finalizeTestRun(
         };
       }
       testRun.stepsWithScreenshots = stepsWithScreenshots;
-      await testRun.save();
+      if(!(await safeSave(testRun))) return;
     }
 
     // --- If status is 'finished', analyze output ---
@@ -354,7 +354,7 @@ async function finalizeTestRun(
           testRun.finishedAt = new Date();
           if (io) io.emit('testRun:finished', { testRunId: testRun._id });
         }
-        await testRun.save();
+        if(!(await safeSave(testRun))) return;
 
         // After saving the individual analysis, trigger an aggregate analysis for the whole test
         try {
@@ -411,10 +411,10 @@ async function finalizeTestRun(
           testRun.finishedAt = new Date();
         }
         // Preserve existing status (typically 'cancelled') and do not emit a failure event
-        await testRun.save();
+        if(!(await safeSave(testRun))) return;
       }
       testRun.browserUseStatus = 'stopped';
-      await testRun.save();
+      if(!(await safeSave(testRun))) return;
       if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
       polling = false;
       break;
@@ -423,6 +423,12 @@ async function finalizeTestRun(
     // Wait before next poll
     await new Promise(resolve => setTimeout(resolve, pollInterval));
   }
+}
+
+async function safeSave(run:any){
+  try{ await run.save(); }
+  catch(err:any){ if(err?.name==='DocumentNotFoundError'){ return false;} throw err; }
+  return true;
 }
 
 export const chatWithAgent = async (req: Request, res: Response) => {
