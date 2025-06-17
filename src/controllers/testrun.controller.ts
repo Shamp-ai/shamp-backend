@@ -166,11 +166,14 @@ export const startTestRun = async (req: Request, res: Response) => {
     }
     const io = req.app.get('io');
     const testRun = await runBrowserUseTestRunCore({ testId, userId: req.user._id, io });
+    // Attach personaName for immediate UI display
+    const personaDoc = await Persona.findById(testRun.persona, 'name');
+    const testRunPayload = { ...testRun.toObject(), personaName: personaDoc?.name || undefined };
     // Emit Socket.IO event for real-time updates
     if (io) {
-      io.emit('testRun:started', { testRun });
+      io.emit('testRun:started', { testRun: testRunPayload });
     }
-    return res.status(201).json({ testRun, message: 'Test started. Results will be available when the task is finished.' });
+    return res.status(201).json({ testRun: testRunPayload, message: 'Test started. Results will be available when the task is finished.' });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
