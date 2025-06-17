@@ -32,7 +32,7 @@ export async function analyzeTestRunOutput(
   let bestPractices: any[] = [];
   try {
     const query = personaContext ? `${personaContext}\n${agentOutput}` : agentOutput;
-    bestPractices = await searchBestPracticeMemories({ query, topK: 5 });
+    bestPractices = await searchBestPracticeMemories({ query, topK: 3 });
   } catch (err) {
     bestPractices = [];
   }
