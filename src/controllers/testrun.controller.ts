@@ -642,6 +642,23 @@ export const deleteTestRun = async (req: Request, res: Response) => {
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    // If task is still running, stop it first
+    if (testRun.browserUseTaskId) {
+      try {
+        let status = testRun.browserUseStatus;
+        if (!status || status === 'running') {
+          const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId);
+          if (statusData && typeof statusData === 'object' && 'status' in statusData) {
+            // @ts-ignore
+            status = statusData.status as string;
+          }
+        }
+        if (status === 'running') {
+          await stopBrowserUseTask(testRun.browserUseTaskId);
+        }
+      } catch {}
+    }
+
     // Delete all artifacts associated with this test run
     const Artifact = (await import('../models/artifact.model')).default;
     await Artifact.deleteMany({ testRun: testRun._id });
@@ -649,7 +666,7 @@ export const deleteTestRun = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('testRun:deleted', { _id: id });
+      io.emit('testRun:deleted', { testRunId: id });
     }
     res.json({ success: true });
   } catch (err) {
@@ -758,12 +775,24 @@ export const pauseTestRun = async (req: Request, res: Response) => {
     }
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
     await pauseBrowserUseTask(testRun.browserUseTaskId);
-    testRun.status = 'cancelled'; // Use 'cancelled' for paused (no explicit paused status)
+
+    // Fetch latest Browser-Use status after pausing
+    let buStatus = 'paused';
+    try {
+      const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId);
+      if (statusData && typeof statusData === 'object' && 'status' in statusData) {
+        // @ts-ignore
+        buStatus = statusData.status as string;
+      }
+    } catch {}
+
+    testRun.status = 'paused';
+    testRun.browserUseStatus = buStatus;
     await testRun.save();
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('testRun:paused', { _id: testRun._id });
+      io.emit('testRun:paused', { testRunId: testRun._id });
     }
     res.json({ success: true, testRun });
   } catch (err) {
@@ -785,12 +814,24 @@ export const resumeTestRun = async (req: Request, res: Response) => {
     }
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
     await resumeBrowserUseTask(testRun.browserUseTaskId);
+
+    // Fetch current Browser-Use status after resume
+    let buStatus = 'running';
+    try {
+      const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId);
+      if (statusData && typeof statusData === 'object' && 'status' in statusData) {
+        // @ts-ignore
+        buStatus = statusData.status as string;
+      }
+    } catch {}
+
     testRun.status = 'running';
+    testRun.browserUseStatus = buStatus;
     await testRun.save();
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('testRun:resumed', { _id: testRun._id });
+      io.emit('testRun:resumed', { testRunId: testRun._id });
     }
     res.json({ success: true, testRun });
   } catch (err) {
