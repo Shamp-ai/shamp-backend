@@ -374,6 +374,14 @@ async function finalizeTestRun(
         if (io && test && test._id) {
           io.emit('test:updated', { _id: String(test._id) });
         }
+      } else {
+        // No output to analyze: treat as cancelled
+        testRun.status = 'cancelled';
+        testRun.finishedAt = new Date();
+        if(!(await safeSave(testRun))) return;
+        if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
+        polling = false;
+        break;
       }
     }
 
