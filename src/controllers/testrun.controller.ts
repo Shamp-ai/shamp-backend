@@ -418,11 +418,16 @@ async function finalizeTestRun(
       const hasScreenshots = await Artifact.exists({ testRun: testRun._id, type: 'screenshot' });
       const hasSteps = await Artifact.exists({ testRun: testRun._id, type: 'step' });
       const hasAnalysis = !!testRun.analysis;
+
+      // If the task stopped on its own while still marked as 'running', treat it as cancelled
+      if (testRun.status === 'running') {
+        testRun.status = 'cancelled';
+      }
+
       if (!hasScreenshots && !hasSteps && !hasAnalysis) {
         if (!testRun.finishedAt) {
           testRun.finishedAt = new Date();
         }
-        // Preserve existing status (typically 'cancelled') and do not emit a failure event
         if(!(await safeSave(testRun))) return;
       }
       testRun.browserUseStatus = 'stopped';
