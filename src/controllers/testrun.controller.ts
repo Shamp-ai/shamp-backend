@@ -348,13 +348,11 @@ async function finalizeTestRun(
         if (analysis && typeof analysis.success === 'string') {
           if (analysis.success === 'yes') {
             testRun.status = 'succeeded';
-            testRun.finishedAt = new Date();
-            if (io) io.emit('testRun:finished', { testRunId: testRun._id });
           } else if (analysis.success === 'no' || analysis.success === 'partial') {
             testRun.status = 'failed';
-            testRun.finishedAt = new Date();
-            if (io) io.emit('testRun:failed', { testRunId: testRun._id });
           }
+          testRun.finishedAt = new Date();
+          if (io) io.emit('testRun:finished', { testRunId: testRun._id });
         }
         await testRun.save();
 
@@ -409,25 +407,15 @@ async function finalizeTestRun(
       const hasSteps = await Artifact.exists({ testRun: testRun._id, type: 'step' });
       const hasAnalysis = !!testRun.analysis;
       if (!hasScreenshots && !hasSteps && !hasAnalysis) {
-        testRun.status = 'failed';
-        testRun.finishedAt = new Date();
+        if (!testRun.finishedAt) {
+          testRun.finishedAt = new Date();
+        }
+        // Preserve existing status (typically 'cancelled') and do not emit a failure event
         await testRun.save();
-        if (io) io.emit('testRun:failed', { testRunId: testRun._id });
       }
       testRun.browserUseStatus = 'stopped';
       await testRun.save();
       if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
-      polling = false;
-      break;
-    }
-
-    // --- If status is 'failed' or 'cancelled', update and break ---
-    if (status === 'failed' || status === 'cancelled') {
-      testRun.status = status;
-      testRun.browserUseStatus = status;
-      testRun.finishedAt = new Date();
-      await testRun.save();
-      if (io) io.emit('testRun:failed', { testRunId: testRun._id });
       polling = false;
       break;
     }
