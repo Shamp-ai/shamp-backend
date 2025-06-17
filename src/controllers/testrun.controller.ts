@@ -1015,3 +1015,27 @@ export const getTestRunMedia = async (req: Request, res: Response) => {
     res.status(500).json({ error: (err as Error).message });
   }
 };
+
+export const restoreTestRunFromTrash = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const testRun = await TestRun.findById(req.params.id).populate({ path: 'test', populate: { path: 'createdBy' } });
+    if (!testRun) return res.status(404).json({ error: "Test run not found" });
+    const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    testRun.trashed = false;
+    await testRun.save();
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('testRun:restored', { testRun });
+    }
+    res.json({ message: "Test run restored from trash", testRun });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};

@@ -11,7 +11,8 @@ import {
   getChatHistory,
   getSuccessfulTestRunsCount,
   getFailedTestRunsCount,
-  getTestRunMedia
+  getTestRunMedia,
+  restoreTestRunFromTrash
 } from '../controllers/testrun.controller';
 import { requireAuth } from '../middleware/auth';
 
@@ -41,5 +42,8 @@ router.get('/:id/media', requireAuth, getTestRunMedia);
 
 // Get chat history for a test or test run
 router.get('/chat/history', requireAuth, getChatHistory);
+
+// Restore a test run from trash
+router.patch('/:id/restore', requireAuth, restoreTestRunFromTrash);
 
 export default router; 
