@@ -718,13 +718,25 @@ export const stopTestRun = async (req: Request, res: Response) => {
     }
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
     await stopBrowserUseTask(testRun.browserUseTaskId);
+
+    // Fetch latest Browser-Use status after stopping
+    let buStatus = 'stopped';
+    try {
+      const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId);
+      if (statusData && typeof statusData === 'object' && 'status' in statusData) {
+        // @ts-ignore
+        buStatus = statusData.status as string;
+      }
+    } catch {}
+
     testRun.status = 'cancelled'; // Use 'cancelled' for stopped
+    testRun.browserUseStatus = buStatus;
     testRun.finishedAt = new Date();
     await testRun.save();
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('testRun:stopped', { _id: testRun._id });
+      io.emit('testRun:stopped', { testRunId: testRun._id });
     }
     res.json({ success: true, testRun });
   } catch (err) {
