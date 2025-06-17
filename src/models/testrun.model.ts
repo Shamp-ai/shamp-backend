@@ -52,7 +52,7 @@ const TestRunSchema: Schema = new Schema(
     browserUseOutput: { type: String },
     browserUseSteps: { type: [Schema.Types.Mixed] },
     browserUseBrowserData: { type: Schema.Types.Mixed },
-    browserUseStatus: { type: String },
+    browserUseStatus: { type: String, enum: ["running", "paused", "finished", "stopped"] },
     browserUseCreatedAt: { type: Date },
     browserUseFinishedAt: { type: Date },
     stepsWithScreenshots: { type: [Schema.Types.Mixed] },
