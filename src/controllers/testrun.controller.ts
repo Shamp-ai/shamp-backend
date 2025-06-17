@@ -371,8 +371,9 @@ async function finalizeTestRun(
         }
 
         analysisProcessed = true;
-        if (io && test && test._id) {
-          io.emit('test:updated', { _id: String(test._id) });
+        if (io && test) {
+          // Emit the full test document so the frontend keeps its cached metadata (name, etc.)
+          io.emit('test:updated', test);
         }
       } else {
         // No output to analyze: treat as cancelled
