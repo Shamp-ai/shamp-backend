@@ -362,7 +362,7 @@ async function finalizeTestRun(
         // After saving the individual analysis, trigger an aggregate analysis for the whole test
         try {
           const aggregateResult = await analyzeTestOutputs(String(test._id));
-          // Notify front-end that aggregate analysis has been updated
+          // Notify front-end that aggregate analysis has been updated (light payload)
           if (io && test && test._id) {
             io.emit('test:aggregateAnalysisUpdated', { _id: String(test._id), latestAnalysis: aggregateResult });
           }
@@ -372,8 +372,16 @@ async function finalizeTestRun(
 
         analysisProcessed = true;
         if (io && test) {
-          // Emit the full test document so the frontend keeps its cached metadata (name, etc.)
-          io.emit('test:updated', test);
+          // Re-fetch the updated test so it includes the newly saved analysis array
+          try {
+            const UpdatedTestModel = (await import('../models/test.model')).default;
+            const freshTest = await UpdatedTestModel.findById(test._id);
+            if (io && freshTest) {
+              io.emit('test:updated', freshTest);
+            }
+          } catch {
+            if (io) io.emit('test:updated', test);
+          }
         }
       } else {
         // No output to analyze: treat as cancelled
