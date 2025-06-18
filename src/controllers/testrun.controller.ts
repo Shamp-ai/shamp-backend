@@ -766,7 +766,10 @@ export const stopTestRun = async (req: Request, res: Response) => {
     if (io) {
       io.emit('testRun:stopped', { testRunId: testRun._id });
     }
-    res.json({ success: true, testRun });
+    res.json({
+      status: testRun.status,
+      browserUseStatus: testRun.browserUseStatus,
+    });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -805,7 +808,10 @@ export const pauseTestRun = async (req: Request, res: Response) => {
     if (io) {
       io.emit('testRun:paused', { testRunId: testRun._id });
     }
-    res.json({ success: true, testRun });
+    res.json({
+      status: testRun.status,
+      browserUseStatus: testRun.browserUseStatus,
+    });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -844,7 +850,10 @@ export const resumeTestRun = async (req: Request, res: Response) => {
     if (io) {
       io.emit('testRun:resumed', { testRunId: testRun._id });
     }
-    res.json({ success: true, testRun });
+    res.json({
+      status: testRun.status,
+      browserUseStatus: testRun.browserUseStatus,
+    });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
