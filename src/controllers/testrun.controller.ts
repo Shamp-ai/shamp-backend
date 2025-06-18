@@ -735,6 +735,7 @@ export const getTestRun = async (req: Request, res: Response) => {
       personaName,
       status: testRun.status,
       browserUseStatus: testRun.browserUseStatus,
+      browserUseTaskId: testRun.browserUseTaskId,
       stepsWithScreenshots: testRun.stepsWithScreenshots,
       recordings,
       analysis: testRun.analysis,
