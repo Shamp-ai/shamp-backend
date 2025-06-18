@@ -109,17 +109,30 @@ export async function getBrowserUseTaskMedia(taskId: string) {
 
 // Stop a running task (correct endpoint)
 export async function stopBrowserUseTask(taskId: string) {
-  return axios.put(`${BASE_URL}/task/${taskId}/stop`, {}, { headers: getHeaders() });
+  // API expects task_id in query string. No JSON body required.
+  return axios.put(
+    `${BASE_URL}/stop-task?task_id=${encodeURIComponent(taskId)}`,
+    null,
+    { headers: getHeaders() }
+  );
 }
 
 // Pause a running task (correct endpoint)
 export async function pauseBrowserUseTask(taskId: string) {
-  return axios.put(`${BASE_URL}/task/${taskId}/pause`, {}, { headers: getHeaders() });
+  return axios.put(
+    `${BASE_URL}/pause-task?task_id=${encodeURIComponent(taskId)}`,
+    null,
+    { headers: getHeaders() }
+  );
 }
 
 // Resume a paused task (correct endpoint)
 export async function resumeBrowserUseTask(taskId: string) {
-  return axios.put(`${BASE_URL}/task/${taskId}/resume`, {}, { headers: getHeaders() });
+  return axios.put(
+    `${BASE_URL}/resume-task?task_id=${encodeURIComponent(taskId)}`,
+    null,
+    { headers: getHeaders() }
+  );
 }
 
 // You can add more functions for other endpoints as needed (e.g., scheduling, etc.) 
