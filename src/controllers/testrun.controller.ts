@@ -335,6 +335,11 @@ async function finalizeTestRun(
           });
           resultMemoryAdded = true;
         }
+        // Persist raw output
+        testRun.browserUseOutput = typeof taskDetails.output === 'string'
+          ? taskDetails.output
+          : JSON.stringify(taskDetails.output);
+
         // Analyze
         const stepArtifacts = await Artifact.find({ testRun: testRun._id, type: 'step' });
         const personaContext = buildPersonaContext(persona);
@@ -733,6 +738,7 @@ export const getTestRun = async (req: Request, res: Response) => {
       stepsWithScreenshots: testRun.stepsWithScreenshots,
       recordings,
       analysis: testRun.analysis,
+      browserUseOutput: testRun.browserUseOutput,
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
