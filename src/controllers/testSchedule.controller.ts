@@ -261,4 +261,53 @@ export const cancelRecurringSchedule = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+// List all schedules (recurring) for the requesting admin group (trashed = false)
+export const getAdminGroupSchedules = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+
+    // Determine admin group id
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+
+    // Fetch non-trashed schedules with test & persona populated
+    const schedules = await TestSchedule.find({ trashed: { $ne: true } })
+      .populate({ path: 'test', select: 'name createdBy trashed' })
+      .populate({ path: 'persona', select: 'name' });
+
+    const result: Array<{ _id: string; testId: string; testName: string; personaName?: string; nextRun: Date }> = [];
+
+    for (const sch of schedules) {
+      const t: any = sch.test;
+      if (!t || t.trashed) continue;
+
+      // admin group match
+      const creator: any = t.createdBy;
+      const owningAdminId = creator && creator.invitedBy ? creator.invitedBy.toString() : creator?._id?.toString();
+      if (owningAdminId !== adminId) continue;
+
+      result.push({
+        _id: sch._id.toString(),
+        testId: t._id.toString(),
+        testName: t.name,
+        personaName: (sch as any).persona?.name,
+        nextRun: sch.nextRun,
+      });
+    }
+
+    // Sort by nextRun ascending
+    result.sort((a,b)=> a.nextRun.getTime() - b.nextRun.getTime());
+
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 

@@ -8,11 +8,15 @@ import {
   updateScheduledTestRun,
   deleteScheduledTestRun,
   cancelScheduledTestRun,
-  cancelRecurringSchedule
+  cancelRecurringSchedule,
+  getAdminGroupSchedules
 } from '../controllers/testSchedule.controller';
 import { requireAuth } from '../middleware/auth';
 
 const router = express.Router();
+
+// List all schedules for admin group
+router.get('/', requireAuth, getAdminGroupSchedules);
 
 // One-off scheduled test runs
 router.post('/schedule', requireAuth, scheduleTestRun);
