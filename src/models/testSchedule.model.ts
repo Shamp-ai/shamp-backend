@@ -7,6 +7,7 @@ export interface ITestSchedule extends Document {
   nextRun: Date;
   active: boolean;
   createdBy: mongoose.Types.ObjectId;
+  trashed?: boolean;
 }
 
 const TestScheduleSchema = new Schema({
@@ -16,6 +17,7 @@ const TestScheduleSchema = new Schema({
   nextRun: { type: Date, required: true },
   active: { type: Boolean, default: true },
   createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  trashed: { type: Boolean, default: false },
 }, { timestamps: true });
 
 export default mongoose.model<ITestSchedule>("TestSchedule", TestScheduleSchema); 
