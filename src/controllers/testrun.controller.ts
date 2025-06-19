@@ -729,10 +729,12 @@ export const getTestRun = async (req: Request, res: Response) => {
     }
     // Only return the requested fields
     const personaName = testRun.persona && typeof testRun.persona === 'object' && 'name' in testRun.persona ? (testRun.persona as any).name : undefined;
+    const personaAvatarUrl = testRun.persona && typeof testRun.persona === 'object' && 'avatarUrl' in testRun.persona ? (testRun.persona as any).avatarUrl : undefined;
     const recordings = (testRun.artifacts || []).filter((a: any) => a.type === 'recording');
     res.json({
       _id: testRun._id,
       personaName,
+      personaAvatarUrl,
       status: testRun.status,
       browserUseStatus: testRun.browserUseStatus,
       browserUseTaskId: testRun.browserUseTaskId,
