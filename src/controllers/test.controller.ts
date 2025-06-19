@@ -226,9 +226,10 @@ export const getTest = async (req: Request, res: Response) => {
       role: creator.role,
     } : null;
 
-    const personaNames = Array.isArray(test.personas)
-      ? (test.personas as any[]).map(p => p && p.name).filter(Boolean)
+    const personasArr = Array.isArray(test.personas)
+      ? (test.personas as any[]).map(p => p && ({ _id: p._id, name: p.name })).filter(Boolean)
       : [];
+    const personaNames = personasArr.map(p => p.name);
 
     const response = {
       _id: test._id,
@@ -236,6 +237,7 @@ export const getTest = async (req: Request, res: Response) => {
       description: test.description,
       project: test.project ? { _id: (test.project as any)._id, name: (test.project as any).name } : null,
       personaNames,
+      personas: personasArr,
       successfulRuns,
       failedRuns,
       totalRuns,
