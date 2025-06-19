@@ -9,7 +9,9 @@ import {
   deleteScheduledTestRun,
   cancelScheduledTestRun,
   cancelRecurringSchedule,
-  getAdminGroupSchedules
+  getAdminGroupSchedules,
+  moveScheduleToTrash,
+  restoreScheduleFromTrash
 } from '../controllers/testSchedule.controller';
 import { requireAuth } from '../middleware/auth';
 
@@ -33,5 +35,9 @@ router.get('/recurring', requireAuth, getRecurringSchedules);
 router.patch('/schedule/:id/cancel', requireAuth, cancelScheduledTestRun);
 // Cancel a recurring schedule
 router.patch('/recurring/:id/cancel', requireAuth, cancelRecurringSchedule);
+
+// Trash & restore
+router.patch('/:id/trash', requireAuth, moveScheduleToTrash);
+router.patch('/:id/restore', requireAuth, restoreScheduleFromTrash);
 
 export default router; 

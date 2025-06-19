@@ -310,4 +310,42 @@ export const getAdminGroupSchedules = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+// Move a schedule to trash (soft delete)
+export const moveScheduleToTrash = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const schedule = await TestSchedule.findById(req.params.id);
+    if (!schedule) return res.status(404).json({ error: "Schedule not found" });
+    const allowed = await checkTestScheduleAdminGroup(schedule.test.toString(), req.user._id.toString());
+    if (!allowed) return res.status(403).json({ error: "Forbidden" });
+
+    schedule.trashed = true;
+    await schedule.save();
+    res.json({ message: "Schedule moved to trash", schedule });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Restore schedule from trash
+export const restoreScheduleFromTrash = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const schedule = await TestSchedule.findById(req.params.id);
+    if (!schedule) return res.status(404).json({ error: "Schedule not found" });
+    const allowed = await checkTestScheduleAdminGroup(schedule.test.toString(), req.user._id.toString());
+    if (!allowed) return res.status(403).json({ error: "Forbidden" });
+
+    schedule.trashed = false;
+    await schedule.save();
+    res.json({ message: "Schedule restored", schedule });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 
