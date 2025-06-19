@@ -740,6 +740,9 @@ export const getTestRun = async (req: Request, res: Response) => {
       recordings,
       analysis: testRun.analysis,
       browserUseOutput: testRun.browserUseOutput,
+      test: (typeof testRun.test === 'object' && testRun.test && '_id' in testRun.test)
+        ? String((testRun.test as any)._id)
+        : String(testRun.test as any),
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
