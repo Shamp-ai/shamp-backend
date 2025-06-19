@@ -5,9 +5,6 @@ import Persona from '../models/persona.model';
 import cronParser from 'cron-parser';
 import TestRun from '../models/testrun.model';
 import User from '../models/user.model';
-import NodeCache from 'node-cache';
-
-const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
 async function checkTestScheduleAdminGroup(testId: string, userId: string) {
   const test = await Test.findById(testId).populate('createdBy');
@@ -37,12 +34,6 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
     }
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
-    }
-    // Invalidate cache for this admin group
-    const requestingUser = await User.findById(req.user._id);
-    if (requestingUser) {
-      const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-      cache.del(`recurringSchedules:${adminId}`);
     }
     const allowed = await checkTestScheduleAdminGroup(testId, req.user._id.toString());
     if (!allowed) {
@@ -79,12 +70,6 @@ export const updateRecurringSchedule = async (req: Request, res: Response) => {
     const { recurrenceRule, active } = req.body;
     const schedule = await TestSchedule.findById(id);
     if (!schedule) return res.status(404).json({ error: "Schedule not found" });
-    // Invalidate cache for this admin group
-    const requestingUser = await User.findById(req.user._id);
-    if (requestingUser) {
-      const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-      cache.del(`recurringSchedules:${adminId}`);
-    }
     const allowed = await checkTestScheduleAdminGroup(schedule.test.toString(), req.user._id.toString());
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
@@ -110,12 +95,6 @@ export const deleteRecurringSchedule = async (req: Request, res: Response) => {
     const { id } = req.params;
     const schedule = await TestSchedule.findById(id);
     if (!schedule) return res.status(404).json({ error: "Schedule not found" });
-    // Invalidate cache for this admin group
-    const requestingUser = await User.findById(req.user._id);
-    if (requestingUser) {
-      const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-      cache.del(`recurringSchedules:${adminId}`);
-    }
     const allowed = await checkTestScheduleAdminGroup(schedule.test.toString(), req.user._id.toString());
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
@@ -136,12 +115,6 @@ export const getRecurringSchedules = async (req: Request, res: Response) => {
     const requestingUser = await User.findById(req.user._id);
     if (!requestingUser) {
       return res.status(401).json({ error: "User not found" });
-    }
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    const cacheKey = `recurringSchedules:${adminId}`;
-    const cached = cache.get(cacheKey);
-    if (cached) {
-      return res.json(cached);
     }
     const { testId, createdBy } = req.query;
     const filter: any = {};
@@ -170,7 +143,6 @@ export const getRecurringSchedules = async (req: Request, res: Response) => {
         }
       }
     }
-    cache.set(cacheKey, accessibleSchedules);
     res.json(accessibleSchedules);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
