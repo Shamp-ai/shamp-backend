@@ -62,25 +62,20 @@ export async function searchMemories({ testId, testRunId, query, topK = 5 }: {
   });
   const embedding = embeddingRes.data[0].embedding;
   const col = await getCollection();
-  // Build filter
-  const filter: any = {};
-  if (testId) filter.testId = testId;
-  if (testRunId) filter.testRunId = testRunId;
-  // MongoDB Atlas Vector Search aggregation
+
+  const vectorStage: any = {
+    index: 'agent_memories',
+    path: 'embedding',
+    queryVector: embedding,
+    numCandidates: topK * 5,
+    limit: topK,
+  };
+
   const pipeline = [
-    { $search: {
-        index: 'agent_memories', // or your vector index name
-        knnBeta: {
-          vector: embedding,
-          path: 'embedding',
-          k: topK,
-          filter,
-        },
-      },
-    },
-    { $limit: topK },
-    { $project: { text: 1, type: 1, timestamp: 1, score: { $meta: 'searchScore' } } },
+    { $vectorSearch: vectorStage },
+    { $project: { text: 1, type: 1, timestamp: 1, score: { $meta: 'vectorSearchScore' } } },
   ];
+
   const results = await col.aggregate(pipeline).toArray();
   return results;
 }
