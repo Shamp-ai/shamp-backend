@@ -68,17 +68,43 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
       if (io) io.emit('test:updated', test);
     }
 
-    // Emit schedule:created for frontend list
+    // Build friendly payload
+    const friendlyCron = (rule: string): string => {
+      const parts = rule.trim().split(/\s+/);
+      if (parts.length !== 5) return rule;
+      const [minStr, hrStr, domStr, , dowStr] = parts;
+      const min = parseInt(minStr, 10);
+      const hr = parseInt(hrStr, 10);
+      const time = `${String(hr).padStart(2, "0")}:${String(min).padStart(2, "0")} UTC`;
+      const ordinal = (n:number)=>{const s=["th","st","nd","rd"],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0]);};
+      if(domStr==='*' && dowStr==='*') return `Daily at ${time}`;
+      if(domStr==='*' && dowStr!=='*'){
+        const dayNames=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+        const dow=parseInt(dowStr,10);
+        return `Weekly on ${dayNames[dow]??'Day '+dow} at ${time}`;
+      }
+      if(domStr!=='*' && dowStr==='*'){
+        const dom=parseInt(domStr,10);
+        return `Monthly on the ${ordinal(dom)} at ${time}`;
+      }
+      return rule;
+    };
+
+    const payload = {
+      _id: schedule._id.toString(),
+      testId: test._id.toString(),
+      testName: test.name,
+      testDescription: test.description,
+      projectName: (test.project && typeof test.project==='object' && 'name' in test.project) ? (test.project as any).name : undefined,
+      personaName: persona.name,
+      nextRun,
+      recurrenceRule: friendlyCron(recurrenceRule),
+    };
+
     if (io) {
-      io.emit('schedule:created', {
-        _id: schedule._id.toString(),
-        testId: test._id.toString(),
-        testName: test.name,
-        personaName: persona.name,
-        nextRun,
-      });
+      io.emit('schedule:created', payload);
     }
-    res.status(201).json(schedule);
+    res.status(201).json(payload);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
