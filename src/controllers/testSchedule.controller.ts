@@ -105,13 +105,48 @@ export const updateRecurringSchedule = async (req: Request, res: Response) => {
     if (typeof active === 'boolean') schedule.active = active;
     await schedule.save();
 
+    // Build friendly payload similar to getAdminGroupSchedules
+    const populated = await TestSchedule.findById(schedule._id)
+      .populate({ path: 'test', select: 'name description project', populate: { path: 'project', select: 'name' } })
+      .populate({ path: 'persona', select: 'name' });
+
+    const friendlyCron = (rule: string | undefined): string | undefined => {
+      if (!rule) return undefined;
+      const parts = rule.trim().split(/\s+/);
+      if (parts.length !== 5) return rule;
+      const [minStr, hrStr, domStr, , dowStr] = parts;
+      const min = parseInt(minStr, 10);
+      const hr = parseInt(hrStr, 10);
+      const time = `${String(hr).padStart(2, "0")}:${String(min).padStart(2, "0")} UTC`;
+      const ordinal = (n:number)=>{const s=["th","st","nd","rd"],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0]);};
+      if(domStr==='*' && dowStr==='*') return `Daily at ${time}`;
+      if(domStr==='*' && dowStr!=='*'){const dayNames=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];const dow=parseInt(dowStr,10);return `Weekly on ${dayNames[dow]??'Day '+dow} at ${time}`;}
+      if(domStr!=='*' && dowStr==='*'){const dom=parseInt(domStr,10);return `Monthly on the ${ordinal(dom)} at ${time}`;}
+      return rule;
+    };
+
+    let payload:any = populated?.toObject();
+    if(populated){
+      const t:any = populated.test;
+      payload = {
+        _id: populated._id.toString(),
+        testId: t?._id?.toString(),
+        testName: t?.name,
+        testDescription: t?.description,
+        projectName: (t?.project && typeof t.project==='object' && 'name' in t.project)? t.project.name: undefined,
+        personaName: (populated as any).persona?.name,
+        nextRun: populated.nextRun,
+        recurrenceRule: friendlyCron(populated.recurrenceRule),
+      };
+    }
+
     // --- Realtime emit ---
     const io = req.app.get('io');
     if (io) {
-      io.emit('schedule:updated', schedule);
+      io.emit('schedule:updated', payload);
     }
 
-    res.json(schedule);
+    res.json(payload);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
