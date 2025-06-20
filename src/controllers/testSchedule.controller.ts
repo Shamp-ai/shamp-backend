@@ -57,6 +57,27 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
       active: true,
       createdBy: req.user._id,
     });
+
+    // --- Real-time updates ---
+    const io = req.app.get('io');
+
+    // Ensure persona is included in test.personas
+    if (!test.personas.some((p:any)=>p.toString()===personaId)) {
+      test.personas.push(personaId);
+      await test.save();
+      if (io) io.emit('test:updated', test);
+    }
+
+    // Emit schedule:created for frontend list
+    if (io) {
+      io.emit('schedule:created', {
+        _id: schedule._id.toString(),
+        testId: test._id.toString(),
+        testName: test.name,
+        personaName: persona.name,
+        nextRun,
+      });
+    }
     res.status(201).json(schedule);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -83,6 +104,13 @@ export const updateRecurringSchedule = async (req: Request, res: Response) => {
     }
     if (typeof active === 'boolean') schedule.active = active;
     await schedule.save();
+
+    // --- Realtime emit ---
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('schedule:updated', schedule);
+    }
+
     res.json(schedule);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -100,6 +128,13 @@ export const deleteRecurringSchedule = async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Forbidden' });
     }
     await schedule.deleteOne();
+
+    // --- Realtime emit ---
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('schedule:deleted', { _id: id });
+    }
+
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -178,6 +213,23 @@ export const scheduleTestRun = async (req: Request, res: Response) => {
       scheduledFor: new Date(scheduledFor),
       startedAt: null,
     });
+
+    // Real-time updates
+    const io = req.app.get('io');
+
+    // Attach personaName for UI
+    const testRunPayload = { ...testRun.toObject(), personaName: persona.name };
+
+    if (io) {
+      io.emit('testRun:scheduled', { testRun: testRunPayload });
+    }
+
+    // Ensure persona is in test.personas
+    if (!test.personas.some((p:any)=>p.toString()===personaId)) {
+      test.personas.push(personaId);
+      await test.save();
+      if (io) io.emit('test:updated', test);
+    }
     res.status(201).json(testRun);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -197,6 +249,18 @@ export const updateScheduledTestRun = async (req: Request, res: Response) => {
     const update = req.body;
     Object.assign(testRun, update);
     await testRun.save();
+
+    // --- Realtime emit ---
+    const io = req.app.get('io');
+    if (io) {
+      // Re-populate persona name for payload
+      try {
+        const personaDoc = await Persona.findById(testRun.persona, 'name');
+        const payload = { ...testRun.toObject(), personaName: personaDoc?.name };
+        io.emit('testRun:scheduled', { testRun: payload });
+      } catch {}
+    }
+
     res.json(testRun);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -214,6 +278,13 @@ export const deleteScheduledTestRun = async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Forbidden' });
     }
     await testRun.deleteOne();
+
+    // --- Realtime emit ---
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('testRun:deleted', { testRunId: id });
+    }
+
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -236,6 +307,13 @@ export const cancelScheduledTestRun = async (req: Request, res: Response) => {
     testRun.status = 'cancelled';
     testRun.finishedAt = new Date();
     await testRun.save();
+
+    // --- Realtime emit ---
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('testRun:stopped', { testRunId: testRun._id });
+    }
+
     res.json({ success: true, testRun });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -257,6 +335,13 @@ export const cancelRecurringSchedule = async (req: Request, res: Response) => {
     }
     schedule.active = false;
     await schedule.save();
+
+    // --- Realtime emit ---
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('schedule:updated', schedule);
+    }
+
     res.json({ success: true, schedule });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -325,6 +410,13 @@ export const moveScheduleToTrash = async (req: Request, res: Response) => {
 
     schedule.trashed = true;
     await schedule.save();
+
+    // --- Realtime emit ---
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('schedule:trashed', { schedule });
+    }
+
     res.json({ message: "Schedule moved to trash", schedule });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -344,6 +436,13 @@ export const restoreScheduleFromTrash = async (req: Request, res: Response) => {
 
     schedule.trashed = false;
     await schedule.save();
+
+    // --- Realtime emit ---
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('schedule:restored', { schedule });
+    }
+
     res.json({ message: "Schedule restored", schedule });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
