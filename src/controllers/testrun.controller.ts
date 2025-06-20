@@ -742,6 +742,7 @@ export const getTestRun = async (req: Request, res: Response) => {
       recordings,
       analysis: testRun.analysis,
       browserUseOutput: testRun.browserUseOutput,
+      scheduledFor: testRun.scheduledFor,
       test: (typeof testRun.test === 'object' && testRun.test && '_id' in testRun.test)
         ? String((testRun.test as any)._id)
         : String(testRun.test as any),
@@ -1144,6 +1145,7 @@ export const getTestRuns = async (req: Request, res: Response) => {
         recordings,
         analysis: tr.analysis,
         browserUseOutput: tr.browserUseOutput,
+        scheduledFor: tr.scheduledFor,
         test: typeof tr.test === "object" && tr.test && "_id" in tr.test ? String((tr.test as any)._id) : String(tr.test as any),
       };
     });
