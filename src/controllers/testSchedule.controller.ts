@@ -246,7 +246,12 @@ export const updateScheduledTestRun = async (req: Request, res: Response) => {
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
     }
-    const update = req.body;
+    const update = { ...req.body } as any;
+    // If client sent personaId, map it to the actual persona field
+    if (update.personaId) {
+      testRun.persona = update.personaId;
+      delete update.personaId;
+    }
     Object.assign(testRun, update);
     await testRun.save();
 
