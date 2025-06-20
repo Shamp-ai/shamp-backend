@@ -74,7 +74,6 @@ app.use("/api/users", userRoutes);
 app.use("/api/projects", projectRoutes);
 app.use("/api/personas", personaRoutes);
 app.use("/api/batchpersonas", batchPersonaRoutes);
-app.use("/api/schedules", testScheduleRoutes);
 app.use("/api/testschedules", testScheduleRoutes);
 app.use("/api/testruns", testRunRoutes);
 app.use("/api/tests", testRoutes);

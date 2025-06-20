@@ -373,7 +373,38 @@ export const getAdminGroupSchedules = async (req: Request, res: Response) => {
       .populate({ path: 'test', select: 'name createdBy trashed' })
       .populate({ path: 'persona', select: 'name' });
 
-    const result: Array<{ _id: string; testId: string; testName: string; personaName?: string; nextRun: Date }> = [];
+    const result: Array<{ _id: string; testId: string; testName: string; personaName?: string; nextRun: Date; recurrenceRule?: string }> = [];
+
+    // Helper to convert cron string (min hr dom mon dow) to friendly description
+    const friendlyCron = (rule: string | undefined): string | undefined => {
+      if (!rule) return undefined;
+      const parts = rule.trim().split(/\s+/);
+      if (parts.length !== 5) return rule; // Unknown format, keep as is
+      const [minStr, hrStr, domStr, , dowStr] = parts;
+      const min = parseInt(minStr, 10);
+      const hr = parseInt(hrStr, 10);
+      const time = `${String(hr).padStart(2, "0")}:${String(min).padStart(2, "0")} UTC`;
+
+      const ordinal = (n: number) => {
+        const s = ["th", "st", "nd", "rd"], v = n % 100;
+        return n + (s[(v - 20) % 10] || s[v] || s[0]);
+      };
+
+      if (domStr === "*" && dowStr === "*") {
+        return `Daily at ${time}`;
+      }
+      if (domStr === "*" && dowStr !== "*") {
+        const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+        const dow = parseInt(dowStr, 10);
+        const dayName = dayNames[dow] ?? `Day ${dow}`;
+        return `Weekly on ${dayName} at ${time}`;
+      }
+      if (domStr !== "*" && dowStr === "*") {
+        const dom = parseInt(domStr, 10);
+        return `Monthly on the ${ordinal(dom)} at ${time}`;
+      }
+      return rule; // fallback
+    };
 
     for (const sch of schedules) {
       const t: any = sch.test;
@@ -390,6 +421,7 @@ export const getAdminGroupSchedules = async (req: Request, res: Response) => {
         testName: t.name,
         personaName: (sch as any).persona?.name,
         nextRun: sch.nextRun,
+        recurrenceRule: friendlyCron((sch as any).recurrenceRule),
       });
     }
 
