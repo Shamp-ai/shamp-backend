@@ -370,10 +370,10 @@ export const getAdminGroupSchedules = async (req: Request, res: Response) => {
 
     // Fetch non-trashed schedules with test & persona populated
     const schedules = await TestSchedule.find({ trashed: { $ne: true } })
-      .populate({ path: 'test', select: 'name createdBy trashed' })
+      .populate({ path: 'test', select: 'name description project createdBy trashed', populate: { path: 'project', select: 'name' } })
       .populate({ path: 'persona', select: 'name' });
 
-    const result: Array<{ _id: string; testId: string; testName: string; personaName?: string; nextRun: Date; recurrenceRule?: string }> = [];
+    const result: Array<{ _id: string; testId: string; testName: string; testDescription?: string; projectName?: string; personaName?: string; nextRun: Date; recurrenceRule?: string }> = [];
 
     // Helper to convert cron string (min hr dom mon dow) to friendly description
     const friendlyCron = (rule: string | undefined): string | undefined => {
@@ -419,6 +419,8 @@ export const getAdminGroupSchedules = async (req: Request, res: Response) => {
         _id: sch._id.toString(),
         testId: t._id.toString(),
         testName: t.name,
+        testDescription: t.description,
+        projectName: (t.project && typeof t.project === 'object' && 'name' in t.project) ? (t.project as any).name : undefined,
         personaName: (sch as any).persona?.name,
         nextRun: sch.nextRun,
         recurrenceRule: friendlyCron((sch as any).recurrenceRule),
