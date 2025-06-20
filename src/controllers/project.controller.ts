@@ -283,11 +283,31 @@ export const updateProject = async (req: Request, res: Response) => {
     }
     // If URL changed, regenerate screenshot
     if (urlChanged) {
+      // Preserve old preview URL to delete after successful replacement
+      const oldPreviewUrl = project.previewImageUrl;
       try {
         const screenshotBuffer = await ScreenshotOneService.getScreenshot(project.url);
-        project.previewImageUrl = await CloudinaryService.uploadScreenshotBuffer(screenshotBuffer, project.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now());
+        const newPreviewUrl = await CloudinaryService.uploadScreenshotBuffer(
+          screenshotBuffer,
+          project.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
+        );
+        project.previewImageUrl = newPreviewUrl;
+
+        // Delete previous preview image if it existed
+        if (oldPreviewUrl) {
+          try {
+            const matches = oldPreviewUrl.match(/\/project_previews\/([^\.\/]+)\./);
+            if (matches && matches[1]) {
+              const publicId = `project_previews/${matches[1]}`;
+              await CloudinaryService.deleteAvatar(publicId);
+            }
+          } catch (delErr) {
+            console.error('Failed to delete old project preview image from Cloudinary:', delErr);
+          }
+        }
       } catch (err) {
-        project.previewImageUrl = undefined;
+        // Keep existing preview image if new generation failed
+        console.error('Failed to regenerate project preview image:', err);
       }
     }
     await project.save();
