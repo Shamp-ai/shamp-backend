@@ -59,7 +59,7 @@ Return a single JSON object with ALL of these keys (never omit any key, use null
   "helpRequests": number, // Number of help requests
   "backtracks": number, // Number of backtracks
   "personaAlignment": string, // Did actions align with persona goals?
-  "improvementSuggestions": string[], // 3 to 10 suggestions
+  "improvementSuggestions": string[], // 3 to 5 suggestions
   "summary": string, // 2-3 sentence summary, written in FIRST PERSON as the persona
   "goalsAchieved": number, // Number of goals achieved
   "stepsCount": number, // Number of steps
