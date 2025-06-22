@@ -62,10 +62,10 @@ export async function runBrowserUseTask({
   if (messageContext) payload.message_context = messageContext;
   if (browserSettings) payload.browser_settings = browserSettings;
   if (agentSettings) payload.agent_settings = agentSettings;
-  if (saveBrowserData) payload.save_browser_data = saveBrowserData;
+  payload.save_browser_data = !!saveBrowserData;
   if (useAdBlock) payload.use_adblock = useAdBlock;
   if (useProxy) payload.use_proxy = useProxy;
-  if (highlightElements) payload.highlight_elements = highlightElements;
+  payload.highlight_elements = !!highlightElements;
   if (secrets && Object.keys(secrets).length) payload.secrets = secrets;
   if (allowedDomains && allowedDomains.length) payload.allowed_domains = allowedDomains;
   // To guarantee a fresh session, pass browserSettings: { user_data_dir: null }
