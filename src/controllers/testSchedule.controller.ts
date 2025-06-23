@@ -488,8 +488,8 @@ export const getAdminGroupSchedules = async (req: Request, res: Response) => {
       });
     }
 
-    // Sort by nextRun ascending
-    result.sort((a,b)=> a.nextRun.getTime() - b.nextRun.getTime());
+    // Sort by nextRun descending so the most recent upcoming run appears first
+    result.sort((a, b) => b.nextRun.getTime() - a.nextRun.getTime());
 
     res.json(result);
   } catch (err) {
