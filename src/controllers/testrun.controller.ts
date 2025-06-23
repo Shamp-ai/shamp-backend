@@ -664,6 +664,35 @@ export const moveTestRunToTrash = async (req: Request, res: Response) => {
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    // If the run is still executing, stop the Browser-Use task first so it
+    // doesn't keep running in the background while the row is hidden.
+    if (testRun.browserUseTaskId) {
+      try {
+        let status = testRun.browserUseStatus;
+        if (!status || status === 'running') {
+          const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId);
+          if (statusData && typeof statusData === 'object' && 'status' in statusData) {
+            // @ts-ignore
+            status = statusData.status as string;
+          }
+        }
+        if (status === 'running') {
+          await stopBrowserUseTask(testRun.browserUseTaskId);
+          // Reflect locally so UI shows it as cancelled if fetched later
+          testRun.status = 'cancelled';
+          testRun.browserUseStatus = 'stopped';
+          testRun.finishedAt = new Date();
+        }
+      } catch {/* swallow */}
+    }
+
+    // For runs that haven't started yet, simply cancel them so the worker
+    // will no longer pick them up.
+    if (testRun.status === 'pending') {
+      testRun.status = 'cancelled';
+      testRun.finishedAt = new Date();
+    }
+
     testRun.trashed = true;
     await testRun.save();
     // Emit Socket.IO event for real-time updates
@@ -1105,6 +1134,12 @@ export const restoreTestRunFromTrash = async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Forbidden' });
     }
     testRun.trashed = false;
+    // If this run was previously cancelled before starting (no Browser-Use
+    // task) ensure it becomes pending again so it can be executed.
+    if (!testRun.browserUseTaskId && testRun.status === 'cancelled') {
+      testRun.status = 'pending';
+      testRun.finishedAt = undefined as any;
+    }
     await testRun.save();
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
