@@ -9,7 +9,6 @@ import {
   restoreBatchTestFromTrash,
   duplicateBatchTest,
   deleteBatchTest,
-  analyzeBatchTestOutputs,
   getBatchTestAnalysisHistory,
   getTestRunsForBatchTest
 } from '../controllers/batchTest.controller';
@@ -39,9 +38,6 @@ router.post('/:id/duplicate', requireAuth, duplicateBatchTest);
 
 // DELETE batch test
 router.delete('/:id', requireAuth, deleteBatchTest);
-
-// Analyze all test runs for a batch test (aggregate analysis)
-router.get('/:id/analyze-outputs', requireAuth, analyzeBatchTestOutputs);
 
 // Get full analysis history for a batch test
 router.get('/:id/analysis-history', requireAuth, getBatchTestAnalysisHistory);

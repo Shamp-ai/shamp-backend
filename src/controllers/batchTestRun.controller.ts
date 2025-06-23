@@ -4,6 +4,7 @@ import User from '../models/user.model';
 import { runBrowserUseTestRunCore } from './testrun.controller';
 import TestRun from '../models/testrun.model';
 import { pauseBrowserUseTask, resumeBrowserUseTask, stopBrowserUseTask } from '../services/browseruse.service';
+import { analyzeBatchTestOutputs as analyzeBatchTestOutputsService } from '../services/analysis.service';
 
 export const startBatchTestRuns = async (req: Request, res: Response) => {
   try {
@@ -69,6 +70,30 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     await batchTest.save();
     // Optionally, populate testRuns for response
     await batchTest.populate('testRuns');
+
+    // Kick off background aggregate analysis once all runs finish
+    (async () => {
+      try {
+        let completed = false;
+        while (!completed) {
+          // Refresh statuses
+          const fresh = await BatchTest.findById(batchTest._id).populate('testRuns');
+          if (!fresh) break;
+          const allDone = (fresh.testRuns as any[]).every(tr => ['succeeded','failed','cancelled'].includes(tr.status));
+          if (allDone) {
+            completed = true;
+            const latestAnalysis = await analyzeBatchTestOutputsService(String(fresh._id));
+            // latestAnalysis is already saved by service; optionally emit event
+            const io = (global as any).io || null;
+            if (io) {
+              io.emit('batchTest:analysisUpdated', { _id: fresh._id, latestAnalysis });
+            }
+            break;
+          }
+          await new Promise(r=>setTimeout(r, 15000));
+        }
+      } catch {/* swallow */}
+    })();
 
     res.json(batchTest);
   } catch (err) {
