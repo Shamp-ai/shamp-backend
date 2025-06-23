@@ -109,8 +109,9 @@ connectDB().then(() => {
   });
 });
 
-// Start the scheduled test run worker
-startScheduledTestRunWorker();
+// Start the scheduled test run worker and give it the io instance so it can
+// broadcast real-time updates when a scheduled run starts.
+startScheduledTestRunWorker(io);
 
 // Schedule to run every Sunday at 2am
 cron.schedule('0 2 * * 0', async () => {

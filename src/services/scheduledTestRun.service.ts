@@ -6,6 +6,31 @@ import TestSchedule from '../models/testSchedule.model';
 import { runBrowserUseTestRunCore } from '../controllers/testrun.controller';
 import cron from 'node-cron';
 import cronParser from 'cron-parser';
+import { Server as SocketIOServer } from 'socket.io';
+
+// Hold a reference to the Socket.IO server created in index.ts so that the
+// background worker can emit real-time events.
+let ioInstance: SocketIOServer | null = null;
+
+/**
+ * Initialise and start the scheduled-test-run background worker.
+ * Must be called **after** the Socket.IO server has been created so we can
+ * broadcast events when a scheduled run begins.
+ */
+export function startScheduledTestRunWorker(io?: SocketIOServer) {
+  if (io) ioInstance = io;
+  // Start the cron job every minute (existing logic untouched)
+  cron.schedule('* * * * *', async () => {
+    await processRecurringSchedules();
+    await processScheduledTestRuns();
+  });
+  console.log('Scheduled test run worker (including recurring) started (runs every minute)');
+}
+
+// Helper to emit through the shared io instance (if available)
+function emit(event: string, payload: any) {
+  if (ioInstance) ioInstance.emit(event, payload);
+}
 
 // This is a simple polling worker. In production, use a job queue or scheduler.
 export async function processScheduledTestRuns() {
@@ -19,8 +44,16 @@ export async function processScheduledTestRuns() {
     try {
       // Mark as running
       run.status = 'running';
+      run.browserUseStatus = 'running';
       run.startedAt = new Date();
       await run.save();
+
+      // Emit real-time update so the frontend swaps the badge instantly
+      try {
+        const persona = await Persona.findById(run.persona, 'name');
+        emit('testRun:started', { testRun: { ...run.toObject(), personaName: persona?.name } });
+      } catch {/* non-fatal */}
+
       // Fetch test, project, persona
       const test = await Test.findById(run.test);
       if (!test) throw new Error('Test not found');
@@ -31,7 +64,12 @@ export async function processScheduledTestRuns() {
       const persona = await Persona.findById(personaId);
       if (!persona) throw new Error('Persona not found');
       // Only use Browser Use for all tests
-      await runBrowserUseTestRunCore({ testId: String(run.test), userId: String(run.createdBy), io: null });
+      await runBrowserUseTestRunCore({
+        testId: String(run.test),
+        userId: String(run.createdBy),
+        personaId: personaId ? String(personaId) : undefined,
+        io: ioInstance,
+      });
     } catch (err) {
       run.status = 'failed';
       run.error = (err as Error).message;
@@ -81,13 +119,5 @@ export async function processRecurringSchedules() {
   }
 }
 
-// Start the background worker using node-cron (every minute)
-export function startScheduledTestRunWorker() {
-  cron.schedule('* * * * *', async () => {
-    await processRecurringSchedules();
-    await processScheduledTestRuns();
-  });
-  console.log('Scheduled test run worker (including recurring) started (runs every minute)');
-}
-
-// To use: import and call processScheduledTestRuns() on an interval in your app entry point or a worker process. 
+// To use: startScheduledTestRunWorker(io) is invoked from index.ts after the
+// Socket.IO server is created. 
