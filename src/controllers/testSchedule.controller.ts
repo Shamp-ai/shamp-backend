@@ -509,6 +509,8 @@ export const moveScheduleToTrash = async (req: Request, res: Response) => {
     if (!allowed) return res.status(403).json({ error: "Forbidden" });
 
     schedule.trashed = true;
+    // Disable the schedule so the background worker no longer executes it
+    schedule.active = false;
     await schedule.save();
 
     // --- Realtime emit ---
@@ -535,6 +537,8 @@ export const restoreScheduleFromTrash = async (req: Request, res: Response) => {
     if (!allowed) return res.status(403).json({ error: "Forbidden" });
 
     schedule.trashed = false;
+    // Reactivate schedule so recurring worker will pick it up again
+    schedule.active = true;
     await schedule.save();
 
     // --- Realtime emit ---
