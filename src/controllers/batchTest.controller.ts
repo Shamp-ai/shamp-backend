@@ -85,21 +85,34 @@ export const getAllBatchTests = async (req: Request, res: Response) => {
     const batchTests = await BatchTest.find({ project: { $in: projectIds }, trashed: { $ne: true } })
       .sort({ updatedAt: -1, createdAt: -1 })
       .populate('project')
-      .populate('test');
+      .populate('test')
+      .populate('batchPersona')
+      .populate({ path: 'testRuns', select: 'status' });
 
-    const formatted = batchTests.map(bt => ({
-      _id: bt._id,
-      project: {
-        _id: (bt.project as any)?._id,
-        name: (bt.project as any)?.name,
-      },
-      test: {
-        _id: (bt.test as any)?._id,
-        name: (bt.test as any)?.name,
-        description: (bt.test as any)?.description,
-      },
-      testrunsCount: Array.isArray(bt.testRuns) ? bt.testRuns.length : 0,
-    }));
+    const formatted = batchTests.map(bt => {
+      const runArray = Array.isArray(bt.testRuns) ? (bt.testRuns as any[]) : [];
+      const successfulRuns = runArray.filter(r => r.status === 'succeeded' || r.status === 'success').length;
+      const failedRuns = runArray.filter(r => r.status === 'failed' || r.status === 'error').length;
+
+      return {
+        _id: bt._id,
+        project: {
+          _id: (bt.project as any)?._id,
+          name: (bt.project as any)?.name,
+        },
+        test: {
+          _id: (bt.test as any)?._id,
+          name: (bt.test as any)?.name,
+          description: (bt.test as any)?.description,
+        },
+        batchPersona: bt.batchPersona && typeof bt.batchPersona === 'object'
+          ? { _id: (bt.batchPersona as any)._id, name: (bt.batchPersona as any).name }
+          : bt.batchPersona,
+        testrunsCount: runArray.length,
+        successfulRuns,
+        failedRuns,
+      };
+    });
 
     res.json(formatted);
   } catch (err) {
@@ -151,6 +164,14 @@ export const getBatchTestById = async (req: Request, res: Response) => {
     const successfulRuns = runsArray.filter(r=>r.status === 'succeeded' || r.status==='success' || r.status==='succeeded').length;
     const failedRuns = runsArray.filter(r=>r.status === 'failed' || r.status==='error' || r.status==='failed').length;
 
+    const analysisSorted = Array.isArray(batchTest.analysis)
+      ? [...batchTest.analysis].sort((a: any, b: any) => {
+          const d1 = new Date(a.createdAt).getTime();
+          const d2 = new Date(b.createdAt).getTime();
+          return d2 - d1;
+        })
+      : batchTest.analysis;
+
     res.json({
       _id: batchTest._id,
       project: {
@@ -165,7 +186,7 @@ export const getBatchTestById = async (req: Request, res: Response) => {
       testruns: runIds,
       successfulRuns,
       failedRuns,
-      analysis: batchTest.analysis,
+      analysis: analysisSorted,
       batchPersona: batchTest.batchPersona && typeof batchTest.batchPersona === 'object'
         ? { _id: (batchTest.batchPersona as any)._id,
             name: (batchTest.batchPersona as any).name }
