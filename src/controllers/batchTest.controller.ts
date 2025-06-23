@@ -480,4 +480,63 @@ export const duplicateBatchTest = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+// Get all test runs for a given Batch Test (non-trashed only)
+export const getTestRunsForBatchTest = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+    const { id } = req.params;
+
+    // Fetch batch test and ensure it exists
+    const batchTest = await BatchTest.findById(id)
+      .populate({ path: 'project', select: 'createdBy' })
+      .populate({ path: 'testRuns', populate: [
+        { path: 'persona', select: 'name' },
+        { path: 'artifacts' },
+      ] });
+
+    if (!batchTest) return res.status(404).json({ error: 'BatchTest not found' });
+
+    // Access-control: same admin-group logic as other handlers
+    const project: any = batchTest.project;
+    if (!project || !project.createdBy) {
+      return res.status(500).json({ error: 'BatchTest.project not populated correctly' });
+    }
+
+    const creator = project.createdBy as any;
+    const owningAdminId = (!creator.invitedBy ? creator._id : creator.invitedBy).toString();
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) return res.status(401).json({ error: 'User not found' });
+    const requesterAdminId = (!requestingUser.invitedBy ? requestingUser._id : requestingUser.invitedBy).toString();
+    if (owningAdminId !== requesterAdminId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    // Build response (mirror getTestRunsForTest)
+    const runsArray = Array.isArray(batchTest.testRuns) ? (batchTest.testRuns as any[]) : [];
+    const result = runsArray.filter(tr => !tr.trashed).map(tr => {
+      const personaName = tr.persona && typeof tr.persona === 'object' && 'name' in tr.persona
+        ? (tr.persona as any).name
+        : undefined;
+      const recordings = (tr.artifacts || []).filter((a: any) => a.type === 'recording');
+      return {
+        _id: tr._id,
+        personaName,
+        status: tr.status,
+        browserUseStatus: tr.browserUseStatus,
+        stepsWithScreenshots: tr.stepsWithScreenshots,
+        recordings,
+        analysis: tr.analysis,
+        test: String(batchTest.test),
+        scheduledFor: tr.scheduledFor,
+      };
+    });
+
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 

@@ -10,7 +10,8 @@ import {
   duplicateBatchTest,
   deleteBatchTest,
   analyzeBatchTestOutputs,
-  getBatchTestAnalysisHistory
+  getBatchTestAnalysisHistory,
+  getTestRunsForBatchTest
 } from '../controllers/batchTest.controller';
 
 const router = Router();
@@ -44,5 +45,8 @@ router.get('/:id/analyze-outputs', requireAuth, analyzeBatchTestOutputs);
 
 // Get full analysis history for a batch test
 router.get('/:id/analysis-history', requireAuth, getBatchTestAnalysisHistory);
+
+// Get all test runs for a batch test
+router.get('/:id/testruns', requireAuth, getTestRunsForBatchTest);
 
 export default router; 
