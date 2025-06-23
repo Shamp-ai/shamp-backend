@@ -69,6 +69,7 @@ export async function processScheduledTestRuns() {
         userId: String(run.createdBy),
         personaId: personaId ? String(personaId) : undefined,
         io: ioInstance,
+        existingRun: run,
       });
     } catch (err) {
       run.status = 'failed';

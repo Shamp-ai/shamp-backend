@@ -15,7 +15,19 @@ import User from '../models/user.model';
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
 // Core function to start a Browser Use test and handle background polling
-export async function runBrowserUseTestRunCore({ testId, userId, personaId, io }: { testId: string, userId: string, personaId?: string, io: any }) {
+export async function runBrowserUseTestRunCore({
+  testId,
+  userId,
+  personaId,
+  io,
+  existingRun,
+}: {
+  testId: string;
+  userId: string;
+  personaId?: string;
+  io: any;
+  existingRun?: any;
+}) {
     // Fetch test, project, persona
     const test = await Test.findById(testId);
   if (!test) throw new Error("Test not found");
@@ -104,17 +116,29 @@ export async function runBrowserUseTestRunCore({ testId, userId, personaId, io }
   }
 
   // Create TestRun with status 'pending' or 'running' and browserUseTaskId
-  const testRun = await TestRun.create({
-    test: test._id,
-    persona: persona._id,
-    status: browserUseStatus === 'finished' ? 'succeeded' : 'running',
-    artifacts: [],
-    createdBy: userId,
-    startedAt: new Date(),
-    browserUseTaskId,
-    browserUseStatus,
-    browserUseCreatedAt: new Date(),
-  });
+  let testRun;
+  if (existingRun) {
+    // Augment the already-existing scheduled run row
+    testRun = existingRun;
+    testRun.browserUseTaskId = browserUseTaskId;
+    testRun.browserUseStatus = browserUseStatus;
+    testRun.status = browserUseStatus === 'finished' ? 'succeeded' : 'running';
+    if (!testRun.startedAt) testRun.startedAt = new Date();
+    await testRun.save();
+  } else {
+    // Immediate (non-scheduled) run – create a new row
+    testRun = await TestRun.create({
+      test: test._id,
+      persona: persona._id,
+      status: browserUseStatus === 'finished' ? 'succeeded' : 'running',
+      artifacts: [],
+      createdBy: userId,
+      startedAt: new Date(),
+      browserUseTaskId,
+      browserUseStatus,
+      browserUseCreatedAt: new Date(),
+    });
+  }
 
   // Add context memory immediately
     await addMemory({
