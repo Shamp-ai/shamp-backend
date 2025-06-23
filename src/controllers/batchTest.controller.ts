@@ -84,9 +84,22 @@ export const getAllBatchTests = async (req: Request, res: Response) => {
     // Find all non-trashed batch tests for these projects
     const batchTests = await BatchTest.find({ project: { $in: projectIds }, trashed: { $ne: true } })
       .populate('project')
-      .populate('batchPersona')
-      .populate('testRuns');
-    res.json(batchTests);
+      .populate('test');
+
+    const formatted = batchTests.map(bt => ({
+      _id: bt._id,
+      project: {
+        _id: (bt.project as any)?._id,
+        name: (bt.project as any)?.name,
+      },
+      test: {
+        _id: (bt.test as any)?._id,
+        name: (bt.test as any)?.name,
+      },
+      testrunsCount: Array.isArray(bt.testRuns) ? bt.testRuns.length : 0,
+    }));
+
+    res.json(formatted);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
