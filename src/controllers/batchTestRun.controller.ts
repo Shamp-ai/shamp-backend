@@ -72,6 +72,7 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
       runBrowserUseTestRunCore({ testId: testId.toString(), userId: req.user._id.toString(), personaId, io })
     );
     const testRuns = await Promise.all(testRunPromises);
+    const newRunIds = testRuns.map(tr => tr._id.toString());
     // Update BatchTest with new testRuns (append duplicates allowed)
     batchTest.testRuns = [...(batchTest.testRuns || []), ...testRuns.map(tr => tr._id)];
     await batchTest.save();
@@ -87,10 +88,12 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
           while (!completed) {
             const fresh = await BatchTest.findById(batchTest._id).populate('testRuns');
             if (!fresh) break;
-            const allDone = (fresh.testRuns as any[]).every(tr => ['succeeded','failed','cancelled'].includes(tr.status));
+            const allDone = (fresh.testRuns as any[])
+              .filter(tr => newRunIds.includes(tr._id.toString()))
+              .every(tr => ['succeeded','failed','cancelled'].includes(tr.status));
             if (allDone) {
               completed = true;
-              const latestAnalysis = await analyzeBatchTestOutputsService(String(fresh._id));
+              const latestAnalysis = await analyzeBatchTestOutputsService(String(fresh._id), newRunIds);
               // Mark batch test as completed
               fresh.status = 'completed';
               await fresh.save();

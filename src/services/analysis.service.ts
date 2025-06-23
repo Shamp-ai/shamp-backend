@@ -148,7 +148,7 @@ export async function analyzeTestOutputs(testId: string) {
   return test.analysis[test.analysis.length - 1];
 }
 
-export async function analyzeBatchTestOutputs(batchTestId: string) {
+export async function analyzeBatchTestOutputs(batchTestId: string, runIds?: string[]) {
   // Fetch the batch test and all its runs
   const BatchTest = (await import('../models/batchTest.model')).default;
   const Test = (await import('../models/test.model')).default;
@@ -160,8 +160,14 @@ export async function analyzeBatchTestOutputs(batchTestId: string) {
   if (!batchTest) throw new Error('BatchTest not found');
   if (!Array.isArray(batchTest.testRuns) || batchTest.testRuns.length === 0) throw new Error('No test runs found for this batch test');
 
-  // Build personaAnalyses array
-  const personaAnalyses = batchTest.testRuns.map((run: any) => {
+  // Build personaAnalyses array (filter runs if runIds provided)
+  let runsToProcess: any[] = batchTest.testRuns;
+  if (Array.isArray(runIds) && runIds.length) {
+    const idSet = new Set(runIds.map(String));
+    runsToProcess = runsToProcess.filter((run:any) => idSet.has(String(run._id)));
+  }
+
+  const personaAnalyses = runsToProcess.map((run: any) => {
     let personaName = '';
     let personaTraits = '';
     if (run.persona && typeof run.persona === 'object') {
