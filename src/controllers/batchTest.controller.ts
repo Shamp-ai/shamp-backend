@@ -121,6 +121,7 @@ export const getBatchTestById = async (req: Request, res: Response) => {
     const batchTest = await BatchTest.findById(id)
       .populate('project')
       .populate('test')
+      .populate('batchPersona')
       .populate({
         path: 'testRuns',
         populate: { path: 'persona artifacts' },
@@ -145,7 +146,10 @@ export const getBatchTestById = async (req: Request, res: Response) => {
       }
     }
     // Return only testrun ids
-    const runIds = (batchTest.testRuns as any[]).map(tr => tr._id);
+    const runsArray = batchTest.testRuns as any[];
+    const runIds = runsArray.map(tr => tr._id);
+    const successfulRuns = runsArray.filter(r=>r.status === 'succeeded' || r.status==='success' || r.status==='succeeded').length;
+    const failedRuns = runsArray.filter(r=>r.status === 'failed' || r.status==='error' || r.status==='failed').length;
 
     res.json({
       _id: batchTest._id,
@@ -159,8 +163,13 @@ export const getBatchTestById = async (req: Request, res: Response) => {
         description: (batchTest.test as any)?.description,
       },
       testruns: runIds,
+      successfulRuns,
+      failedRuns,
       analysis: batchTest.analysis,
-      batchPersona: String(batchTest.batchPersona),
+      batchPersona: batchTest.batchPersona && typeof batchTest.batchPersona === 'object'
+        ? { _id: (batchTest.batchPersona as any)._id,
+            name: (batchTest.batchPersona as any).name }
+        : String(batchTest.batchPersona),
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
