@@ -158,6 +158,7 @@ export const getBatchTestById = async (req: Request, res: Response) => {
       },
       testruns: runIds,
       analysis: batchTest.analysis,
+      batchPersona: String(batchTest.batchPersona),
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
