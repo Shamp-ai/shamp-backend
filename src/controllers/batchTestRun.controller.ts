@@ -57,43 +57,55 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'BatchTest does not have a test assigned.' });
     }
     const personaIds = batchPersona.personas.map((p: any) => p._id.toString());
-    // Avoid duplicate runs: only start for personas not already in testRuns
-    const existingTestRunPersonaIds = (batchTest.testRuns || []).map((tr: any) => tr.persona?.toString());
-    const personasToRun = personaIds.filter((pid: string) => !existingTestRunPersonaIds.includes(pid));
+    // Prevent starting a new execution if one is already in progress
+    if (batchTest.status === 'running') {
+      return res.status(409).json({ error: 'Batch test is already running.' });
+    }
+    const personasToRun = personaIds; // Always run for all personas in the batch persona
+
+    // Mark batch test as running before spawning child runs
+    batchTest.status = 'running';
+    await batchTest.save();
+
     const io = req.app.get('io');
     const testRunPromises = personasToRun.map((personaId: string) =>
       runBrowserUseTestRunCore({ testId: testId.toString(), userId: req.user._id.toString(), personaId, io })
     );
     const testRuns = await Promise.all(testRunPromises);
-    // Update BatchTest with new testRuns
+    // Update BatchTest with new testRuns (append duplicates allowed)
     batchTest.testRuns = [...(batchTest.testRuns || []), ...testRuns.map(tr => tr._id)];
     await batchTest.save();
+
     // Optionally, populate testRuns for response
     await batchTest.populate('testRuns');
 
-    // Kick off background aggregate analysis once all runs finish
-    (async () => {
-      try {
-        let completed = false;
-        while (!completed) {
-          // Refresh statuses
-          const fresh = await BatchTest.findById(batchTest._id).populate('testRuns');
-          if (!fresh) break;
-          const allDone = (fresh.testRuns as any[]).every(tr => ['succeeded','failed','cancelled'].includes(tr.status));
-          if (allDone) {
-            completed = true;
-            const latestAnalysis = await analyzeBatchTestOutputsService(String(fresh._id));
-            // latestAnalysis is already saved by service; optionally emit event
-            const io = (global as any).io || null;
-            if (io) {
-              io.emit('batchTest:analysisUpdated', { _id: fresh._id, latestAnalysis });
+    // If new runs were spawned, kick off background aggregate analysis once they all finish
+    if (testRuns.length > 0) {
+      (async () => {
+        try {
+          let completed = false;
+          while (!completed) {
+            const fresh = await BatchTest.findById(batchTest._id).populate('testRuns');
+            if (!fresh) break;
+            const allDone = (fresh.testRuns as any[]).every(tr => ['succeeded','failed','cancelled'].includes(tr.status));
+            if (allDone) {
+              completed = true;
+              const latestAnalysis = await analyzeBatchTestOutputsService(String(fresh._id));
+              // Mark batch test as completed
+              fresh.status = 'completed';
+              await fresh.save();
+              const ioGlobal = (global as any).io || null;
+              if (ioGlobal) {
+                ioGlobal.emit('batchTest:analysisUpdated', { _id: fresh._id, latestAnalysis });
+                ioGlobal.emit('batchTest:statusUpdated', { _id: fresh._id, status: 'completed' });
+              }
+              break;
             }
-            break;
+            await new Promise(r=>setTimeout(r, 15000));
           }
-          await new Promise(r=>setTimeout(r, 15000));
-        }
-      } catch {/* swallow */}
-    })();
+        } catch {/* ignore errors in background */}
+      })();
+    }
 
     res.json(batchTest);
   } catch (err) {
@@ -148,6 +160,10 @@ export const pauseBatchTestRuns = async (req: Request, res: Response) => {
         if (io) io.emit('testRun:paused', { testRunId: testRun._id });
       }
     }
+    // Update batch test status
+    batchTest.status = 'paused';
+    await batchTest.save();
+    if (io) io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'paused' });
     await batchTest.populate('testRuns');
     res.json({ success: true, testRuns: affectedTestRuns, batchTest });
   } catch (err) {
@@ -202,6 +218,10 @@ export const resumeBatchTestRuns = async (req: Request, res: Response) => {
         if (io) io.emit('testRun:resumed', { testRunId: testRun._id });
       }
     }
+    // Update batch test status
+    batchTest.status = 'running';
+    await batchTest.save();
+    if (io) io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'running' });
     await batchTest.populate('testRuns');
     res.json({ success: true, testRuns: affectedTestRuns, batchTest });
   } catch (err) {
@@ -257,6 +277,10 @@ export const stopBatchTestRuns = async (req: Request, res: Response) => {
         if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
       }
     }
+    // Update batch test status
+    batchTest.status = 'stopped';
+    await batchTest.save();
+    if (io) io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'stopped' });
     await batchTest.populate('testRuns');
     res.json({ success: true, testRuns: affectedTestRuns, batchTest });
   } catch (err) {

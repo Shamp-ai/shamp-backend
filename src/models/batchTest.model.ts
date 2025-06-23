@@ -14,6 +14,7 @@ export interface IBatchTest extends Document {
     createdAt: Date;
     triggeredBy?: mongoose.Types.ObjectId;
   }>;
+  status?: 'idle' | 'running' | 'paused' | 'stopped' | 'completed';
 }
 
 const BatchTestSchema: Schema = new Schema(
@@ -24,6 +25,11 @@ const BatchTestSchema: Schema = new Schema(
     testRuns: [{ type: Schema.Types.ObjectId, ref: "TestRun" }],
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     trashed: { type: Boolean, default: false },
+    status: {
+      type: String,
+      enum: ['idle', 'running', 'paused', 'stopped', 'completed'],
+      default: 'idle',
+    },
     analysis: { type: [
       {
         result: { type: Schema.Types.Mixed },
