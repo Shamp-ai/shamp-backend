@@ -83,6 +83,7 @@ export const getAllBatchTests = async (req: Request, res: Response) => {
     const projectIds = projects.map(p => p._id);
     // Find all non-trashed batch tests for these projects
     const batchTests = await BatchTest.find({ project: { $in: projectIds }, trashed: { $ne: true } })
+      .sort({ updatedAt: -1, createdAt: -1 })
       .populate('project')
       .populate('test');
 
