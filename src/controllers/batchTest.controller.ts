@@ -96,6 +96,7 @@ export const getAllBatchTests = async (req: Request, res: Response) => {
       test: {
         _id: (bt.test as any)?._id,
         name: (bt.test as any)?.name,
+        description: (bt.test as any)?.description,
       },
       testrunsCount: Array.isArray(bt.testRuns) ? bt.testRuns.length : 0,
     }));
@@ -155,6 +156,7 @@ export const getBatchTestById = async (req: Request, res: Response) => {
       test: {
         _id: (batchTest.test as any)?._id,
         name: (batchTest.test as any)?.name,
+        description: (batchTest.test as any)?.description,
       },
       testruns: runIds,
       analysis: batchTest.analysis,
