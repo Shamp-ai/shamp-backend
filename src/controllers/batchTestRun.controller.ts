@@ -117,7 +117,7 @@ export const pauseBatchTestRuns = async (req: Request, res: Response) => {
       const testRun = await TestRun.findById(testRunId);
       if (testRun && testRun.browserUseTaskId && testRun.status === 'running') {
         await pauseBrowserUseTask(testRun.browserUseTaskId);
-        testRun.status = 'cancelled'; // Use 'cancelled' for paused
+        testRun.status = 'paused';
         await testRun.save();
         affectedTestRuns.push(testRun);
         if (io) io.emit('testRun:paused', { testRunId: testRun._id });
@@ -169,7 +169,7 @@ export const resumeBatchTestRuns = async (req: Request, res: Response) => {
     const affectedTestRuns = [];
     for (const testRunId of batchTest.testRuns) {
       const testRun = await TestRun.findById(testRunId);
-      if (testRun && testRun.browserUseTaskId && testRun.status === 'cancelled') {
+      if (testRun && testRun.browserUseTaskId && testRun.status === 'paused') {
         await resumeBrowserUseTask(testRun.browserUseTaskId);
         testRun.status = 'running';
         await testRun.save();
@@ -223,7 +223,7 @@ export const stopBatchTestRuns = async (req: Request, res: Response) => {
     const affectedTestRuns = [];
     for (const testRunId of batchTest.testRuns) {
       const testRun = await TestRun.findById(testRunId);
-      if (testRun && testRun.browserUseTaskId && (testRun.status === 'running' || testRun.status === 'cancelled')) {
+      if (testRun && testRun.browserUseTaskId && (testRun.status === 'running' || testRun.status === 'paused')) {
         await stopBrowserUseTask(testRun.browserUseTaskId);
         testRun.status = 'cancelled';
         testRun.finishedAt = new Date();
