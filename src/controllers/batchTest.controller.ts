@@ -105,8 +105,11 @@ export const getBatchTestById = async (req: Request, res: Response) => {
     const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
     const batchTest = await BatchTest.findById(id)
       .populate('project')
-      .populate('batchPersona')
-      .populate('testRuns');
+      .populate('test')
+      .populate({
+        path: 'testRuns',
+        populate: { path: 'persona artifacts' },
+      });
     if (!batchTest) return res.status(404).json({ error: 'BatchTest not found' });
     // Access control: only admin group
     const project = batchTest.project as any;
@@ -126,7 +129,22 @@ export const getBatchTestById = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
-    res.json(batchTest);
+    // Return only testrun ids
+    const runIds = (batchTest.testRuns as any[]).map(tr => tr._id);
+
+    res.json({
+      _id: batchTest._id,
+      project: {
+        _id: (batchTest.project as any)?._id,
+        name: (batchTest.project as any)?.name,
+      },
+      test: {
+        _id: (batchTest.test as any)?._id,
+        name: (batchTest.test as any)?.name,
+      },
+      testruns: runIds,
+      analysis: batchTest.analysis,
+    });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
