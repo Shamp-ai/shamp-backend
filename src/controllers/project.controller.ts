@@ -107,12 +107,18 @@ export const getProjects = async (req: Request, res: Response) => {
       }
       if (isAccessible && project.trashed !== true) {
         // Count tests and test runs for this project
-        const testsCount = await Test.countDocuments({ project: project._id });
-        const testRunsCount = await TestRun.countDocuments({ project: project._id });
+        const tests = await Test.find({ project: project._id }).select('_id');
+        const testsCount = tests.length;
+        const testIds = tests.map(t=>t._id);
+        const testRunsCount = testIds.length
+          ? await TestRun.countDocuments({ test: { $in: testIds }, trashed: { $ne: true } })
+          : 0;
         // Find the most recent test run for this project
-        const lastTestRun = await TestRun.findOne({ project: project._id })
-          .sort({ finishedAt: -1, createdAt: -1 })
-          .select('finishedAt createdAt');
+        const lastTestRun = testIds.length
+          ? await TestRun.findOne({ test: { $in: testIds }, trashed: { $ne: true } })
+              .sort({ finishedAt: -1, createdAt: -1 })
+              .select('finishedAt createdAt')
+          : null;
         let lastTestRunAt = null;
         if (lastTestRun) {
           lastTestRunAt = lastTestRun.finishedAt || lastTestRun.createdAt;
