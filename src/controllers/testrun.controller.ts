@@ -6,7 +6,7 @@ import Artifact from "../models/artifact.model";
 import TestRun from "../models/testrun.model";
 import { addMemory, searchMemories, addChatMessage, getChatHistory as getChatHistoryService } from '../services/agentMemory.service';
 import OpenAI from 'openai';
-import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask, getBrowserUseTaskMedia, getBrowserUseTaskScreenshots } from "../services/browseruse.service";
+import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask, getBrowserUseTaskMedia, getBrowserUseTaskScreenshots, deleteBrowserProfileForUser } from "../services/browseruse.service";
 import { personaTaskPrompt, overrideSystemMessagePrompt } from '../prompts/testrun.prompts';
 import { chatAgentPrompt } from '../prompts/chat.prompts';
 import { decrypt } from '../utils/crypto';
@@ -28,21 +28,30 @@ export async function runBrowserUseTestRunCore({
   io: any;
   existingRun?: any;
 }) {
-    // Fetch test, project, persona
-    const test = await Test.findById(testId);
+  // Ensure a fresh browser environment for every run by wiping any stored
+  // profile data tied to the API key before the task starts. We ignore
+  // errors here so a transient network hiccup doesn't block the test.
+  try {
+    await deleteBrowserProfileForUser();
+  } catch (err) {
+    console.warn("Failed to delete Browser-Use profile before run:", (err as Error).message);
+  }
+
+  // Fetch test, project, persona
+  const test = await Test.findById(testId);
   if (!test) throw new Error("Test not found");
-    const project = await Project.findById(test.project);
+  const project = await Project.findById(test.project);
   if (!project) throw new Error("Project not found");
-    // Use the latest persona (first in array), fallback to test.persona for backward compatibility
-    let personaToUse = personaId;
-    if (!personaToUse) {
-      if (Array.isArray(test.personas) && test.personas.length > 0) {
-        personaToUse = String(test.personas[0]);
-      } else if (test.persona) {
-        personaToUse = String(test.persona);
-      }
+  // Use the latest persona (first in array), fallback to test.persona for backward compatibility
+  let personaToUse = personaId;
+  if (!personaToUse) {
+    if (Array.isArray(test.personas) && test.personas.length > 0) {
+      personaToUse = String(test.personas[0]);
+    } else if (test.persona) {
+      personaToUse = String(test.persona);
     }
-    const persona = await Persona.findById(personaToUse ? String(personaToUse) : undefined);
+  }
+  const persona = await Persona.findById(personaToUse ? String(personaToUse) : undefined);
   if (!persona) throw new Error("Persona not found");
 
   // Build task string
@@ -141,14 +150,14 @@ export async function runBrowserUseTestRunCore({
   }
 
   // Add context memory immediately
-    await addMemory({
+  await addMemory({
     testId: test && test._id ? String(test._id) : '',
     testRunId: testRun && testRun._id ? String(testRun._id) : '',
     personaId: persona && persona._id ? String(persona._id) : '',
     text: `Test started for persona: ${persona.name}${persona.traits ? ` (${JSON.stringify(persona.traits)})` : ''}. Test description: ${test.description || "N/A"}. Project URL: ${project.url}${persona.goals ? `. Goals: ${persona.goals.join(", ")}` : ''}${persona.frustrations ? `. Frustrations: ${persona.frustrations.join(", ")}` : ''}${persona.background ? `. Background: ${persona.background}` : ''}${persona.gender ? `. Gender: ${persona.gender}` : ''}${persona.preferredDevices ? `. Preferred devices: ${persona.preferredDevices.join(", ")}` : ''}`,
     type: 'context',
-      timestamp: new Date(),
-    });
+    timestamp: new Date(),
+  });
 
   // Start background polling for task completion and artifact fetching
   finalizeTestRun(testRun._id, test, project, persona, io);
