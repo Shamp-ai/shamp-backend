@@ -500,4 +500,58 @@ export const getTestRunsForBatchTest = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+// Get all trashed batch tests (mirrors getAllBatchTests but filters trashed=true)
+export const getTrashedBatchTests = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+    const user = await User.findById(req.user._id);
+    if (!user) return res.status(401).json({ error: 'User not found' });
+    const adminId = user.invitedBy ? user.invitedBy.toString() : user._id.toString();
+
+    // All projects owned by this admin
+    const projects = await Project.find({ createdBy: adminId });
+    const projectIds = projects.map(p => p._id);
+
+    // Trashed batch tests only
+    const batchTests = await BatchTest.find({ project: { $in: projectIds }, trashed: true })
+      .sort({ updatedAt: -1, createdAt: -1 })
+      .populate('project')
+      .populate('test')
+      .populate('batchPersona')
+      .populate({ path: 'testRuns', select: 'status' });
+
+    const formatted = batchTests.map(bt => {
+      const runArray = Array.isArray(bt.testRuns) ? (bt.testRuns as any[]) : [];
+      const successfulRuns = runArray.filter(r => r.status === 'succeeded' || r.status === 'success').length;
+      const failedRuns = runArray.filter(r => r.status === 'failed' || r.status === 'error').length;
+
+      return {
+        _id: bt._id,
+        project: {
+          _id: (bt.project as any)?._id,
+          name: (bt.project as any)?.name,
+        },
+        test: {
+          _id: (bt.test as any)?._id,
+          name: (bt.test as any)?.name,
+          description: (bt.test as any)?.description,
+        },
+        batchPersona: bt.batchPersona && typeof bt.batchPersona === 'object'
+          ? { _id: (bt.batchPersona as any)._id, name: (bt.batchPersona as any).name }
+          : bt.batchPersona,
+        testrunsCount: runArray.length,
+        successfulRuns,
+        failedRuns,
+        trashed: true,
+      };
+    });
+
+    res.json(formatted);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 

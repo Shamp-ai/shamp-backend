@@ -10,7 +10,8 @@ import {
   duplicateBatchTest,
   deleteBatchTest,
   getBatchTestAnalysisHistory,
-  getTestRunsForBatchTest
+  getTestRunsForBatchTest,
+  getTrashedBatchTests
 } from '../controllers/batchTest.controller';
 
 const router = Router();
@@ -20,6 +21,9 @@ router.post('/', requireAuth, createBatchTest);
 
 // GET all batch tests
 router.get('/', requireAuth, getAllBatchTests);
+
+// GET trashed batch tests
+router.get('/trashed', requireAuth, getTrashedBatchTests);
 
 // GET batch test by id
 router.get('/:id', requireAuth, getBatchTestById);
