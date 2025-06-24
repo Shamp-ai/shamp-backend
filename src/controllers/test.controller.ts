@@ -741,4 +741,56 @@ export const getTestRunsForTest = async (req: Request, res: Response) => {
   }
 };
 
+// Get all trashed tests
+export const getTrashedTests = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+
+    // Fetch only tests that ARE trashed
+    const trashedTests = await Test.find({ trashed: true })
+      .populate('createdBy')
+      .populate('project', 'name')
+      .populate('persona', 'name');
+
+    const accessible = trashedTests.filter(testDoc => {
+      const creator = testDoc.createdBy as any;
+      const owningAdminId = creator.invitedBy ? creator.invitedBy.toString() : creator._id.toString();
+      return (!requestingUser.invitedBy && requestingUser._id.toString() === owningAdminId) ||
+             (requestingUser.invitedBy && requestingUser.invitedBy.toString() === owningAdminId);
+    });
+
+    // Build response with run counts
+    const detailedTests = await Promise.all(accessible.map(async (testDoc: any) => {
+      const [successfulRuns, failedRuns, totalRuns] = await Promise.all([
+        TestRun.countDocuments({ test: testDoc._id, status: 'succeeded' }),
+        TestRun.countDocuments({ test: testDoc._id, status: 'failed' }),
+        TestRun.countDocuments({ test: testDoc._id }),
+      ]);
+
+      return {
+        _id: testDoc._id,
+        name: testDoc.name,
+        description: testDoc.description,
+        project: testDoc.project ? { _id: (testDoc.project as any)._id, name: (testDoc.project as any).name } : null,
+        personaNames: testDoc.persona ? [(testDoc.persona as any).name] : [],
+        successfulRuns,
+        failedRuns,
+        totalRuns,
+        trashed: true,
+      };
+    }));
+
+    res.json(detailedTests);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
 
