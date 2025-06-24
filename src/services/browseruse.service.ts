@@ -135,4 +135,17 @@ export async function resumeBrowserUseTask(taskId: string) {
   );
 }
 
+// Delete the stored browser profile for the authenticated Browser-Use user.
+// Useful to ensure each test starts with a clean slate, especially when
+// credentials or saved session data may interfere with subsequent runs.
+// Docs: https://docs.browser-use.com/cloud/api-v10/delete-browser-profile-for-user
+export async function deleteBrowserProfileForUser() {
+  const response = await axios.post(
+    `${BASE_URL}/delete-browser-profile-for-user`,
+    null,
+    { headers: getHeaders() }
+  );
+  return response.data;
+}
+
 // You can add more functions for other endpoints as needed (e.g., scheduling, etc.) 
