@@ -13,7 +13,8 @@ import {
   getFailedTestRunsCount,
   getTestRunMedia,
   restoreTestRunFromTrash,
-  getTestRuns
+  getTestRuns,
+  getTrashedTestRuns
 } from '../controllers/testrun.controller';
 import { requireAuth } from '../middleware/auth';
 
@@ -25,6 +26,9 @@ router.get('/count/failed', requireAuth, getFailedTestRunsCount);
 
 // Get all test runs (non-trashed)
 router.get('/', requireAuth, getTestRuns);
+
+// Get all trashed test runs
+router.get('/trashed', requireAuth, getTrashedTestRuns);
 
 // Start a test run
 router.post('/start', requireAuth, startTestRun);

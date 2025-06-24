@@ -1227,3 +1227,69 @@ export const getTestRuns = async (req: Request, res: Response) => {
     res.status(500).json({ error: (err as Error).message });
   }
 };
+
+// Get all trashed test runs accessible to the requesting user's admin group
+export const getTrashedTestRuns = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+
+    // Determine the admin (owner) id for the requesting user
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+
+    // Fetch trashed test runs with their associated test & persona
+    const testRuns = await TestRun.find({ trashed: true })
+      .populate({
+        path: "test",
+        populate: { path: "createdBy", select: "_id invitedBy" },
+      })
+      .populate({ path: "persona", select: "name avatarUrl" })
+      .populate("artifacts");
+
+    // Filter to only runs that belong to the same admin group
+    const accessible: typeof testRuns = [];
+    for (const tr of testRuns) {
+      const testDoc: any = tr.test;
+      if (!testDoc || !testDoc.createdBy) continue;
+      const creator: any = testDoc.createdBy;
+      const owningAdminId = creator.invitedBy ? creator.invitedBy.toString() : creator._id.toString();
+      if (owningAdminId === adminId) accessible.push(tr);
+    }
+
+    // Map to lightweight response structure
+    const result = accessible.map((tr) => {
+      const personaName = tr.persona && typeof tr.persona === "object" && "name" in tr.persona ? (tr.persona as any).name : undefined;
+      const personaAvatarUrl = tr.persona && typeof tr.persona === "object" && "avatarUrl" in tr.persona ? (tr.persona as any).avatarUrl : undefined;
+      const recordings = (tr.artifacts || []).filter((a: any) => a.type === "recording");
+      return {
+        _id: tr._id,
+        personaName,
+        personaAvatarUrl,
+        status: tr.status,
+        browserUseStatus: tr.browserUseStatus,
+        browserUseTaskId: tr.browserUseTaskId,
+        stepsWithScreenshots: tr.stepsWithScreenshots,
+        recordings,
+        analysis: tr.analysis,
+        browserUseOutput: tr.browserUseOutput,
+        scheduledFor: tr.scheduledFor,
+        trashed: true,
+        test: typeof tr.test === "object" && tr.test && "_id" in tr.test ? String((tr.test as any)._id) : String(tr.test as any),
+      } as any;
+    });
+
+    // Sort newest first based on Mongo ObjectId timestamp
+    const getTs = (id: string) => parseInt(id.substring(0, 8), 16);
+    result.sort((a, b) => getTs(b._id.toString()) - getTs(a._id.toString()));
+
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};

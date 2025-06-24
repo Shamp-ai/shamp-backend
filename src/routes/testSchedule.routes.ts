@@ -10,6 +10,7 @@ import {
   cancelScheduledTestRun,
   cancelRecurringSchedule,
   getAdminGroupSchedules,
+  getTrashedSchedules,
   moveScheduleToTrash,
   restoreScheduleFromTrash
 } from '../controllers/testSchedule.controller';
@@ -39,5 +40,8 @@ router.patch('/recurring/:id/cancel', requireAuth, cancelRecurringSchedule);
 // Trash & restore
 router.patch('/:id/trash', requireAuth, moveScheduleToTrash);
 router.patch('/:id/restore', requireAuth, restoreScheduleFromTrash);
+
+// Trashed schedules list
+router.get('/trashed', requireAuth, getTrashedSchedules);
 
 export default router; 
