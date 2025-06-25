@@ -101,6 +101,11 @@ export const updateTest = async (req: Request, res: Response) => {
     if (browserViewportWidth !== undefined) test.browserViewportWidth = browserViewportWidth;
     if (browserViewportHeight !== undefined) test.browserViewportHeight = browserViewportHeight;
     await test.save();
+
+    // Populate project and personas so the response contains names for immediate UI use
+    await test.populate('project', 'name');
+    await test.populate('personas', 'name');
+
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
