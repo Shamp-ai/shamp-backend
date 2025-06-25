@@ -13,6 +13,8 @@ import {
   requestPasswordReset,
   resetPassword,
   verifyEmail,
+  hasPassword,
+  changePassword,
 } from "../controllers/user.controller";
 import { requireAuth } from "../middleware/auth";
 
@@ -40,5 +42,9 @@ router.post("/accept-invite", acceptInvite);
 // Google OAuth routes
 router.get("/auth/google", startGoogleAuth);
 router.get("/auth/google/callback", handleGoogleCallback);
+
+// Password helpers
+router.get("/me/has-password", requireAuth, hasPassword);
+router.post("/change-password", requireAuth, changePassword);
 
 export default router; 

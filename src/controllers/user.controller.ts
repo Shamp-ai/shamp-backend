@@ -442,4 +442,47 @@ export const verifyEmail = async (req: Request, res: Response) => {
   } catch (err: any) {
     return res.status(400).send('Verification failed: ' + (err.message || 'Invalid token'));
   }
+};
+
+// -------- Password helpers -------------------------------------------------
+
+export const hasPassword = async (req: Request, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
+    const user = await User.findById(req.user._id).select("password");
+    if (!user) return res.status(404).json({ error: "User not found" });
+    res.json({ hasPassword: !!user.password });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+export const changePassword = async (req: Request, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
+    const { currentPassword, newPassword } = req.body;
+    if (!newPassword) return res.status(400).json({ error: "newPassword is required" });
+    if (!validatePassword(newPassword)) {
+      return res.status(400).json({ error: "Password must be at least 8 characters and include lowercase, uppercase, number, and special character." });
+    }
+    const user = await User.findById(req.user._id);
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    if (user.password) {
+      // User already has password; verify currentPassword
+      if (!currentPassword) {
+        return res.status(400).json({ error: "currentPassword is required" });
+      }
+      const match = await bcrypt.compare(currentPassword, user.password);
+      if (!match) return res.status(400).json({ error: "Current password is incorrect" });
+    }
+
+    // Hash new password
+    const hashed = await bcrypt.hash(newPassword, 10);
+    user.password = hashed;
+    await user.save();
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 
