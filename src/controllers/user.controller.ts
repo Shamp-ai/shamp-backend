@@ -58,6 +58,17 @@ export const createUserAccount = async (req: Request, res: Response) => {
       emailVerified: false,
       verificationToken,
     });
+    // If this is a root admin, create default workspace settings row (if not exists)
+    if (!invitedBy) {
+      try {
+        const existingWs = await WorkspaceSettings.findOne({ adminId: user._id });
+        if (!existingWs) {
+          await WorkspaceSettings.create({ adminId: user._id }); // uses default 50
+        }
+      } catch (e) {
+        console.warn('Failed to create workspace settings for new admin:', (e as Error).message);
+      }
+    }
     // Issue JWT for login
     const token = jwt.sign(
       { userId: user._id, email: user.email, role: user.role },
@@ -328,13 +339,24 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
       await user.save();
     }
 
+    // Ensure workspace settings for root admin
+    if (!inviteInfo.invitedBy) {
+      try {
+        const existingWs = await WorkspaceSettings.findOne({ adminId: user._id });
+        if (!existingWs) {
+          await WorkspaceSettings.create({ adminId: user._id });
+        }
+      } catch (e) {
+        console.warn('Failed to create workspace settings for Google admin:', (e as Error).message);
+      }
+    }
+
     // Issue JWT
     const token = jwt.sign(
       { userId: user._id, email: user.email, role: user.role },
       process.env.JWT_SECRET!,
       { expiresIn: '7d' }
     );
-
 
     // Redirect to frontend with token (or set cookie)
     res.redirect(`${process.env.FRONTEND_URL}/home?token=${token}`);
