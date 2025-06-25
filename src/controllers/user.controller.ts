@@ -9,6 +9,7 @@ import * as googleAuthService from '../services/googleAuth.service';
 import bcrypt from 'bcryptjs';
 import { sendEmail } from '../services/resend.service';
 import crypto from 'crypto';
+import WorkspaceSettings from "../models/workspaceSettings.model";
 
 const INVITE_SECRET = process.env.INVITE_SECRET || 'supersecret';
 
@@ -477,6 +478,50 @@ export const changePassword = async (req: Request, res: Response) => {
     user.password = hashed;
     await user.save();
     res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Helper to determine root admin id for a user
+function getRootAdminId(user: any): string {
+  return (user as any).invitedBy ? (user as any).invitedBy.toString() : user._id.toString();
+}
+
+// Get workspace maxAgentStepsDefault
+export const getWorkspaceMaxAgentSteps = async (req: Request, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
+    const rootAdminId = getRootAdminId(req.user);
+    let ws = await WorkspaceSettings.findOne({ adminId: rootAdminId });
+    if (!ws) {
+      ws = await WorkspaceSettings.create({ adminId: rootAdminId }); // default 50
+    }
+    res.json({ maxAgentStepsDefault: ws.maxAgentStepsDefault });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Update workspace maxAgentStepsDefault (admin only)
+export const updateWorkspaceMaxAgentSteps = async (req: Request, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
+    // Only root admin (no invitedBy) can update
+    if ((req.user as any).invitedBy) {
+      return res.status(403).json({ error: "Only workspace admin can update settings" });
+    }
+    const { maxAgentStepsDefault } = req.body;
+    if (typeof maxAgentStepsDefault !== 'number' || maxAgentStepsDefault < 50 || maxAgentStepsDefault > 150) {
+      return res.status(400).json({ error: "maxAgentStepsDefault must be a number between 50 and 150." });
+    }
+    const rootAdminId = req.user._id.toString();
+    const ws = await WorkspaceSettings.findOneAndUpdate(
+      { adminId: rootAdminId },
+      { maxAgentStepsDefault },
+      { new: true, upsert: true }
+    );
+    res.json({ maxAgentStepsDefault: ws.maxAgentStepsDefault });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

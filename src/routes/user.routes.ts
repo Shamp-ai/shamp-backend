@@ -15,6 +15,8 @@ import {
   verifyEmail,
   hasPassword,
   changePassword,
+  getWorkspaceMaxAgentSteps,
+  updateWorkspaceMaxAgentSteps,
 } from "../controllers/user.controller";
 import { requireAuth } from "../middleware/auth";
 
@@ -46,5 +48,9 @@ router.get("/auth/google/callback", handleGoogleCallback);
 // Password helpers
 router.get("/me/has-password", requireAuth, hasPassword);
 router.post("/change-password", requireAuth, changePassword);
+
+// Workspace settings routes
+router.get("/workspace/max-agent-steps", requireAuth, getWorkspaceMaxAgentSteps);
+router.put("/workspace/max-agent-steps", requireAuth, updateWorkspaceMaxAgentSteps);
 
 export default router; 
