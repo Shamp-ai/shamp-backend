@@ -5,13 +5,10 @@ import { validatePassword, capitalizeName } from "../utils/validation";
 import { fromNodeHeaders } from "better-auth/node";
 import jwt from 'jsonwebtoken';
 import { Resend } from 'resend';
-import NodeCache from 'node-cache';
 import * as googleAuthService from '../services/googleAuth.service';
 import bcrypt from 'bcryptjs';
 import { sendEmail } from '../services/resend.service';
 import crypto from 'crypto';
-
-const cache = new NodeCache({ stdTTL: 600 }); // 10 minutes TTL
 
 const INVITE_SECRET = process.env.INVITE_SECRET || 'supersecret';
 
@@ -75,12 +72,6 @@ export const createUserAccount = async (req: Request, res: Response) => {
       html: `<p>Click the link to verify your email: <a href='${backendVerifyUrl}'>Verify Email</a></p>`,
       text: `Click the link to verify your email: ${backendVerifyUrl}`
     });
-    // Invalidate cache for the admin group if invitedBy is present (member) or for self (admin)
-    if (invitedBy) {
-      cache.del(`users:${invitedBy}`);
-    } else {
-      cache.del(`users:${user._id}`);
-    }
     return res.status(201).json({ user, token });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -96,21 +87,22 @@ export const getUsers = async (req: Request, res: Response) => {
       // Only root admin (admin with no invitedBy) can access
       return res.status(403).json({ error: "Forbidden: Only the admin of an admin group can access this." });
     }
-    const adminId = currentUser._id.toString();
-    const cacheKey = `users:${adminId}`;
-    const cached = cache.get(cacheKey);
-    if (cached) {
-      return res.json(cached);
-    }
-    // Return the admin and all their members
+    // Return the admin and all their members (no caching)
     const users = await User.find({
       $or: [
         { _id: currentUser._id },
         { invitedBy: currentUser._id }
       ]
-    });
-    cache.set(cacheKey, users);
-    res.json(users);
+    }).select('firstName lastName email role').lean();
+
+    const formatted = users.map(u => ({
+      _id: u._id,
+      fullName: `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim(),
+      email: u.email,
+      role: u.role,
+    }));
+
+    res.json(formatted);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -123,12 +115,6 @@ export const updateUser = async (req: Request, res: Response) => {
     }
     const user = await User.findByIdAndUpdate(req.params.id, req.body, { new: true });
     if (!user) return res.status(404).json({ error: "User not found" });
-    // Invalidate cache for the admin group if user is a member, or for self if admin
-    if (user.invitedBy) {
-      cache.del(`users:${user.invitedBy}`);
-    } else {
-      cache.del(`users:${user._id}`);
-    }
     res.json(user);
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
@@ -155,8 +141,6 @@ export const deleteUser = async (req: Request, res: Response) => {
       return res.status(403).json({ error: "Forbidden: You can only delete your direct members." });
     }
     await userToDelete.deleteOne();
-    // Invalidate cache for the admin group
-    cache.del(`users:${currentUser._id}`);
     res.json({ message: "User deleted" });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
