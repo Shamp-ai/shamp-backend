@@ -195,13 +195,18 @@ export const inviteUser = async (req: Request, res: Response) => {
     if (!req.user || req.user.role !== 'admin') {
       return res.status(403).json({ error: "Only admins can invite users." });
     }
-    const { email, firstName, lastName } = req.body;
-    if (!email || !firstName || !lastName) {
-      return res.status(400).json({ error: "Missing required fields." });
+    const { email } = req.body;
+    if (!email) {
+      return res.status(400).json({ error: "Email is required." });
+    }
+    // Simple email format validation
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      return res.status(400).json({ error: "A valid email is required." });
     }
     // Generate invite token (valid for 7 days)
     const token = jwt.sign(
-      { inviterId: req.user._id, email, firstName, lastName },
+      { inviterId: req.user._id, email },
       INVITE_SECRET,
       { expiresIn: '7d' }
     );
@@ -210,8 +215,8 @@ export const inviteUser = async (req: Request, res: Response) => {
     await sendEmail({
       to: email,
       subject: "You're invited to join Shamp!",
-      html: `<p>Hello ${firstName},<br/>You've been invited to join Shamp. <a href="${inviteUrl}">Click here to accept your invite</a>.</p>`,
-      text: `Hello ${firstName},\nYou've been invited to join Shamp. Visit: ${inviteUrl}`
+      html: `<p>You've been invited to join Shamp. <a href="${inviteUrl}">Click here to accept your invite</a>.</p>`,
+      text: `You've been invited to join Shamp. Visit: ${inviteUrl}`
     });
     res.json({ message: "Invite sent." });
   } catch (err) {
@@ -221,9 +226,13 @@ export const inviteUser = async (req: Request, res: Response) => {
 
 export const acceptInvite = async (req: Request, res: Response) => {
   try {
-    const { token, password, profilePicture } = req.body;
-    if (!token || !password) {
-      return res.status(400).json({ error: "Token and password are required." });
+    const { token, password, firstName, lastName, profilePicture } = req.body;
+    if (!token || !password || !firstName || !lastName) {
+      return res.status(400).json({ error: "token, firstName, lastName and password are required." });
+    }
+    // Validate names
+    if (!firstName.trim() || !lastName.trim()) {
+      return res.status(400).json({ error: "First and last name cannot be empty." });
     }
     // Verify token
     let payload: any;
@@ -232,6 +241,7 @@ export const acceptInvite = async (req: Request, res: Response) => {
     } catch {
       return res.status(400).json({ error: "Invalid or expired invite token." });
     }
+
     // Check if user already exists
     const existingUser = await User.findOne({ email: payload.email });
     if (existingUser) {
@@ -241,8 +251,8 @@ export const acceptInvite = async (req: Request, res: Response) => {
     const hashedPassword = await bcrypt.hash(password, 10);
     // Create user as member, with invitedBy, and set emailVerified true
     const user = await User.create({
-      firstName: payload.firstName,
-      lastName: payload.lastName,
+      firstName,
+      lastName,
       email: payload.email,
       password: hashedPassword,
       profilePicture,
