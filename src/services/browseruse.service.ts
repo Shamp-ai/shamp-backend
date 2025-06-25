@@ -37,6 +37,9 @@ export async function runBrowserUseTask({
   highlightElements = false,
   secrets,
   allowedDomains,
+  browserViewportWidth,
+  browserViewportHeight,
+  maxAgentSteps,
 }: {
   task: string;
   model?: string;
@@ -52,6 +55,9 @@ export async function runBrowserUseTask({
   highlightElements?: boolean;
   secrets?: Record<string, string>;
   allowedDomains?: string[];
+  browserViewportWidth?: number;
+  browserViewportHeight?: number;
+  maxAgentSteps?: number;
 }) {
   const payload: any = {
     task,
@@ -68,6 +74,9 @@ export async function runBrowserUseTask({
   payload.highlight_elements = !!highlightElements;
   if (secrets && Object.keys(secrets).length) payload.secrets = secrets;
   if (allowedDomains && allowedDomains.length) payload.allowed_domains = allowedDomains;
+  if (typeof browserViewportWidth === 'number') payload.browser_viewport_width = browserViewportWidth;
+  if (typeof browserViewportHeight === 'number') payload.browser_viewport_height = browserViewportHeight;
+  if (typeof maxAgentSteps === 'number') payload.max_agent_steps = maxAgentSteps;
   // To guarantee a fresh session, pass browserSettings: { user_data_dir: null }
   const response = await axios.post(`${BASE_URL}/run-task`, payload, { headers: getHeaders() });
   return response.data; // Contains taskId, live_url, etc.

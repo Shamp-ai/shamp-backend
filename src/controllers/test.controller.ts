@@ -8,7 +8,7 @@ import TestRun from '../models/testrun.model';
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
   try {
-    const { name, description, project, persona } = req.body;
+    const { name, description, project, persona, browserViewportWidth, browserViewportHeight, maxAgentSteps } = req.body;
     if (!name || !description || !project || !persona) {
       return res.status(400).json({ error: "Test name, description, project, and persona are required." });
     }
@@ -32,6 +32,10 @@ export const createTest = async (req: Request, res: Response) => {
       project,
       personas: [persona],
       createdBy: req.user._id,
+      // optional Browser-Use tuning parameters
+      browserViewportWidth,
+      browserViewportHeight,
+      maxAgentSteps,
     });
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');

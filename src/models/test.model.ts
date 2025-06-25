@@ -16,6 +16,9 @@ export interface ITest extends Document {
     triggeredBy?: mongoose.Types.ObjectId;
   }>;
   persona?: mongoose.Types.ObjectId;
+  browserViewportWidth?: number;
+  browserViewportHeight?: number;
+  maxAgentSteps?: number;
 }
 
 const TestSchema: Schema = new Schema(
@@ -34,6 +37,9 @@ const TestSchema: Schema = new Schema(
         triggeredBy: { type: Schema.Types.ObjectId, ref: "User" },
       }
     ] },
+    browserViewportWidth: { type: Number },
+    browserViewportHeight: { type: Number },
+    maxAgentSteps: { type: Number },
   },
   { timestamps: true }
 );

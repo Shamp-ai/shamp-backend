@@ -21,12 +21,18 @@ export async function runBrowserUseTestRunCore({
   personaId,
   io,
   existingRun,
+  browserViewportWidth,
+  browserViewportHeight,
+  maxAgentSteps,
 }: {
   testId: string;
   userId: string;
   personaId?: string;
   io: any;
   existingRun?: any;
+  browserViewportWidth?: number;
+  browserViewportHeight?: number;
+  maxAgentSteps?: number;
 }) {
   // Ensure a fresh browser environment for every run by wiping any stored
   // profile data tied to the API key before the task starts. We ignore
@@ -101,10 +107,24 @@ export async function runBrowserUseTestRunCore({
   const task = personaTaskPrompt(personaDesc, project.url, test.description || '');
   const overrideSystemMessage = overrideSystemMessagePrompt();
 
+  // Determine Browser-Use tuning parameters (caller override, else from test)
+  const vpWidth = typeof browserViewportWidth === 'number' ? browserViewportWidth : (test as any).browserViewportWidth;
+  const vpHeight = typeof browserViewportHeight === 'number' ? browserViewportHeight : (test as any).browserViewportHeight;
+  const agentSteps = typeof maxAgentSteps === 'number' ? maxAgentSteps : (test as any).maxAgentSteps;
+
   // Start Browser Use task
   let browserUseTask;
   try {
-    browserUseTask = await runBrowserUseTask({ task, overrideSystemMessage, browserSettings: { user_data_dir: null }, secrets, allowedDomains });
+    browserUseTask = await runBrowserUseTask({
+      task,
+      overrideSystemMessage,
+      browserSettings: { user_data_dir: null },
+      secrets,
+      allowedDomains,
+      browserViewportWidth: vpWidth,
+      browserViewportHeight: vpHeight,
+      maxAgentSteps: agentSteps,
+    });
   } catch (err) {
     throw new Error("Failed to start Browser Use task: " + (err as Error).message);
   }
