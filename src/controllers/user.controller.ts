@@ -93,13 +93,14 @@ export const getUsers = async (req: Request, res: Response) => {
         { _id: currentUser._id },
         { invitedBy: currentUser._id }
       ]
-    }).select('firstName lastName email role').lean();
+    }).select('firstName lastName email role profilePicture').lean();
 
     const formatted = users.map(u => ({
       _id: u._id,
       fullName: `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim(),
       email: u.email,
       role: u.role,
+      profilePicture: (u as any).profilePicture ?? '',
     }));
 
     res.json(formatted);
