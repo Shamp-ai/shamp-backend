@@ -18,7 +18,7 @@ export interface ITest extends Document {
   persona?: mongoose.Types.ObjectId;
   browserViewportWidth?: number;
   browserViewportHeight?: number;
-  maxAgentStepsOverride?: number;
+  maxAgentSteps?: number;
 }
 
 const TestSchema: Schema = new Schema(
@@ -39,7 +39,7 @@ const TestSchema: Schema = new Schema(
     ] },
     browserViewportWidth: { type: Number },
     browserViewportHeight: { type: Number },
-    maxAgentStepsOverride: { type: Number, min: 50, max: 150 },
+    maxAgentSteps: { type: Number, min: 50, max: 150 },
   },
   { timestamps: true }
 );

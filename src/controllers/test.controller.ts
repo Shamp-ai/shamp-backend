@@ -8,14 +8,9 @@ import TestRun from '../models/testrun.model';
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
   try {
-    const { name, description, project, persona, browserViewportWidth, browserViewportHeight, maxAgentStepsOverride } = req.body;
+    const { name, description, project, persona, browserViewportWidth, browserViewportHeight } = req.body;
     if (!name || !description || !project || !persona) {
       return res.status(400).json({ error: "Test name, description, project, and persona are required." });
-    }
-    if (maxAgentStepsOverride !== undefined) {
-      if (typeof maxAgentStepsOverride !== 'number' || maxAgentStepsOverride < 50 || maxAgentStepsOverride > 150) {
-        return res.status(400).json({ error: "maxAgentStepsOverride must be a number between 50 and 150." });
-      }
     }
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
@@ -30,6 +25,15 @@ export const createTest = async (req: Request, res: Response) => {
     if (!personaDoc) {
       return res.status(404).json({ error: "Persona not found" });
     }
+    // Fetch workspace default maxAgentSteps
+    let maxAgentSteps = 50;
+    try {
+      const WorkspaceSettings = (await import('../models/workspaceSettings.model')).default;
+      const rootAdminId = (req.user as any).invitedBy ? (req.user as any).invitedBy.toString() : req.user._id.toString();
+      const ws = await WorkspaceSettings.findOne({ adminId: rootAdminId });
+      if (ws) maxAgentSteps = ws.maxAgentStepsDefault;
+    } catch {}
+
     // No ownership checks
     const test = await Test.create({
       name,
@@ -37,10 +41,9 @@ export const createTest = async (req: Request, res: Response) => {
       project,
       personas: [persona],
       createdBy: req.user._id,
-      // optional Browser-Use tuning parameters
       browserViewportWidth,
       browserViewportHeight,
-      maxAgentStepsOverride,
+      maxAgentSteps,
     });
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
@@ -81,7 +84,7 @@ export const updateTest = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
-    const { name, description, project, persona } = req.body;
+    const { name, description, project, persona, browserViewportWidth, browserViewportHeight } = req.body;
 
     // Allow partial updates: only update fields that are present
     if (name !== undefined) test.name = name;
@@ -95,6 +98,8 @@ export const updateTest = async (req: Request, res: Response) => {
       // Unshift new persona to the front
       test.personas.unshift(persona);
     }
+    if (browserViewportWidth !== undefined) test.browserViewportWidth = browserViewportWidth;
+    if (browserViewportHeight !== undefined) test.browserViewportHeight = browserViewportHeight;
     await test.save();
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
@@ -251,6 +256,8 @@ export const getTest = async (req: Request, res: Response) => {
       failedRuns,
       totalRuns,
       analysis: test.analysis?.sort((a,b)=> new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+      browserViewportWidth: test.browserViewportWidth,
+      browserViewportHeight: test.browserViewportHeight,
       createdBy: creatorSafe,
       createdAt: test.createdAt,
       updatedAt: test.updatedAt,
