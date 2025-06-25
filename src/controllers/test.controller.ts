@@ -180,6 +180,9 @@ export const getTests = async (req: Request, res: Response) => {
         failedRuns,
         totalRuns,
         analysis: testDoc.analysis,
+        // Include viewport fields so clients can derive device type
+        browserViewportWidth: testDoc.browserViewportWidth,
+        browserViewportHeight: testDoc.browserViewportHeight,
         createdBy: creatorSafe,
         createdAt: testDoc.createdAt,
         updatedAt: testDoc.updatedAt,
@@ -800,7 +803,7 @@ export const getTrashedTests = async (req: Request, res: Response) => {
         name: testDoc.name,
         description: testDoc.description,
         project: testDoc.project ? { _id: (testDoc.project as any)._id, name: (testDoc.project as any).name } : null,
-        personaNames: testDoc.persona ? [(testDoc.persona as any).name] : [],
+        persona: testDoc.persona ? { _id: (testDoc.persona as any)._id, name: (testDoc.persona as any).name } : null,
         successfulRuns,
         failedRuns,
         totalRuns,
