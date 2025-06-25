@@ -110,7 +110,7 @@ export async function runBrowserUseTestRunCore({
   // Determine Browser-Use tuning parameters (caller override, else from test)
   const vpWidth = typeof browserViewportWidth === 'number' ? browserViewportWidth : (test as any).browserViewportWidth;
   const vpHeight = typeof browserViewportHeight === 'number' ? browserViewportHeight : (test as any).browserViewportHeight;
-  const agentSteps = typeof maxAgentSteps === 'number' ? maxAgentSteps : (test as any).maxAgentSteps;
+  const agentSteps = typeof maxAgentSteps === 'number' ? maxAgentSteps : (test as any).maxAgentStepsOverride;
 
   // Start Browser Use task
   let browserUseTask;

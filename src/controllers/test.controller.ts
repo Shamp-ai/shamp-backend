@@ -8,9 +8,14 @@ import TestRun from '../models/testrun.model';
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
   try {
-    const { name, description, project, persona, browserViewportWidth, browserViewportHeight, maxAgentSteps } = req.body;
+    const { name, description, project, persona, browserViewportWidth, browserViewportHeight, maxAgentStepsOverride } = req.body;
     if (!name || !description || !project || !persona) {
       return res.status(400).json({ error: "Test name, description, project, and persona are required." });
+    }
+    if (maxAgentStepsOverride !== undefined) {
+      if (typeof maxAgentStepsOverride !== 'number' || maxAgentStepsOverride < 50 || maxAgentStepsOverride > 150) {
+        return res.status(400).json({ error: "maxAgentStepsOverride must be a number between 50 and 150." });
+      }
     }
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
@@ -35,7 +40,7 @@ export const createTest = async (req: Request, res: Response) => {
       // optional Browser-Use tuning parameters
       browserViewportWidth,
       browserViewportHeight,
-      maxAgentSteps,
+      maxAgentStepsOverride,
     });
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
