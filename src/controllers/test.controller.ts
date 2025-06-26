@@ -132,7 +132,7 @@ export const getTests = async (req: Request, res: Response) => {
     const allTests = await Test.find({ trashed: { $ne: true } })
       .populate('createdBy')
       .populate('project', 'name')
-      .populate('persona', 'name')
+      .populate('personas', 'name')
       .populate({ path: 'runs', select: 'status' });
     const accessibleTests = [];
     for (const test of allTests) {
@@ -175,7 +175,28 @@ export const getTests = async (req: Request, res: Response) => {
         name: testDoc.name,
         description: testDoc.description,
         project: testDoc.project ? { _id: (testDoc.project as any)._id, name: (testDoc.project as any).name } : null,
-        persona: testDoc.persona ? { _id: (testDoc.persona as any)._id, name: (testDoc.persona as any).name } : null,
+        persona: (() => {
+          if (Array.isArray(testDoc.personas) && testDoc.personas.length > 0) {
+            const p:any = testDoc.personas[0];
+            return p ? { _id: p._id, name: p.name } : null;
+          }
+          if (testDoc.persona) {
+            return { _id: (testDoc.persona as any)._id, name: (testDoc.persona as any).name };
+          }
+          return null;
+        })(),
+        personas: (()=>{
+          if (Array.isArray(testDoc.personas)) {
+            return (testDoc.personas as any[]).map(p=>p && ({ _id: p._id, name: p.name })).filter(Boolean);
+          }
+          return [];
+        })(),
+        personaNames: (()=>{
+          if (Array.isArray(testDoc.personas)) {
+            return (testDoc.personas as any[]).map(p=>p && p.name).filter(Boolean);
+          }
+          return [];
+        })(),
         successfulRuns,
         failedRuns,
         totalRuns,
@@ -545,7 +566,7 @@ export const searchTests = async (req: Request, res: Response) => {
     const allTests = await Test.find()
       .populate('createdBy')
       .populate('project', 'name')
-      .populate('persona', 'name')
+      .populate('personas', 'name')
       .populate({ path: 'runs', select: 'status' });
 
     const accessible: any[] = [];
@@ -585,7 +606,7 @@ export const searchTests = async (req: Request, res: Response) => {
         // project name
         if (t.project && regex.test(((t.project as any)?.name || ''))) return true;
         // persona name
-        if (t.persona && regex.test(((t.persona as any)?.name || ''))) return true;
+        if (t.personas && regex.test(((t.personas as any[])?.map(p => p.name) || []).join(' '))) return true;
         // creator name
         const creator = t.createdBy as any;
         if (creator) {
@@ -608,9 +629,9 @@ export const searchTests = async (req: Request, res: Response) => {
     if (persona) {
       const arr = persona.split(',');
       filtered = filtered.filter(t => {
-        if (!t.persona) return false;
-        const persId = typeof t.persona === 'string' ? t.persona : (t.persona as any)._id;
-        return arr.includes(String(persId));
+        if (!t.personas) return false;
+        const persIds = typeof t.personas === 'string' ? [t.personas] : (t.personas as any[]).map(p => typeof p === 'string' ? p : (p as any)._id);
+        return persIds.some(persId => arr.includes(String(persId)));
       });
     }
     if (role) {
@@ -690,7 +711,28 @@ export const searchTests = async (req: Request, res: Response) => {
         name: t.name,
         description: t.description,
         project: t.project ? { _id: (t.project as any)._id, name: (t.project as any).name } : null,
-        persona: t.persona ? { _id: (t.persona as any)._id, name: (t.persona as any).name } : null,
+        persona: (() => {
+          if (Array.isArray(t.personas) && t.personas.length > 0) {
+            const p:any = t.personas[0];
+            return p ? { _id: p._id, name: p.name } : null;
+          }
+          if (t.persona) {
+            return { _id: (t.persona as any)._id, name: (t.persona as any).name };
+          }
+          return null;
+        })(),
+        personas: (()=>{
+          if (Array.isArray(t.personas)) {
+            return (t.personas as any[]).map(p=>p && ({ _id: p._id, name: p.name })).filter(Boolean);
+          }
+          return [];
+        })(),
+        personaNames: (()=>{
+          if (Array.isArray(t.personas)) {
+            return (t.personas as any[]).map(p=>p && p.name).filter(Boolean);
+          }
+          return [];
+        })(),
         createdBy: {
           name: `${(t.createdBy as any).firstName} ${(t.createdBy as any).lastName}`.trim(),
           role: (t.createdBy as any).role,
@@ -781,7 +823,7 @@ export const getTrashedTests = async (req: Request, res: Response) => {
     const trashedTests = await Test.find({ trashed: true })
       .populate('createdBy')
       .populate('project', 'name')
-      .populate('persona', 'name');
+      .populate('personas', 'name');
 
     const accessible = trashedTests.filter(testDoc => {
       const creator = testDoc.createdBy as any;
@@ -803,7 +845,28 @@ export const getTrashedTests = async (req: Request, res: Response) => {
         name: testDoc.name,
         description: testDoc.description,
         project: testDoc.project ? { _id: (testDoc.project as any)._id, name: (testDoc.project as any).name } : null,
-        persona: testDoc.persona ? { _id: (testDoc.persona as any)._id, name: (testDoc.persona as any).name } : null,
+        persona: (() => {
+          if (Array.isArray(testDoc.personas) && testDoc.personas.length > 0) {
+            const p:any = testDoc.personas[0];
+            return p ? { _id: p._id, name: p.name } : null;
+          }
+          if (testDoc.persona) {
+            return { _id: (testDoc.persona as any)._id, name: (testDoc.persona as any).name };
+          }
+          return null;
+        })(),
+        personas: (()=>{
+          if (Array.isArray(testDoc.personas)) {
+            return (testDoc.personas as any[]).map(p=>p && ({ _id: p._id, name: p.name })).filter(Boolean);
+          }
+          return [];
+        })(),
+        personaNames: (()=>{
+          if (Array.isArray(testDoc.personas)) {
+            return (testDoc.personas as any[]).map(p=>p && p.name).filter(Boolean);
+          }
+          return [];
+        })(),
         successfulRuns,
         failedRuns,
         totalRuns,
