@@ -1,14 +1,10 @@
 import { Request, Response } from "express";
 import User from "../models/user.model";
-import { betterAuthService } from "../services/betterAuth.service";
 import { validatePassword, capitalizeName } from "../utils/validation";
-import { fromNodeHeaders } from "better-auth/node";
 import jwt from 'jsonwebtoken';
-import { Resend } from 'resend';
 import * as googleAuthService from '../services/googleAuth.service';
 import bcrypt from 'bcryptjs';
 import { sendEmail } from '../services/resend.service';
-import crypto from 'crypto';
 import WorkspaceSettings from "../models/workspaceSettings.model";
 
 const INVITE_SECRET = process.env.INVITE_SECRET || 'supersecret';

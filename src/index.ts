@@ -80,28 +80,6 @@ app.use("/api/tests", testRoutes);
 app.use("/api/batchtests", batchTestRoutes);
 app.use("/api/batchtestruns", batchTestRunRoutes);
 
-// Add email verification endpoint
-app.get("/api/auth/verify-email", async (req: Request, res: Response) => {
-  const { token, callbackURL } = req.query;
-  try {
-    if (!token || typeof token !== "string") {
-      return res.status(400).send("Missing or invalid token");
-    }
-    // Use Better Auth API to verify the email
-    const auth = (await import("./services/betterAuth.service")).betterAuthService;
-    const result = await auth.verifyEmailToken(token);
-    if (result.error) {
-      return res.status(400).send(result.error.message || "Verification failed");
-    }
-    // Redirect to callbackURL if provided, else show success
-    if (callbackURL && typeof callbackURL === "string") {
-      return res.redirect(callbackURL);
-    }
-    return res.send("Email verified successfully!");
-  } catch (err) {
-    res.status(500).send("Internal server error");
-  }
-});
 
 connectDB().then(() => {
   server.listen(PORT, () => {
