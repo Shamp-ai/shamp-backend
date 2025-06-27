@@ -621,10 +621,33 @@ export const getProjectTestruns = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
+
+    // Get all tests for this project (non-trashed)
     const tests = await Test.find({ project: req.params.projectId, trashed: { $ne: true } }).select('_id');
     const testIds = tests.map(t => t._id);
-    const testruns = await TestRun.find({ test: { $in: testIds }, trashed: { $ne: true } }).populate('persona');
-    res.json(testruns);
+
+    // Fetch runs in a lean, lightweight query
+    const runDocs = await TestRun.find({ test: { $in: testIds }, trashed: { $ne: true } })
+      .select('_id status browserUseStatus scheduledFor persona analysis test')
+      .populate({ path: 'persona', select: 'name' })
+      .lean();
+
+    // Transform response
+    const result = runDocs.map((tr: any) => ({
+      _id: tr._id,
+      personaName: tr.persona && typeof tr.persona === 'object' ? tr.persona.name : undefined,
+      status: tr.status,
+      browserUseStatus: tr.browserUseStatus,
+      scheduledFor: tr.scheduledFor,
+      analysis: tr.analysis,
+      test: tr.test?.toString?.() || String(tr.test),
+    }));
+
+    // Sort newest-first using ObjectId timestamp
+    const getTs = (id: any) => parseInt(String(id).substring(0, 8), 16) * 1000;
+    result.sort((a, b) => getTs(b._id) - getTs(a._id));
+
+    res.json(result);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
