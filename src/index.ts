@@ -19,6 +19,9 @@ import batchTestRoutes from "./routes/batchTest.routes";
 import batchTestRunRoutes from "./routes/batchTestRun.routes";
 import jwt from "jsonwebtoken";
 import User from "./models/user.model";
+// Autumn billing handler
+import { autumnHandler } from "autumn-js/express";
+import { fromNodeHeaders } from "better-auth/node"; // reused util for header conversion (optional)
 
 const app = express();
 const server = createServer(app);
@@ -80,6 +83,31 @@ app.use("/api/tests", testRoutes);
 app.use("/api/batchtests", batchTestRoutes);
 app.use("/api/batchtestruns", batchTestRunRoutes);
 
+// ---------------- Autumn billing endpoints ----------------
+// Expose /api/autumn/attach | check | track for client SDK calls
+app.use(
+  "/api/autumn",
+  autumnHandler({
+    identify: async (req) => {
+      // Derive user from JWT Bearer (same secret used elsewhere)
+      let user = null;
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith("Bearer ")) {
+        const token = authHeader.substring(7);
+        try {
+          const payload: any = jwt.verify(token, process.env.JWT_SECRET!);
+          user = await User.findById(payload.userId).select("_id firstName lastName email");
+        } catch {/* ignore */}
+      }
+      return {
+        customerId: user ? user._id.toString() : undefined,
+        customerData: user
+          ? { name: `${user.firstName} ${user.lastName}`.trim(), email: user.email }
+          : undefined,
+      };
+    },
+  })
+);
 
 connectDB().then(() => {
   server.listen(PORT, () => {
