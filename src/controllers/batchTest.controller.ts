@@ -110,6 +110,7 @@ export const getAllBatchTests = async (req: Request, res: Response) => {
         testrunsCount: runArray.length,
         successfulRuns,
         failedRuns,
+        status: bt.status,
       };
     });
 
@@ -186,6 +187,7 @@ export const getBatchTestById = async (req: Request, res: Response) => {
       successfulRuns,
       failedRuns,
       analysis: analysisSorted,
+      status: batchTest.status,
       batchPersona: batchTest.batchPersona && typeof batchTest.batchPersona === 'object'
         ? { _id: (batchTest.batchPersona as any)._id,
             name: (batchTest.batchPersona as any).name }

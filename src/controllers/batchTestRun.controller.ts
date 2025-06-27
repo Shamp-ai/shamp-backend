@@ -67,6 +67,12 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     batchTest.status = 'running';
     await batchTest.save();
 
+    // Real-time notify clients that batch started
+    const ioTop = req.app.get('io');
+    if (ioTop) {
+      ioTop.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'running' });
+    }
+
     const io = req.app.get('io');
     const testRunPromises = personasToRun.map((personaId: string) =>
       runBrowserUseTestRunCore({ testId: testId.toString(), userId: req.user._id.toString(), personaId, io })
@@ -76,6 +82,19 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     // Update BatchTest with new testRuns (append duplicates allowed)
     batchTest.testRuns = [...(batchTest.testRuns || []), ...testRuns.map(tr => tr._id)];
     await batchTest.save();
+
+    // Emit real-time update so clients receive the new testRuns list (IDs only)
+    if (io) {
+      const runIds = (batchTest.testRuns || []).map((id: any) =>
+        typeof id === 'string' ? id : id.toString()
+      );
+      const payload: any = {
+        ...(batchTest.toObject ? batchTest.toObject() : batchTest),
+        testRuns: runIds,
+        testruns: runIds, // backward-compat alias
+      };
+      io.emit('batchTest:updated', payload);
+    }
 
     // Optionally, populate testRuns for response
     await batchTest.populate('testRuns');
