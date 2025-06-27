@@ -3,6 +3,7 @@ import BatchTest from '../models/batchTest.model';
 import Project from '../models/project.model';
 import BatchPersona from '../models/batchPersona.model';
 import User from '../models/user.model';
+import TestRun from '../models/testrun.model';
 
 export const createBatchTest = async (req: Request, res: Response) => {
   try {
@@ -478,25 +479,21 @@ export const getTestRunsForBatchTest = async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Forbidden' });
     }
 
-    // Build response (mirror getTestRunsForTest)
-    const runsArray = Array.isArray(batchTest.testRuns) ? (batchTest.testRuns as any[]) : [];
-    const result = runsArray.filter(tr => !tr.trashed).map(tr => {
-      const personaName = tr.persona && typeof tr.persona === 'object' && 'name' in tr.persona
-        ? (tr.persona as any).name
-        : undefined;
-      const recordings = (tr.artifacts || []).filter((a: any) => a.type === 'recording');
-      return {
-        _id: tr._id,
-        personaName,
-        status: tr.status,
-        browserUseStatus: tr.browserUseStatus,
-        stepsWithScreenshots: tr.stepsWithScreenshots,
-        recordings,
-        analysis: tr.analysis,
-        test: String(batchTest.test),
-        scheduledFor: tr.scheduledFor,
-      };
-    });
+    // Fetch runs in one lightweight query instead of relying on populated docs
+    const runDocs = await TestRun.find({ _id: { $in: batchTest.testRuns }, trashed: { $ne: true } })
+      .select('_id status browserUseStatus scheduledFor persona analysis')
+      .populate({ path: 'persona', select: 'name' })
+      .lean();
+
+    const result = runDocs.map((tr: any) => ({
+      _id: tr._id,
+      personaName: tr.persona && typeof tr.persona === 'object' ? tr.persona.name : undefined,
+      status: tr.status,
+      browserUseStatus: tr.browserUseStatus,
+      analysis: tr.analysis,
+      scheduledFor: tr.scheduledFor,
+      test: String(batchTest.test),
+    }));
 
     res.json(result);
   } catch (err) {
