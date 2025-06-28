@@ -585,7 +585,7 @@ export const getTrashedSchedules = async (req: Request, res: Response) => {
       const parts = rule.split(' ');
       if (parts.length === 6) {
         const [sec, min, hour, day, month, dow] = parts;
-        const ordinal = (n: number) => { const s = ["th","st","nd","rd"], v = n % 100; return n + (s[(v-20)%10] || s[v] || s[0]); };
+      const ordinal = (n: number) => { const s = ["th","st","nd","rd"], v = n % 100; return n + (s[(v-20)%10] || s[v] || s[0]); };
         if (min === '0' && hour === '0' && day === '*' && month === '*' && dow === '*') return 'Daily at midnight';
         if (min === '0' && hour === '0' && day === '*' && month === '*' && dow !== '*') return `Weekly on ${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][parseInt(dow)] || 'Unknown'}`;
         if (min === '0' && hour === '0' && day !== '*' && month === '*' && dow === '*') return `Monthly on the ${ordinal(parseInt(day))}`;
