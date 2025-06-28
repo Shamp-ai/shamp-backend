@@ -24,7 +24,7 @@ const app = express();
 const server = createServer(app);
 const io = new SocketIOServer(server, {
   cors: {
-    origin: 'http://localhost:3000',
+    origin: process.env.FRONTEND_URL || 'http://localhost:3000',
     credentials: true,
   },
 });
@@ -54,9 +54,9 @@ app.set('io', io);
 const PORT = process.env.PORT || 4000;
 
 app.use(express.json());
-// Enable CORS for frontend on localhost:3000
+// Enable CORS for frontend
 app.use(cors({
-  origin: 'http://localhost:3000',
+  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
   credentials: true,
   exposedHeaders: ['set-auth-token'],
 }));
