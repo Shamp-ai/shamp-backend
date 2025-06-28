@@ -87,10 +87,15 @@ export const getAllBatchTests = async (req: Request, res: Response) => {
       .populate('project')
       .populate('test')
       .populate('batchPersona')
-      .populate({ path: 'testRuns', select: 'status' });
+      .populate({ 
+        path: 'testRuns', 
+        select: 'status',
+        match: { trashed: { $ne: true } } // Only populate non-trashed test runs
+      });
 
     const formatted = batchTests.map(bt => {
-      const runArray = Array.isArray(bt.testRuns) ? (bt.testRuns as any[]) : [];
+      // Filter out any null entries from the populate match filter
+      const runArray = Array.isArray(bt.testRuns) ? (bt.testRuns as any[]).filter(r => r !== null) : [];
       const successfulRuns = runArray.filter(r => r.status === 'succeeded' || r.status === 'success').length;
       const failedRuns = runArray.filter(r => r.status === 'failed' || r.status === 'error').length;
 
@@ -139,6 +144,7 @@ export const getBatchTestById = async (req: Request, res: Response) => {
       .populate({
         path: 'testRuns',
         populate: { path: 'persona artifacts' },
+        match: { trashed: { $ne: true } } // Only populate non-trashed test runs
       });
     if (!batchTest) return res.status(404).json({ error: 'BatchTest not found' });
     // Access control: only admin group
@@ -159,8 +165,8 @@ export const getBatchTestById = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
-    // Return only testrun ids
-    const runsArray = batchTest.testRuns as any[];
+    // Filter out any null entries from the populate match filter and return only testrun ids
+    const runsArray = Array.isArray(batchTest.testRuns) ? (batchTest.testRuns as any[]).filter(r => r !== null) : [];
     const runIds = runsArray.map(tr => tr._id);
     const successfulRuns = runsArray.filter(r=>r.status === 'succeeded' || r.status==='success' || r.status==='succeeded').length;
     const failedRuns = runsArray.filter(r=>r.status === 'failed' || r.status==='error' || r.status==='failed').length;
