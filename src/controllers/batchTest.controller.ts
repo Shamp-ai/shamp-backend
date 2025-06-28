@@ -492,13 +492,13 @@ export const getTestRunsForBatchTest = async (req: Request, res: Response) => {
       .lean();
 
     const result = runDocs.map((tr: any) => ({
-      _id: tr._id,
+        _id: tr._id,
       personaName: tr.persona && typeof tr.persona === 'object' ? tr.persona.name : undefined,
-      status: tr.status,
-      browserUseStatus: tr.browserUseStatus,
-      analysis: tr.analysis,
+        status: tr.status,
+        browserUseStatus: tr.browserUseStatus,
+        analysis: tr.analysis,
       scheduledFor: tr.scheduledFor,
-      test: String(batchTest.test),
+        test: String(batchTest.test),
     }));
 
     res.json(result);
