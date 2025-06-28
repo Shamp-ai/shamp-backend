@@ -557,63 +557,106 @@ export const restoreScheduleFromTrash = async (req: Request, res: Response) => {
 export const getTrashedSchedules = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+      return res.status(401).json({ error: 'Not authenticated' });
     }
-
     const requestingUser = await User.findById(req.user._id);
     if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
+      return res.status(401).json({ error: 'User not found' });
     }
-
-    // Determine admin group id
     const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
 
-    // Fetch trashed schedules with test & persona populated
+    // Fetch trashed schedules for this admin group
+    const TestSchedule = (await import('../models/testSchedule.model')).default;
     const schedules = await TestSchedule.find({ trashed: true })
-      .populate({ path: 'test', select: 'name description project createdBy trashed', populate: { path: 'project', select: 'name' } })
-      .populate({ path: 'persona', select: 'name' });
+      .populate({ path: 'test', populate: { path: 'createdBy' } })
+      .populate('persona')
+      .sort({ createdAt: -1 });
 
-    const result: Array<{ _id: string; testId: string; testName: string; testDescription?: string; projectName?: string; personaName?: string; nextRun: Date; recurrenceRule?: string }> = [];
+    const accessible = schedules.filter(schedule => {
+      const test = schedule.test as any;
+      if (!test || !test.createdBy) return false;
+      const creator = test.createdBy;
+      const owningAdminId = creator.invitedBy ? creator.invitedBy.toString() : creator._id.toString();
+      return owningAdminId === adminId;
+    });
 
     const friendlyCron = (rule: string | undefined): string | undefined => {
       if (!rule) return undefined;
-      const parts = rule.trim().split(/\s+/);
-      if (parts.length !== 5) return rule;
-      const [minStr, hrStr, domStr, , dowStr] = parts;
-      const min = parseInt(minStr, 10);
-      const hr = parseInt(hrStr, 10);
-      const time = `${String(hr).padStart(2, "0")}:${String(min).padStart(2, "0")} UTC`;
-      const ordinal = (n: number) => { const s = ["th","st","nd","rd"], v = n % 100; return n + (s[(v-20)%10] || s[v] || s[0]); };
-      if (domStr === "*" && dowStr === "*") return `Daily at ${time}`;
-      if (domStr === "*" && dowStr !== "*") { const dayNames = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"]; const dow = parseInt(dowStr, 10); return `Weekly on ${dayNames[dow] ?? 'Day ' + dow} at ${time}`; }
-      if (domStr !== "*" && dowStr === "*") { const dom = parseInt(domStr, 10); return `Monthly on the ${ordinal(dom)} at ${time}`; }
+      const parts = rule.split(' ');
+      if (parts.length === 6) {
+        const [sec, min, hour, day, month, dow] = parts;
+        const ordinal = (n: number) => { const s = ["th","st","nd","rd"], v = n % 100; return n + (s[(v-20)%10] || s[v] || s[0]); };
+        if (min === '0' && hour === '0' && day === '*' && month === '*' && dow === '*') return 'Daily at midnight';
+        if (min === '0' && hour === '0' && day === '*' && month === '*' && dow !== '*') return `Weekly on ${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][parseInt(dow)] || 'Unknown'}`;
+        if (min === '0' && hour === '0' && day !== '*' && month === '*' && dow === '*') return `Monthly on the ${ordinal(parseInt(day))}`;
+        if (min !== '*' && hour !== '*' && day === '*' && month === '*' && dow === '*') return `Daily at ${hour}:${min.padStart(2, '0')}`;
+        if (min !== '*' && hour !== '*' && day !== '*' && month !== '*' && dow === '*') return `On ${month}/${day} at ${hour}:${min.padStart(2, '0')}`;
+        return `Custom: ${rule}`;
+      }
       return rule;
     };
 
-    for (const sch of schedules) {
-      const t: any = sch.test;
-      if (!t) continue;
-      // admin group match
-      const creator: any = t.createdBy;
-      const owningAdminId = creator && creator.invitedBy ? creator.invitedBy.toString() : creator?._id?.toString();
-      if (owningAdminId !== adminId) continue;
-
-      result.push({
-        _id: sch._id.toString(),
-        testId: t._id.toString(),
-        testName: t.name,
-        testDescription: t.description,
-        projectName: (t.project && typeof t.project === 'object' && 'name' in t.project) ? (t.project as any).name : undefined,
-        personaName: (sch as any).persona?.name,
-        nextRun: sch.nextRun,
-        recurrenceRule: friendlyCron((sch as any).recurrenceRule),
-      });
-    }
-
-    // Sort descending by nextRun (most recent upcoming first)
-    result.sort((a, b) => b.nextRun.getTime() - a.nextRun.getTime());
+    const result = accessible.map(schedule => ({
+      _id: schedule._id,
+      test: schedule.test ? { _id: (schedule.test as any)._id, name: (schedule.test as any).name } : null,
+      persona: schedule.persona ? { _id: (schedule.persona as any)._id, name: (schedule.persona as any).name } : null,
+      nextRun: schedule.nextRun,
+      recurrenceRule: schedule.recurrenceRule,
+      friendlyCron: friendlyCron(schedule.recurrenceRule),
+      active: schedule.active,
+      trashed: true,
+      createdAt: (schedule as any).createdAt,
+    }));
 
     res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Empty trash - permanently delete all trashed test schedules for the user's admin group
+export const emptyTestScheduleTrash = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: 'User not found' });
+    }
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+
+    // Fetch trashed schedules for this admin group
+    const TestSchedule = (await import('../models/testSchedule.model')).default;
+    const schedules = await TestSchedule.find({ trashed: true })
+      .populate({ path: 'test', populate: { path: 'createdBy' } });
+
+    const accessible = schedules.filter(schedule => {
+      const test = schedule.test as any;
+      if (!test || !test.createdBy) return false;
+      const creator = test.createdBy;
+      const owningAdminId = creator.invitedBy ? creator.invitedBy.toString() : creator._id.toString();
+      return owningAdminId === adminId;
+    });
+
+    let deletedCount = 0;
+    const io = req.app.get('io');
+
+    for (const schedule of accessible) {
+      await schedule.deleteOne();
+      deletedCount++;
+      
+      if (io) {
+        io.emit('testSchedule:deleted', { _id: schedule._id });
+      }
+    }
+
+    // Emit Socket.IO event for real-time updates
+    if (io) {
+      io.emit('testSchedule:trashEmptied', { deletedCount });
+    }
+
+    res.json({ message: `${deletedCount} test schedules permanently deleted from trash`, deletedCount });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

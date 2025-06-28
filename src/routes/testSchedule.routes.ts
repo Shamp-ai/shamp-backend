@@ -12,7 +12,8 @@ import {
   getAdminGroupSchedules,
   getTrashedSchedules,
   moveScheduleToTrash,
-  restoreScheduleFromTrash
+  restoreScheduleFromTrash,
+  emptyTestScheduleTrash
 } from '../controllers/testSchedule.controller';
 import { requireAuth } from '../middleware/auth';
 
@@ -20,6 +21,12 @@ const router = express.Router();
 
 // List all schedules for admin group
 router.get('/', requireAuth, getAdminGroupSchedules);
+
+// Trashed schedules list
+router.get('/trashed', requireAuth, getTrashedSchedules);
+
+// Empty trash - permanently delete all trashed test schedules
+router.delete('/trash/empty', requireAuth, emptyTestScheduleTrash);
 
 // One-off scheduled test runs
 router.post('/schedule', requireAuth, scheduleTestRun);
@@ -40,8 +47,5 @@ router.patch('/recurring/:id/cancel', requireAuth, cancelRecurringSchedule);
 // Trash & restore
 router.patch('/:id/trash', requireAuth, moveScheduleToTrash);
 router.patch('/:id/restore', requireAuth, restoreScheduleFromTrash);
-
-// Trashed schedules list
-router.get('/trashed', requireAuth, getTrashedSchedules);
 
 export default router; 

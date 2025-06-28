@@ -880,4 +880,62 @@ export const getTrashedTests = async (req: Request, res: Response) => {
   }
 };
 
+// Empty trash - permanently delete all trashed tests for the user's admin group
+export const emptyTestTrash = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+
+    // Fetch only tests that ARE trashed and belong to this admin group
+    const trashedTests = await Test.find({ trashed: true }).populate('createdBy');
+
+    const accessible = trashedTests.filter(testDoc => {
+      const creator = testDoc.createdBy as any;
+      const owningAdminId = creator.invitedBy ? creator.invitedBy.toString() : creator._id.toString();
+      return (!requestingUser.invitedBy && requestingUser._id.toString() === owningAdminId) ||
+             (requestingUser.invitedBy && requestingUser.invitedBy.toString() === owningAdminId);
+    });
+
+    const deleteTestRuns = req.query.deleteTestRuns === 'true';
+    let deletedCount = 0;
+    const io = req.app.get('io');
+
+    for (const test of accessible) {
+      if (deleteTestRuns) {
+        // Delete all test runs and artifacts associated with this test
+        const TestRun = (await import('../models/testrun.model')).default;
+        const Artifact = (await import('../models/artifact.model')).default;
+        const testRuns = await TestRun.find({ test: test._id });
+        for (const testRun of testRuns) {
+          await Artifact.deleteMany({ testRun: testRun._id });
+          await testRun.deleteOne();
+          if (io) {
+            io.emit('testRun:deleted', { _id: testRun._id });
+          }
+        }
+      }
+      await test.deleteOne();
+      deletedCount++;
+      if (io) {
+        io.emit('test:deleted', { _id: test._id });
+      }
+    }
+
+    // Emit Socket.IO event for real-time updates
+    if (io) {
+      io.emit('test:trashEmptied', { deletedCount });
+    }
+
+    res.json({ message: `${deletedCount} tests permanently deleted from trash`, deletedCount });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
 

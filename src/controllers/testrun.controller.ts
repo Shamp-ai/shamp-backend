@@ -1311,3 +1311,78 @@ export const getTrashedTestRuns = async (req: Request, res: Response) => {
     res.status(500).json({ error: (err as Error).message });
   }
 };
+
+// Empty trash - permanently delete all trashed test runs for the user's admin group
+export const emptyTestRunTrash = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+
+    // Determine the admin (owner) id for the requesting user
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+
+    // Fetch trashed test runs with their associated test
+    const testRuns = await TestRun.find({ trashed: true })
+      .populate({
+        path: "test",
+        populate: { path: "createdBy", select: "_id invitedBy" },
+      });
+
+    // Filter to only runs that belong to the same admin group
+    const accessible: typeof testRuns = [];
+    for (const tr of testRuns) {
+      const testDoc: any = tr.test;
+      if (!testDoc || !testDoc.createdBy) continue;
+      const creator: any = testDoc.createdBy;
+      const owningAdminId = creator.invitedBy ? creator.invitedBy.toString() : creator._id.toString();
+      if (owningAdminId === adminId) accessible.push(tr);
+    }
+
+    let deletedCount = 0;
+    const io = req.app.get('io');
+
+    for (const testRun of accessible) {
+      // If task is still running, stop it first
+      if (testRun.browserUseTaskId) {
+        try {
+          let status = testRun.browserUseStatus;
+          if (!status || status === 'running') {
+            const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId);
+            if (statusData && typeof statusData === 'object' && 'status' in statusData) {
+              // @ts-ignore
+              status = statusData.status as string;
+            }
+          }
+          if (status === 'running') {
+            await stopBrowserUseTask(testRun.browserUseTaskId);
+          }
+        } catch {}
+      }
+
+      // Delete all artifacts associated with this test run
+      const Artifact = (await import('../models/artifact.model')).default;
+      await Artifact.deleteMany({ testRun: testRun._id });
+      await testRun.deleteOne();
+      deletedCount++;
+      
+      if (io) {
+        io.emit('testRun:deleted', { testRunId: testRun._id });
+      }
+    }
+
+    // Emit Socket.IO event for real-time updates
+    if (io) {
+      io.emit('testRun:trashEmptied', { deletedCount });
+    }
+
+    res.json({ message: `${deletedCount} test runs permanently deleted from trash`, deletedCount });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};

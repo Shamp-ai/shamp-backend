@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash, restoreTestFromTrash, duplicateTest, getTestAnalysisHistory, getTestsCount, searchTests, getTestRunsForTest, getTrashedTests } from "../controllers/test.controller";
+import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash, restoreTestFromTrash, duplicateTest, getTestAnalysisHistory, getTestsCount, searchTests, getTestRunsForTest, getTrashedTests, emptyTestTrash } from "../controllers/test.controller";
 import { requireAuth } from "../middleware/auth";
 
 const router = Router();
@@ -18,6 +18,9 @@ router.get("/", requireAuth, getTests);
 
 // Get trashed tests
 router.get("/trashed", requireAuth, getTrashedTests);
+
+// Empty trash - permanently delete all trashed tests
+router.delete("/trash/empty", requireAuth, emptyTestTrash);
 
 // Advanced search/filter/sort
 router.get("/search", requireAuth, searchTests);

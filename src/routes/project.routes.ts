@@ -11,6 +11,7 @@ import {
   getTrashedProjects,
   getProjectTests,
   getProjectTestruns,
+  emptyProjectTrash,
 } from "../controllers/project.controller";
 import { requireAuth } from "../middleware/auth";
 
@@ -18,6 +19,10 @@ const router = Router();
 
 // Get trashed projects
 router.get("/trashed", requireAuth, getTrashedProjects);
+
+// Empty trash - permanently delete all trashed projects
+router.delete("/trash/empty", requireAuth, emptyProjectTrash);
+
 // Get total projects count (analytics)
 router.get("/count", requireAuth, getProjectsCount);
 // Create a new project

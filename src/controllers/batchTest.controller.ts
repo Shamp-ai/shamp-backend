@@ -559,4 +559,51 @@ export const getTrashedBatchTests = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+// Empty trash - permanently delete all trashed batch tests for the user's admin group
+export const emptyBatchTestTrash = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+    const user = await User.findById(req.user._id);
+    if (!user) return res.status(401).json({ error: 'User not found' });
+    const adminId = user.invitedBy ? user.invitedBy.toString() : user._id.toString();
+
+    // All projects owned by this admin
+    const projects = await Project.find({ createdBy: adminId });
+    const projectIds = projects.map(p => p._id);
+
+    // Find all trashed batch tests for these projects
+    const trashedBatchTests = await BatchTest.find({ project: { $in: projectIds }, trashed: true });
+
+    const deleteTestRuns = req.query.deleteTestRuns === 'true';
+    let deletedCount = 0;
+
+    for (const batchTest of trashedBatchTests) {
+      if (deleteTestRuns) {
+        // Delete all test runs and artifacts associated with this batch test
+        const TestRun = (await import('../models/testrun.model')).default;
+        const Artifact = (await import('../models/artifact.model')).default;
+        const testRuns = await TestRun.find({ _id: { $in: batchTest.testRuns } });
+        for (const testRun of testRuns) {
+          await Artifact.deleteMany({ testRun: testRun._id });
+          await testRun.deleteOne();
+        }
+      }
+      await batchTest.deleteOne();
+      deletedCount++;
+    }
+
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('batchTest:trashEmptied', { deletedCount });
+    }
+
+    res.json({ message: `${deletedCount} batch tests permanently deleted from trash`, deletedCount });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 

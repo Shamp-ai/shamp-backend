@@ -11,7 +11,8 @@ import {
   deleteBatchTest,
   getBatchTestAnalysisHistory,
   getTestRunsForBatchTest,
-  getTrashedBatchTests
+  getTrashedBatchTests,
+  emptyBatchTestTrash
 } from '../controllers/batchTest.controller';
 
 const router = Router();
@@ -24,6 +25,9 @@ router.get('/', requireAuth, getAllBatchTests);
 
 // GET trashed batch tests
 router.get('/trashed', requireAuth, getTrashedBatchTests);
+
+// Empty trash - permanently delete all trashed batch tests
+router.delete('/trash/empty', requireAuth, emptyBatchTestTrash);
 
 // GET batch test by id
 router.get('/:id', requireAuth, getBatchTestById);

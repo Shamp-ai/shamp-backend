@@ -558,6 +558,83 @@ export const getTrashedProjects = async (req: Request, res: Response) => {
   }
 };
 
+// Empty trash - permanently delete all trashed projects for the user's admin group
+export const emptyProjectTrash = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: "User not found" });
+    }
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+
+    // Fetch only projects that ARE trashed and belong to this admin group
+    const trashedProjects = await Project.find({ trashed: true }).populate('createdBy');
+
+    const accessible = trashedProjects.filter(project => {
+      const creator = project.createdBy as any;
+      const owningAdminId = creator.invitedBy ? creator.invitedBy.toString() : creator._id.toString();
+      return (!requestingUser.invitedBy && requestingUser._id.toString() === owningAdminId) ||
+             (requestingUser.invitedBy && requestingUser.invitedBy.toString() === owningAdminId);
+    });
+
+    let deletedCount = 0;
+    const io = req.app.get('io');
+
+    for (const project of accessible) {
+      // Delete all tests associated with the project
+      const Test = (await import('../models/test.model')).default;
+      const TestRun = (await import('../models/testrun.model')).default;
+      const Artifact = (await import('../models/artifact.model')).default;
+
+      const tests = await Test.find({ project: project._id });
+      for (const test of tests) {
+        // Delete all test runs for this test
+        const testRuns = await TestRun.find({ test: test._id });
+        for (const testRun of testRuns) {
+          // Delete all artifacts for this test run
+          await Artifact.deleteMany({ testRun: testRun._id });
+          await testRun.deleteOne();
+        }
+        await test.deleteOne();
+      }
+
+      // Delete preview image from Cloudinary if exists
+      if (project.previewImageUrl) {
+        try {
+          // Extract publicId from Cloudinary URL (project_previews/filename)
+          const matches = project.previewImageUrl.match(/\/project_previews\/([^\.\/]+)\./);
+          if (matches && matches[1]) {
+            const publicId = `project_previews/${matches[1]}`;
+            await CloudinaryService.deleteAvatar(publicId);
+          }
+        } catch (err) {
+          // Log error but continue deletion
+          console.error('Failed to delete project preview image from Cloudinary:', err);
+        }
+      }
+
+      await project.deleteOne();
+      deletedCount++;
+      
+      if (io) {
+        io.emit('project:deleted', { _id: project._id });
+      }
+    }
+
+    // Emit Socket.IO event for real-time updates
+    if (io) {
+      io.emit('project:trashEmptied', { deletedCount });
+    }
+
+    res.json({ message: `${deletedCount} projects permanently deleted from trash`, deletedCount });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
 // Get all tests for a project
 export const getProjectTests = async (req: Request, res: Response) => {
   try {

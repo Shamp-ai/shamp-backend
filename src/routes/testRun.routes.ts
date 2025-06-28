@@ -14,7 +14,8 @@ import {
   getTestRunMedia,
   restoreTestRunFromTrash,
   getTestRuns,
-  getTrashedTestRuns
+  getTrashedTestRuns,
+  emptyTestRunTrash
 } from '../controllers/testrun.controller';
 import { requireAuth } from '../middleware/auth';
 
@@ -29,6 +30,9 @@ router.get('/', requireAuth, getTestRuns);
 
 // Get all trashed test runs
 router.get('/trashed', requireAuth, getTrashedTestRuns);
+
+// Empty trash - permanently delete all trashed test runs
+router.delete('/trash/empty', requireAuth, emptyTestRunTrash);
 
 // Start a test run
 router.post('/start', requireAuth, startTestRun);
