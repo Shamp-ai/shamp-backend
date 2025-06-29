@@ -125,6 +125,31 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
                 console.error('Failed to create batchTestCompleted notification', err);
               }
 
+              // Send email notification for batch test completion
+              try {
+                const User = (await import('../models/user.model')).default;
+                const { sendEmail } = await import('../services/resend.service');
+                
+                // Populate the batch test with test and batchPersona details for email
+                await fresh.populate(['test', 'batchPersona']);
+                const creator = await User.findById(fresh.createdBy);
+                
+                if (creator && creator.email) {
+                  const FRONTEND_BASE_URL = process.env.FRONTEND_BASE_URL || 'http://localhost:3000';
+                  const batchTestLink = `${FRONTEND_BASE_URL}/tests/batch/${fresh._id}`;
+                  const batchTestName = (fresh.test as any)?.name || fresh._id;
+                  const batchPersonaName = (fresh.batchPersona as any)?.name || 'Unknown';
+                  
+                  const subject = 'Batch test completed';
+                  const html = `<p>Your batch test for <strong>${batchTestName}</strong> with persona batch <strong>${batchPersonaName}</strong> has completed.</p><p>Status: ${fresh.status}</p><p><a href="${batchTestLink}">View batch test details</a></p>`;
+                  const text = `Your batch test for ${batchTestName} with persona batch ${batchPersonaName} has completed.\nStatus: ${fresh.status}\nView details: ${batchTestLink}`;
+                  
+                  await sendEmail({ to: creator.email, subject, html, text });
+                }
+              } catch (emailErr) {
+                console.error('Failed to send batch test completed email:', emailErr);
+              }
+
               const ioGlobal = (global as any).io || null;
               if (ioGlobal) {
                 ioGlobal.emit('batchTest:analysisUpdated', { _id: fresh._id, latestAnalysis });
