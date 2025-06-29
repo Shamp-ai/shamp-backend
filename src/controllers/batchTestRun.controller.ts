@@ -116,6 +116,15 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
               // Mark batch test as completed
               fresh.status = 'completed';
               await fresh.save();
+
+              // Notification for completion
+              try {
+                const { createBatchTestCompletedNotification } = await import('../utils/notifications');
+                await createBatchTestCompletedNotification(String(fresh._id));
+              } catch(err) {
+                console.error('Failed to create batchTestCompleted notification', err);
+              }
+
               const ioGlobal = (global as any).io || null;
               if (ioGlobal) {
                 ioGlobal.emit('batchTest:analysisUpdated', { _id: fresh._id, latestAnalysis });

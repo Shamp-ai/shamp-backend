@@ -877,14 +877,6 @@ export const stopTestRun = async (req: Request, res: Response) => {
     testRun.finishedAt = new Date();
     await testRun.save();
 
-    // Persist notification
-    try {
-      const { createTestRunStoppedNotification } = await import('../utils/notifications');
-      await createTestRunStoppedNotification(String(testRun._id));
-    } catch(err) {
-      console.error('Failed to create notification:', err);
-    }
-
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
@@ -1432,14 +1424,6 @@ async function cleanupBrowserUseTask(testRunId: string, io: any) {
     // Update the test run with the new browser status
     testRun.browserUseStatus = buStatus;
     await testRun.save();
-
-    // Persist notification
-    try {
-      const { createTestRunStoppedNotification } = await import('../utils/notifications');
-      await createTestRunStoppedNotification(String(testRun._id));
-    } catch(err) {
-      console.error('Failed to create notification:', err);
-    }
 
     // Emit stopped event after cleanup
     if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
