@@ -17,6 +17,7 @@ import { extractUxUiBestPractices, runExtractUxUiBestPracticesController, runExt
 import batchPersonaRoutes from "./routes/batchPersona.routes";
 import batchTestRoutes from "./routes/batchTest.routes";
 import batchTestRunRoutes from "./routes/batchTestRun.routes";
+import notificationRoutes from "./routes/notification.routes";
 import jwt from "jsonwebtoken";
 import User from "./models/user.model";
 
@@ -79,7 +80,7 @@ app.use("/api/testruns", testRunRoutes);
 app.use("/api/tests", testRoutes);
 app.use("/api/batchtests", batchTestRoutes);
 app.use("/api/batchtestruns", batchTestRunRoutes);
-
+app.use("/api/notifications", notificationRoutes);
 
 connectDB().then(() => {
   server.listen(PORT, () => {
