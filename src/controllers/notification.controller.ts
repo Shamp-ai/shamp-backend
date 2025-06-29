@@ -69,6 +69,12 @@ export const markAllNotificationsAsRead = async (req: Request, res: Response) =>
       { $set: { read: true } }
     );
 
+    // Emit real-time event
+    const ioGlobal = (global as any).io || null;
+    if (ioGlobal) {
+      ioGlobal.emit('notifications:markAllRead', { adminGroup: adminId });
+    }
+
     res.json({ 
       message: 'All notifications marked as read',
       modifiedCount: result.modifiedCount 
@@ -107,6 +113,12 @@ export const clearAllNotifications = async (req: Request, res: Response) => {
     const result = await Notification.deleteMany({
       user: { $in: userIds }
     });
+
+    // Emit real-time event
+    const ioGlobal = (global as any).io || null;
+    if (ioGlobal) {
+      ioGlobal.emit('notifications:cleared', { adminGroup: adminId });
+    }
 
     res.json({ 
       message: 'All notifications cleared',

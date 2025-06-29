@@ -1425,6 +1425,14 @@ async function cleanupBrowserUseTask(testRunId: string, io: any) {
     testRun.browserUseStatus = buStatus;
     await testRun.save();
 
+    // In-app notification for stopped test run
+    try {
+      const { createTestRunStoppedNotification } = await import('../utils/notifications');
+      await createTestRunStoppedNotification(String(testRun._id));
+    } catch (notifErr) {
+      console.error('Failed to create testRunStopped notification (cleanup):', notifErr);
+    }
+
     // Send email (cleanup) notification to test run creator
     try {
       const User = (await import('../models/user.model')).default;

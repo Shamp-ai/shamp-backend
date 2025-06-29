@@ -18,7 +18,7 @@ export async function createTestRunStoppedNotification(testRunId: string) {
   // Determine recipient (creator/admin)
   const recipient: mongoose.Types.ObjectId = run.createdBy as any;
 
-  await Notification.create({
+  const created = await Notification.create({
     user: recipient,
     type: "testRunStopped",
     data: {
@@ -30,6 +30,12 @@ export async function createTestRunStoppedNotification(testRunId: string) {
       browserUseStatus: run.browserUseStatus,
     },
   });
+
+  // Emit real-time event
+  const ioGlobal = (global as any).io || null;
+  if (ioGlobal) {
+    ioGlobal.emit('notification:created', created);
+  }
 }
 
 export async function createBatchTestCompletedNotification(batchTestId: string) {
@@ -47,7 +53,7 @@ export async function createBatchTestCompletedNotification(batchTestId: string) 
 
   const recipient = batch.createdBy as mongoose.Types.ObjectId;
 
-  await Notification.create({
+  const created = await Notification.create({
     user: recipient,
     type: "batchTestCompleted",
     data: {
@@ -57,6 +63,11 @@ export async function createBatchTestCompletedNotification(batchTestId: string) 
       status: batch.status,
     },
   });
+
+  const ioGlobal = (global as any).io || null;
+  if (ioGlobal) {
+    ioGlobal.emit('notification:created', created);
+  }
 }
 
 export async function createScheduleRunUpcomingNotification(scheduleId: string, runTime: Date) {
@@ -83,7 +94,7 @@ export async function createScheduleRunUpcomingNotification(scheduleId: string, 
 
   const recipient = sched.createdBy as mongoose.Types.ObjectId;
 
-  await Notification.create({
+  const created = await Notification.create({
     user: recipient,
     type: "scheduleRunUpcoming",
     data: {
@@ -94,4 +105,9 @@ export async function createScheduleRunUpcomingNotification(scheduleId: string, 
       personaAvatarUrl,
     },
   });
+
+  const ioGlobal = (global as any).io || null;
+  if (ioGlobal) {
+    ioGlobal.emit('notification:created', created);
+  }
 } 
