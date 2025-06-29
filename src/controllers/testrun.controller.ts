@@ -243,7 +243,7 @@ async function finalizeTestRun(
   const TestRun = (await import('../models/testrun.model')).default;
   const { addMemory } = await import('../services/agentMemory.service');
   const { analyzeTestRunOutput, analyzeTestOutputs } = await import('../services/analysis.service');
-  const { getBrowserUseTask, getBrowserUseTaskScreenshots, getBrowserUseTaskMedia, getBrowserUseTaskStatus } = await import('../services/browseruse.service');
+  const { getBrowserUseTask, getBrowserUseTaskScreenshots, getBrowserUseTaskMedia, getBrowserUseTaskStatus, stopBrowserUseTask } = await import('../services/browseruse.service');
   const Artifact = (await import('../models/artifact.model')).default;
 
   let testRun = await TestRun.findById(testRunId);
@@ -429,6 +429,12 @@ async function finalizeTestRun(
         }
 
         analysisProcessed = true;
+        
+        // Call cleanup function to stop browser task and emit events
+        if (testRun.browserUseTaskId) {
+          await cleanupBrowserUseTask(testRunId, io);
+        }
+        
         if (io && test) {
           // Re-fetch the updated test so it includes the newly saved analysis array
           try {
@@ -441,6 +447,10 @@ async function finalizeTestRun(
             if (io) io.emit('test:updated', test);
           }
         }
+
+        // Stop polling after cleanup
+        polling = false;
+        break;
       } else {
         // No output to analyze: treat as cancelled
         testRun.status = 'cancelled';
@@ -485,8 +495,9 @@ async function finalizeTestRun(
       const hasSteps = await Artifact.exists({ testRun: testRun._id, type: 'step' });
       const hasAnalysis = !!testRun.analysis;
 
-      // If the task stopped on its own while still marked as 'running', treat it as cancelled
-      if (testRun.status === 'running') {
+      // Only set status to 'cancelled' if no analysis was done and status is still 'running'
+      // If analysis was already done, preserve the existing status (succeeded/failed)
+      if (testRun.status === 'running' && !hasAnalysis) {
         testRun.status = 'cancelled';
       }
 
@@ -498,6 +509,7 @@ async function finalizeTestRun(
       }
       testRun.browserUseStatus = 'stopped';
       if(!(await safeSave(testRun))) return;
+
       if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
       polling = false;
       break;
@@ -790,7 +802,7 @@ function buildPersonaContext(persona: any): string {
   if (persona.gender) context += `. Gender: ${persona.gender}`;
   if (persona.preferredDevices && persona.preferredDevices.length) context += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
   return context;
-} 
+}
 
 // Polling endpoint to get the latest TestRun, artifacts, and analysis
 export const getTestRun = async (req: Request, res: Response) => {
@@ -1386,3 +1398,37 @@ export const emptyTestRunTrash = async (req: Request, res: Response) => {
     res.status(500).json({ error: (err as Error).message });
   }
 };
+
+async function cleanupBrowserUseTask(testRunId: string, io: any) {
+  const TestRun = (await import('../models/testrun.model')).default;
+  const { getBrowserUseTaskStatus, stopBrowserUseTask } = await import('../services/browseruse.service');
+
+  try {
+    const testRun = await TestRun.findById(testRunId);
+    if (!testRun || !testRun.browserUseTaskId) return;
+
+    // Stop the browser task
+    await stopBrowserUseTask(testRun.browserUseTaskId as string);
+    
+    // Verify the task was actually stopped (like stopTestRun does)
+    let buStatus = 'stopped';
+    try {
+      const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId);
+      if (statusData && typeof statusData === 'object' && 'status' in statusData) {
+        // @ts-ignore
+        buStatus = statusData.status as string;
+      }
+    } catch {}
+    
+    // Update the test run with the new browser status
+    testRun.browserUseStatus = buStatus;
+    await testRun.save();
+
+    // Emit stopped event after cleanup
+    if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
+    
+    console.log(`Browser task cleanup completed for test run ${testRunId}, status: ${buStatus}`);
+  } catch (err) {
+    console.error('Error in cleanupBrowserUseTask:', err);
+  }
+}
