@@ -93,6 +93,33 @@ export async function processRecurringSchedules() {
     } catch(err) {
       console.error('Could not create schedule upcoming notification', err);
     }
+
+    // Send email notification for upcoming scheduled test run
+    try {
+      const User = (await import('../models/user.model')).default;
+      const { sendEmail } = await import('../services/resend.service');
+      const TestSchedule = (await import('../models/testSchedule.model')).default;
+      
+      // Populate schedule with test and persona details for email
+      await schedule.populate(['test', 'persona', 'createdBy']);
+      const creator = schedule.createdBy as any;
+      
+      if (creator && creator.email) {
+        const FRONTEND_BASE_URL = process.env.FRONTEND_BASE_URL || 'http://localhost:3000';
+        const scheduleLink = `${FRONTEND_BASE_URL}/tests/${schedule.test}/schedule-run/${schedule._id}`;
+        const testName = (schedule.test as any)?.name || 'Unknown Test';
+        const personaName = (schedule.persona as any)?.name || 'Unknown Persona';
+        const runTime = schedule.nextRun.toLocaleString();
+        
+        const subject = 'Scheduled test run upcoming';
+        const html = `<p>Your scheduled test run for <strong>${testName}</strong> with persona <strong>${personaName}</strong> is starting in 30 minutes.</p><p>Scheduled time: ${runTime}</p><p><a href="${scheduleLink}">View schedule details</a></p>`;
+        const text = `Your scheduled test run for ${testName} with persona ${personaName} is starting in 30 minutes.\nScheduled time: ${runTime}\nView details: ${scheduleLink}`;
+        
+        await sendEmail({ to: creator.email, subject, html, text });
+      }
+    } catch (emailErr) {
+      console.error('Failed to send scheduled test run upcoming email:', emailErr);
+    }
   }
 
   // Process any schedules whose nextRun is due or past
