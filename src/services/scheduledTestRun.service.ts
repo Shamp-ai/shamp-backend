@@ -82,6 +82,20 @@ export async function processScheduledTestRuns() {
 // Recurring schedule worker
 export async function processRecurringSchedules() {
   const now = new Date();
+
+  // Send upcoming notifications (30-minute window)
+  const upcomingWindow = new Date(now.getTime() + 30 * 60 * 1000);
+  const upcomingSchedules = await TestSchedule.find({ active: true, nextRun: { $gt: now, $lte: upcomingWindow } });
+  for (const schedule of upcomingSchedules) {
+    try {
+      const { createScheduleRunUpcomingNotification } = await import('../utils/notifications');
+      await createScheduleRunUpcomingNotification(String(schedule._id), schedule.nextRun);
+    } catch(err) {
+      console.error('Could not create schedule upcoming notification', err);
+    }
+  }
+
+  // Process any schedules whose nextRun is due or past
   const schedules = await TestSchedule.find({ active: true, nextRun: { $lte: now } });
 
   for (const schedule of schedules) {

@@ -57,4 +57,41 @@ export async function createBatchTestCompletedNotification(batchTestId: string) 
       status: batch.status,
     },
   });
+}
+
+export async function createScheduleRunUpcomingNotification(scheduleId: string, runTime: Date) {
+  const Notification = (await import("../models/notification.model")).default;
+  const TestSchedule = (await import("../models/testSchedule.model")).default;
+
+  const sched = await TestSchedule.findById(scheduleId)
+    .populate({ path: "test", select: "name" })
+    .populate({ path: "persona", select: "name avatarUrl" })
+    .lean();
+  if (!sched) return;
+
+  // Check duplicate notification for same schedule & runtime
+  const existing = await Notification.findOne({
+    type: "scheduleRunUpcoming",
+    "data.scheduleId": sched._id,
+    "data.runTime": runTime,
+  });
+  if (existing) return;
+
+  const testName = sched.test && typeof sched.test === "object" && "name" in sched.test ? (sched.test as any).name : undefined;
+  const personaName = sched.persona && typeof sched.persona === "object" && "name" in sched.persona ? (sched.persona as any).name : undefined;
+  const personaAvatarUrl = sched.persona && typeof sched.persona === "object" && "avatarUrl" in sched.persona ? (sched.persona as any).avatarUrl : undefined;
+
+  const recipient = sched.createdBy as mongoose.Types.ObjectId;
+
+  await Notification.create({
+    user: recipient,
+    type: "scheduleRunUpcoming",
+    data: {
+      scheduleId: sched._id,
+      runTime,
+      testName,
+      personaName,
+      personaAvatarUrl,
+    },
+  });
 } 
