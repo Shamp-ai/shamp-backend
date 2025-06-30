@@ -72,7 +72,7 @@ export const createUserAccount = async (req: Request, res: Response) => {
       { expiresIn: '1d' }
     );
     // Send verification email
-    const frontendLoginUrl = `${process.env.FRONTEND_URL}/login?verified=1`;
+    const frontendLoginUrl = `${process.env.FRONTEND_URL}?verified=1`;
     const backendVerifyUrl = `${process.env.BACKEND_URL || 'http://localhost:4000'}/api/users/verify-email?token=${verificationToken}&callbackURL=${encodeURIComponent(frontendLoginUrl)}`;
     await sendEmail({
       to: user.email,
