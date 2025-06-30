@@ -212,6 +212,10 @@ export const inviteUser = async (req: Request, res: Response) => {
     if (!emailRegex.test(email)) {
       return res.status(400).json({ error: "A valid email is required." });
     }
+    // Look up inviter info to personalise email
+    const inviter = await User.findById(req.user._id);
+    const inviterName = inviter ? `${inviter.firstName || ''} ${inviter.lastName || ''}`.trim() || inviter.email : 'A teammate';
+
     // Generate invite token (valid for 2 days)
     const token = jwt.sign(
       { inviterId: req.user._id, email },
@@ -222,9 +226,9 @@ export const inviteUser = async (req: Request, res: Response) => {
     const inviteUrl = `${process.env.FRONTEND_URL}/accept-invite?token=${token}`;
     await sendEmail({
       to: email,
-      subject: "You're invited to join Shamp!",
-      html: `<p>You've been invited to join Shamp. <a href="${inviteUrl}">Click here to accept your invite</a>.</p>`,
-      text: `You've been invited to join Shamp. Visit: ${inviteUrl}`
+      subject: `${inviterName} invited you to join Shamp!`,
+      html: `<p><strong>${inviterName}</strong> has invited you to join their Shamp workspace.</p><p><a href="${inviteUrl}">Click here to accept your invite</a>. This link will expire in 2 days.</p>`,
+      text: `${inviterName} has invited you to join their Shamp workspace. Accept the invite within 2 days: ${inviteUrl}`
     });
     res.json({ message: "Invite sent." });
   } catch (err) {
