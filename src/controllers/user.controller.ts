@@ -69,7 +69,7 @@ export const createUserAccount = async (req: Request, res: Response) => {
     const token = jwt.sign(
       { userId: user._id, email: user.email, role: user.role },
       process.env.JWT_SECRET!,
-      { expiresIn: '7d' }
+      { expiresIn: '1d' }
     );
     // Send verification email
     const frontendLoginUrl = `${process.env.FRONTEND_URL}/login?verified=1`;
@@ -192,7 +192,7 @@ export const emailLogin = async (req: Request, res: Response) => {
   const token = jwt.sign(
     { userId: user._id, email: user.email, role: user.role },
     process.env.JWT_SECRET!,
-    { expiresIn: '7d' }
+    { expiresIn: '1d' }
   );
   res.setHeader("set-auth-token", token);
   return res.status(200).json({ user, token });
@@ -212,11 +212,11 @@ export const inviteUser = async (req: Request, res: Response) => {
     if (!emailRegex.test(email)) {
       return res.status(400).json({ error: "A valid email is required." });
     }
-    // Generate invite token (valid for 7 days)
+    // Generate invite token (valid for 2 days)
     const token = jwt.sign(
       { inviterId: req.user._id, email },
       INVITE_SECRET,
-      { expiresIn: '7d' }
+      { expiresIn: '2d' }
     );
     // Send invite email using sendEmail helper
     const inviteUrl = `${process.env.FRONTEND_URL}/accept-invite?token=${token}`;
@@ -273,7 +273,7 @@ export const acceptInvite = async (req: Request, res: Response) => {
     const jwtToken = jwt.sign(
       { userId: user._id, email: user.email, role: user.role },
       process.env.JWT_SECRET!,
-      { expiresIn: '7d' }
+      { expiresIn: '1d' }
     );
     res.status(201).json({ user, token: jwtToken });
   } catch (err) {
@@ -351,7 +351,7 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
     const token = jwt.sign(
       { userId: user._id, email: user.email, role: user.role },
       process.env.JWT_SECRET!,
-      { expiresIn: '7d' }
+      { expiresIn: '1d' }
     );
 
     // Redirect to frontend with token (or set cookie)
