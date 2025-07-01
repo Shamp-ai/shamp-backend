@@ -46,4 +46,46 @@ export const getAllIssues = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+// DELETE /api/issues/:id - delete a single issue document (admin-group scoped)
+export const deleteIssue = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+
+    const { id } = req.params;
+    if (!id) return res.status(400).json({ error: 'id param is required' });
+
+    const issue = await RunIssues.findById(id).populate({ path: 'test', select: 'createdBy invitedBy' });
+    if (!issue) return res.status(404).json({ error: 'Issue not found' });
+
+    // Determine admin group of the requesting user
+    const requestingUser = await User.findById(req.user._id);
+    if (!requestingUser) {
+      return res.status(401).json({ error: 'User not found' });
+    }
+    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+
+    // Determine admin group that owns the issue (via test.createdBy)
+    const testCreator: any = (issue.test as any)?.createdBy;
+    const owningAdminId = testCreator?.invitedBy ? testCreator.invitedBy.toString() : testCreator?._id?.toString();
+
+    if (!owningAdminId || owningAdminId !== adminId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    await issue.deleteOne();
+
+    // Emit socket event
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('issue:deleted', { _id: id });
+    }
+
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 
