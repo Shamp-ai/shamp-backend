@@ -1064,8 +1064,8 @@ export const getSuccessfulTestRunsCount = async (req: Request, res: Response) =>
     if (!requestingUser) {
       return res.status(401).json({ error: "User not found" });
     }
-    // Find all test runs accessible to this user
-    const allTestRuns = await TestRun.find({ status: 'succeeded' }).populate({ path: 'test', populate: { path: 'createdBy' } });
+    // Find all test runs accessible to this user (not trashed)
+    const allTestRuns = await TestRun.find({ status: 'succeeded', trashed: false }).populate({ path: 'test', populate: { path: 'createdBy' } });
     let count = 0;
     for (const testRun of allTestRuns) {
       const test = testRun.test as any;
@@ -1102,8 +1102,8 @@ export const getFailedTestRunsCount = async (req: Request, res: Response) => {
     if (!requestingUser) {
       return res.status(401).json({ error: "User not found" });
     }
-    // Find all test runs accessible to this user
-    const allTestRuns = await TestRun.find({ status: 'failed' }).populate({ path: 'test', populate: { path: 'createdBy' } });
+    // Find all test runs accessible to this user (not trashed)
+    const allTestRuns = await TestRun.find({ status: 'failed', trashed: false }).populate({ path: 'test', populate: { path: 'createdBy' } });
     let count = 0;
     for (const testRun of allTestRuns) {
       const test = testRun.test as any;
