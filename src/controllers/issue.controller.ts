@@ -32,6 +32,7 @@ export const getAllIssues = async (req: Request, res: Response) => {
 
     // Map to response shape
     const result = filtered.map((iss: any) => ({
+      _id: iss._id,
       testRunId: iss.testRun?.toString(),
       testName: iss.testName || (iss.test && (iss.test as any).name) || '',
       personaName: iss.personaName || (iss.persona && (iss.persona as any).name) || '',
@@ -41,6 +42,7 @@ export const getAllIssues = async (req: Request, res: Response) => {
       copyIssues: iss.copyIssues || [],
       interactionIssues: iss.interactionIssues || [],
       contextConfusion: iss.contextConfusion || [],
+      resolved: iss.resolved || false,
       createdAt: iss.createdAt,
     }));
 
