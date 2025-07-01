@@ -122,7 +122,17 @@ export const updateUser = async (req: Request, res: Response) => {
     if (!req.user || req.user._id.toString() !== req.params.id) {
       return res.status(403).json({ error: "Forbidden: You can only update your own details." });
     }
-    const user = await User.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    
+    // Capitalize names if they are being updated
+    const updateData = { ...req.body };
+    if (updateData.firstName) {
+      updateData.firstName = capitalizeName(updateData.firstName);
+    }
+    if (updateData.lastName) {
+      updateData.lastName = capitalizeName(updateData.lastName);
+    }
+    
+    const user = await User.findByIdAndUpdate(req.params.id, updateData, { new: true });
     if (!user) return res.status(404).json({ error: "User not found" });
     res.json(user);
   } catch (err) {
