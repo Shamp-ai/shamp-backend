@@ -3,7 +3,9 @@ import mongoose, { Schema, Document } from "mongoose";
 export interface IRunIssues extends Document {
   testRun: mongoose.Types.ObjectId;
   test?: mongoose.Types.ObjectId;
+  testName?: string;
   persona?: mongoose.Types.ObjectId;
+  personaName?: string;
   uiIssues?: string[];
   accessibilityIssues?: string[];
   copyIssues?: string[];
@@ -18,6 +20,8 @@ const RunIssuesSchema: Schema = new Schema(
     testRun: { type: Schema.Types.ObjectId, ref: "TestRun", required: true, unique: true },
     test: { type: Schema.Types.ObjectId, ref: "Test" },
     persona: { type: Schema.Types.ObjectId, ref: "Persona" },
+    testName: { type: String },
+    personaName: { type: String },
     uiIssues: { type: [String], default: [] },
     accessibilityIssues: { type: [String], default: [] },
     copyIssues: { type: [String], default: [] },

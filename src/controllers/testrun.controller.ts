@@ -405,6 +405,32 @@ async function finalizeTestRun(
           stepsWithContext
         );
         testRun.analysis = analysis;
+        // --- Persist issues in dedicated RunIssues collection ---
+        const RunIssues = (await import('../models/issue.model')).default;
+        try {
+          const createdIssue = await RunIssues.create({
+            testRun: testRun._id,
+            test: testRun.test,
+            testName: test && typeof test === 'object' && 'name' in test ? (test as any).name : undefined,
+            persona: testRun.persona,
+            personaName: persona && persona.name ? persona.name : undefined,
+            uiIssues: Array.isArray(analysis.uiIssues) ? analysis.uiIssues : [],
+            accessibilityIssues: Array.isArray(analysis.accessibilityIssues) ? analysis.accessibilityIssues : [],
+            copyIssues: Array.isArray(analysis.copyIssues) ? analysis.copyIssues : [],
+            interactionIssues: Array.isArray(analysis.interactionIssues) ? analysis.interactionIssues : [],
+            contextConfusion: Array.isArray(analysis.contextConfusion) ? analysis.contextConfusion : [],
+          });
+          // Emit socket event for newly created issues document
+          if (io && createdIssue) {
+            io.emit('issue:created', createdIssue);
+          }
+        } catch (dupErr: any) {
+          if (dupErr && dupErr.code === 11000) {
+            /* duplicate key (testRun already stored) – ignore */
+          } else {
+            throw dupErr;
+          }
+        }
         // Set status based on analysis.success if present
         if (analysis && typeof analysis.success === 'string') {
           if (analysis.success === 'yes') {
