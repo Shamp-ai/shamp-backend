@@ -20,7 +20,7 @@ export const getAllIssues = async (req: Request, res: Response) => {
     // Fetch all RunIssues with linked Test & Persona (for names) and createdBy for admin filtering
     const issues = await RunIssues.find()
       .populate({ path: 'test', select: 'createdBy name' })
-      .populate({ path: 'persona', select: 'name' })
+      .populate({ path: 'persona', select: 'name avatarUrl' })
       .lean();
 
     const filtered = issues.filter((iss: any) => {
@@ -35,6 +35,7 @@ export const getAllIssues = async (req: Request, res: Response) => {
       testRunId: iss.testRun?.toString(),
       testName: iss.testName || (iss.test && (iss.test as any).name) || '',
       personaName: iss.personaName || (iss.persona && (iss.persona as any).name) || '',
+      personaAvatarUrl: iss.persona && (iss.persona as any).avatarUrl ? (iss.persona as any).avatarUrl : undefined,
       uiIssues: iss.uiIssues || [],
       accessibilityIssues: iss.accessibilityIssues || [],
       copyIssues: iss.copyIssues || [],
