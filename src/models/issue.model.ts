@@ -11,6 +11,7 @@ export interface IRunIssues extends Document {
   copyIssues?: string[];
   interactionIssues?: string[];
   contextConfusion?: string[];
+  resolved?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -27,6 +28,7 @@ const RunIssuesSchema: Schema = new Schema(
     copyIssues: { type: [String], default: [] },
     interactionIssues: { type: [String], default: [] },
     contextConfusion: { type: [String], default: [] },
+    resolved: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

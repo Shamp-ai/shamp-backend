@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth';
-import { getAllIssues, deleteIssue } from '../controllers/issue.controller';
+import { getAllIssues, deleteIssue, markIssueResolved, markIssueUnresolved } from '../controllers/issue.controller';
 
 const router = Router();
 
@@ -9,5 +9,8 @@ router.get('/', requireAuth, getAllIssues);
 
 // DELETE /api/issues/:id
 router.delete('/:id', requireAuth, deleteIssue);
+
+router.put('/:id/resolve', requireAuth, markIssueResolved);
+router.put('/:id/unresolve', requireAuth, markIssueUnresolved);
 
 export default router; 

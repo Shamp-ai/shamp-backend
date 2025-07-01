@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import RunIssues from '../models/issue.model';
 import User from '../models/user.model';
+import { Server as Socket } from 'socket.io';
 
 // GET /api/issues - list all issues for the caller's admin group
 export const getAllIssues = async (req: Request, res: Response) => {
@@ -85,6 +86,67 @@ export const deleteIssue = async (req: Request, res: Response) => {
     }
 
     res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Helper to fetch issue and verify admin group ownership
+async function fetchIssueIfAuthorized(req: Request, res: Response) {
+  const { id } = req.params;
+  if (!id) {
+    res.status(400).json({ error: 'id param is required' });
+    return null;
+  }
+  const issue = await RunIssues.findById(id).populate({ path: 'test', select: 'createdBy invitedBy' });
+  if (!issue) {
+    res.status(404).json({ error: 'Issue not found' });
+    return null;
+  }
+  const requestingUser = await User.findById(req.user!._id);
+  if (!requestingUser) {
+    res.status(401).json({ error: 'User not found' });
+    return null;
+  }
+  const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+  const testCreator: any = (issue.test as any)?.createdBy;
+  const owningAdminId = testCreator?.invitedBy ? testCreator.invitedBy.toString() : testCreator?._id?.toString();
+  if (!owningAdminId || owningAdminId !== adminId) {
+    res.status(403).json({ error: 'Forbidden' });
+    return null;
+  }
+  return issue;
+}
+
+// PUT /api/issues/:id/resolve
+export const markIssueResolved = async (req: Request, res: Response) => {
+  try {
+    const issue = await fetchIssueIfAuthorized(req, res);
+    if (!issue) return;
+    if (!issue.resolved) {
+      issue.resolved = true;
+      await issue.save();
+    }
+    const io: Socket | undefined = req.app.get('io');
+    if (io) io.emit('issue:updated', issue);
+    res.json({ success: true, resolved: true });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// PUT /api/issues/:id/unresolve
+export const markIssueUnresolved = async (req: Request, res: Response) => {
+  try {
+    const issue = await fetchIssueIfAuthorized(req, res);
+    if (!issue) return;
+    if (issue.resolved) {
+      issue.resolved = false;
+      await issue.save();
+    }
+    const io: Socket | undefined = req.app.get('io');
+    if (io) io.emit('issue:updated', issue);
+    res.json({ success: true, resolved: false });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
