@@ -19,6 +19,7 @@ export interface ITest extends Document {
   browserViewportWidth?: number;
   browserViewportHeight?: number;
   maxAgentSteps?: number;
+  embedding?: Array<number>;
 }
 
 const TestSchema: Schema = new Schema(
@@ -40,6 +41,7 @@ const TestSchema: Schema = new Schema(
     browserViewportWidth: { type: Number },
     browserViewportHeight: { type: Number },
     maxAgentSteps: { type: Number, min: 50, max: 150 },
+    embedding: { type: [Number], default: undefined },
   },
   { timestamps: true }
 );

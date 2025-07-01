@@ -4,6 +4,7 @@ import Project from "../models/project.model";
 import Persona from "../models/persona.model";
 import User from '../models/user.model';
 import TestRun from '../models/testrun.model';
+import { generateEmbedding } from '../services/embedding.service';
 
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
@@ -34,6 +35,11 @@ export const createTest = async (req: Request, res: Response) => {
       if (ws) maxAgentSteps = ws.maxAgentStepsDefault;
     } catch {}
 
+    // Build text used for embedding
+    const embeddingTextParts = [name, description];
+    if (projectDoc && projectDoc.name) embeddingTextParts.push(projectDoc.name);
+    const embeddingVector = await generateEmbedding(embeddingTextParts.filter(Boolean).join('\n'));
+
     // No ownership checks
     const test = await Test.create({
       name,
@@ -44,6 +50,7 @@ export const createTest = async (req: Request, res: Response) => {
       browserViewportWidth,
       browserViewportHeight,
       maxAgentSteps,
+      embedding: embeddingVector,
     });
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
@@ -100,6 +107,19 @@ export const updateTest = async (req: Request, res: Response) => {
     }
     if (browserViewportWidth !== undefined) test.browserViewportWidth = browserViewportWidth;
     if (browserViewportHeight !== undefined) test.browserViewportHeight = browserViewportHeight;
+
+    // If name, description or project changed, regenerate embedding
+    const needsEmbeddingUpdate = name !== undefined || description !== undefined || project !== undefined;
+    if (needsEmbeddingUpdate) {
+      const projectName = (await Project.findById(test.project))?.name || '';
+      const embeddingVector = await generateEmbedding([
+        test.name,
+        test.description,
+        projectName,
+      ].filter(Boolean).join('\n'));
+      test.embedding = embeddingVector;
+    }
+
     await test.save();
 
     // Populate project and personas so the response contains names for immediate UI use
