@@ -19,6 +19,7 @@ import batchTestRoutes from "./routes/batchTest.routes";
 import batchTestRunRoutes from "./routes/batchTestRun.routes";
 import notificationRoutes from "./routes/notification.routes";
 import issueRoutes from "./routes/issue.routes";
+import searchRoutes from "./routes/search.routes";
 import jwt from "jsonwebtoken";
 import User from "./models/user.model";
 
@@ -83,6 +84,7 @@ app.use("/api/batchtests", batchTestRoutes);
 app.use("/api/batchtestruns", batchTestRunRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/issues", issueRoutes);
+app.use("/api/search", searchRoutes);
 
 connectDB().then(() => {
   server.listen(PORT, () => {
