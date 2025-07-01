@@ -555,12 +555,12 @@ export const getTestsCount = async (req: Request, res: Response) => {
       }
       if (!requestingUser.invitedBy) {
         // Requester is admin
-        if (requestingUser._id.toString() === owningAdminId) {
+        if (requestingUser._id.toString() === owningAdminId && test.trashed !== true) {
           testCount++;
         }
       } else {
         // Requester is member
-        if (requestingUser.invitedBy.toString() === owningAdminId) {
+        if (requestingUser.invitedBy.toString() === owningAdminId && test.trashed !== true) {
           testCount++;
         }
       }
