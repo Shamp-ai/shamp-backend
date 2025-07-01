@@ -133,8 +133,6 @@ export const markIssueResolved = async (req: Request, res: Response) => {
       issue.resolved = true;
       await issue.save();
     }
-    const io: Socket | undefined = req.app.get('io');
-    if (io) io.emit('issue:updated', issue);
     res.json({ success: true, resolved: true });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -150,8 +148,6 @@ export const markIssueUnresolved = async (req: Request, res: Response) => {
       issue.resolved = false;
       await issue.save();
     }
-    const io: Socket | undefined = req.app.get('io');
-    if (io) io.emit('issue:updated', issue);
     res.json({ success: true, resolved: false });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
