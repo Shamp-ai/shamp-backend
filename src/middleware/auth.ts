@@ -14,7 +14,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       // Find the user in your DB
       const user = await User.findById((payload as any).userId);
       if (!user) return res.status(401).json({ error: "User not found" });
-      req.user = { _id: user._id.toString(), role: user.role };
+      req.user = { _id: user._id.toString(), role: user.role, invitedBy: user.invitedBy };
       return next();
     } catch (err) {
       console.error('JWT verification error:', err);

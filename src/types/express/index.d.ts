@@ -6,6 +6,7 @@ declare global {
       user: {
         _id: string;
         role: string;
+        invitedBy?: any;
         // Add other user properties as needed
       };
       token?: string;
