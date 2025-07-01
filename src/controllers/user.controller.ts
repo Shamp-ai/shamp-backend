@@ -547,4 +547,24 @@ export const updateWorkspaceMaxAgentSteps = async (req: Request, res: Response) 
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+// Get workspace admin info
+export const getWorkspaceAdmin = async (req: Request, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
+    const rootAdminId = getRootAdminId(req.user);
+    const admin = await User.findById(rootAdminId).select('firstName lastName email profilePicture').lean();
+    if (!admin) {
+      return res.status(404).json({ error: "Workspace admin not found" });
+    }
+    res.json({
+      firstName: admin.firstName,
+      lastName: admin.lastName,
+      email: admin.email,
+      profilePicture: admin.profilePicture
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 

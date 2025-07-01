@@ -17,6 +17,7 @@ import {
   changePassword,
   getWorkspaceMaxAgentSteps,
   updateWorkspaceMaxAgentSteps,
+  getWorkspaceAdmin,
 } from "../controllers/user.controller";
 import { requireAuth } from "../middleware/auth";
 
@@ -52,5 +53,6 @@ router.post("/change-password", requireAuth, changePassword);
 // Workspace settings routes
 router.get("/workspace/max-agent-steps", requireAuth, getWorkspaceMaxAgentSteps);
 router.put("/workspace/max-agent-steps", requireAuth, updateWorkspaceMaxAgentSteps);
+router.get("/workspace/admin", requireAuth, getWorkspaceAdmin);
 
 export default router; 
