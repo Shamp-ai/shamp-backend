@@ -17,8 +17,11 @@ export const getAllIssues = async (req: Request, res: Response) => {
     }
     const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
 
-    // Fetch all RunIssues with their linked Test (to access createdBy)
-    const issues = await RunIssues.find().populate({ path: 'test', select: 'createdBy' }).lean();
+    // Fetch all RunIssues with linked Test & Persona (for names) and createdBy for admin filtering
+    const issues = await RunIssues.find()
+      .populate({ path: 'test', select: 'createdBy name' })
+      .populate({ path: 'persona', select: 'name' })
+      .lean();
 
     const filtered = issues.filter((iss: any) => {
       if (!iss.test || !(iss.test as any).createdBy) return false;
@@ -30,8 +33,8 @@ export const getAllIssues = async (req: Request, res: Response) => {
     // Map to response shape
     const result = filtered.map((iss: any) => ({
       testRunId: iss.testRun?.toString(),
-      testName: iss.testName || '',
-      personaName: iss.personaName || '',
+      testName: iss.testName || (iss.test && (iss.test as any).name) || '',
+      personaName: iss.personaName || (iss.persona && (iss.persona as any).name) || '',
       uiIssues: iss.uiIssues || [],
       accessibilityIssues: iss.accessibilityIssues || [],
       copyIssues: iss.copyIssues || [],
