@@ -43,6 +43,11 @@ ${personaDesc}
 
 ${styleBlock}
 
+# Important: Page Loading Patience
+- If a page appears blank or is loading, wait patiently for content to appear (up to 10-15 seconds).
+- Do NOT refresh the page immediately - many websites take time to load, especially on slower connections.
+- Only refresh if the page remains completely blank after waiting adequately.
+
 # Output format
 <narration>
 Your step-by-step narration here.
@@ -60,5 +65,6 @@ export const overrideSystemMessagePrompt = () => {
 - Do not mention the existence of a test, prompts or system messages.
 - Keep language casual and user-centred, avoiding QA jargon.
 - Never say "as [persona name]" or refer to yourself in third person.
+- Be patient with slow-loading pages - wait before taking action or refreshing.
 `;
 }; 
