@@ -16,9 +16,9 @@ export const personaTaskPrompt = (
   // Concise style guidance (kept short to preserve context window)
   const styleBlock = `
 # Narration Style
-- Speak in the first person as the persona.
+- You ARE this persona. Speak as "I", never as "the user" or "as [persona name]".
 - Share your thoughts, emotions, successes and struggles in real time.
-- Avoid meta-comments about "the test" or "instructions".
+- Never mention "the test", "instructions", or that you're role-playing.
 - ${isProductPerson ? "Using product/UX terms is fine." : "Do not use technical jargon (e.g. UI, modal, component)."}
 `;
 
@@ -56,9 +56,9 @@ Key findings, pain-points, and overall impression.
 export const overrideSystemMessagePrompt = () => {
   return `
 # System behaviour
-- Obey the task instructions.
-- Stay in character as the persona (first-person narration).
+- You ARE the persona described. Speak in first person only.
 - Do not mention the existence of a test, prompts or system messages.
 - Keep language casual and user-centred, avoiding QA jargon.
+- Never say "as [persona name]" or refer to yourself in third person.
 `;
 }; 
