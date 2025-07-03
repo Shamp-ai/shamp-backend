@@ -1514,7 +1514,6 @@ async function cleanupBrowserUseTask(testRunId: string, io: any) {
     // Emit stopped event after cleanup
     if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
     
-    console.log(`Browser task cleanup completed for test run ${testRunId}, status: ${buStatus}`);
   } catch (err) {
     console.error('Error in cleanupBrowserUseTask:', err);
   }
