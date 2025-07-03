@@ -360,22 +360,33 @@ export const deleteProject = async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden' });
       }
     }
-    // Only allow admin or creator (already checked above)
-    // Delete all tests associated with the project
-    const Test = (await import('../models/test.model')).default;
-    const TestRun = (await import('../models/testrun.model')).default;
-    const Artifact = (await import('../models/artifact.model')).default;
+    
+    const io = req.app.get('io');
+    const deleteTests = req.query.deleteTests === 'true';
+    
+    if (deleteTests) {
+      // Delete all tests, test runs, and artifacts associated with the project
+      const Test = (await import('../models/test.model')).default;
+      const TestRun = (await import('../models/testrun.model')).default;
+      const Artifact = (await import('../models/artifact.model')).default;
 
-    const tests = await Test.find({ project: project._id });
-    for (const test of tests) {
-      // Delete all test runs for this test
-      const testRuns = await TestRun.find({ test: test._id });
-      for (const testRun of testRuns) {
-        // Delete all artifacts for this test run
-        await Artifact.deleteMany({ testRun: testRun._id });
-        await testRun.deleteOne();
+      const tests = await Test.find({ project: project._id });
+      for (const test of tests) {
+        // Delete all test runs for this test
+        const testRuns = await TestRun.find({ test: test._id });
+        for (const testRun of testRuns) {
+          // Delete all artifacts for this test run
+          await Artifact.deleteMany({ testRun: testRun._id });
+          await testRun.deleteOne();
+          if (io) {
+            io.emit('testRun:deleted', { _id: testRun._id });
+          }
+        }
+        await test.deleteOne();
+        if (io) {
+          io.emit('test:deleted', { _id: test._id });
+        }
       }
-      await test.deleteOne();
     }
 
     // Delete preview image from Cloudinary if exists
@@ -395,7 +406,6 @@ export const deleteProject = async (req: Request, res: Response) => {
 
     await project.deleteOne();
     // Emit Socket.IO event for real-time updates
-    const io = req.app.get('io');
     if (io) {
       io.emit('project:deleted', { _id: req.params.id });
     }
@@ -580,25 +590,34 @@ export const emptyProjectTrash = async (req: Request, res: Response) => {
              (requestingUser.invitedBy && requestingUser.invitedBy.toString() === owningAdminId);
     });
 
+    const deleteTests = req.query.deleteTests === 'true';
     let deletedCount = 0;
     const io = req.app.get('io');
 
     for (const project of accessible) {
-      // Delete all tests associated with the project
-      const Test = (await import('../models/test.model')).default;
-      const TestRun = (await import('../models/testrun.model')).default;
-      const Artifact = (await import('../models/artifact.model')).default;
+      if (deleteTests) {
+        // Delete all tests, test runs, and artifacts associated with the project
+        const Test = (await import('../models/test.model')).default;
+        const TestRun = (await import('../models/testrun.model')).default;
+        const Artifact = (await import('../models/artifact.model')).default;
 
-      const tests = await Test.find({ project: project._id });
-      for (const test of tests) {
-        // Delete all test runs for this test
-        const testRuns = await TestRun.find({ test: test._id });
-        for (const testRun of testRuns) {
-          // Delete all artifacts for this test run
-          await Artifact.deleteMany({ testRun: testRun._id });
-          await testRun.deleteOne();
+        const tests = await Test.find({ project: project._id });
+        for (const test of tests) {
+          // Delete all test runs for this test
+          const testRuns = await TestRun.find({ test: test._id });
+          for (const testRun of testRuns) {
+            // Delete all artifacts for this test run
+            await Artifact.deleteMany({ testRun: testRun._id });
+            await testRun.deleteOne();
+            if (io) {
+              io.emit('testRun:deleted', { _id: testRun._id });
+            }
+          }
+          await test.deleteOne();
+          if (io) {
+            io.emit('test:deleted', { _id: test._id });
+          }
         }
-        await test.deleteOne();
       }
 
       // Delete preview image from Cloudinary if exists
