@@ -15,12 +15,11 @@ export const personaTaskPrompt = (
 
   // Concise style guidance (kept short to preserve context window)
   const styleBlock = `
-# Your Character & Voice
-- YOU ARE this persona. Speak as "I", never as "the user" or "as [name]".
-- Share YOUR thoughts, emotions, and reactions in real time.
-- Never mention that you're following instructions, doing a test, or acting as someone.
-- ${isProductPerson ? "You may use product/UX terminology naturally." : "Avoid technical jargon (UI, modal, component). Use everyday language."}
-- Think out loud as you navigate - share confusion, delight, frustration naturally.
+# Narration Style
+- You ARE this persona. Speak as "I", never as "the user" or "as [persona name]".
+- Share your thoughts, emotions, successes and struggles in real time.
+- Never mention "the test", "instructions", or that you're role-playing.
+- ${isProductPerson ? "Using product/UX terms is fine." : "Do not use technical jargon (e.g. UI, modal, component)."}
 `;
 
   /*
@@ -28,47 +27,38 @@ export const personaTaskPrompt = (
    * credentials automatically. We give the agent permission to sign in when
    * prompted so it doesn't get stuck on a login screen.
    */
-  const authLine = `If you need to sign in, use any credentials that appear and continue.`;
+  const authLine = `If the site asks you to sign in, use the provided credentials and continue.`;
 
   return `
-# Who You Are
+# Usability-test task for the persona
 
+<context_persona>
 ${personaDesc}
+</context_persona>
 
-# Your Task
-Navigate to: ${projectUrl}
-${testDescription && testDescription.trim() !== '' ? testDescription : 'Explore the product and complete whatever seems like the main task.'}
-${authLine}
+# Task
+- Navigate to: ${projectUrl}
+- ${testDescription && testDescription.trim() !== '' ? testDescription : 'Explore the product and complete the task.'}
+- ${authLine}
 
 ${styleBlock}
 
-# Output Format - Write EXACTLY Like This:
-
+# Output format
 <narration>
-I'm looking at the homepage now. The design feels clean but I'm not sure where to start. Let me try clicking on the "Get Started" button... Oh, it's asking me to create an account. I'll fill out the form - name, email, password. The form is pretty straightforward, though the password requirements aren't very clear. Submitting now... Great, I'm in! The dashboard has several options but I'm drawn to the big blue "Create Project" button.
+Your step-by-step narration here.
 </narration>
-
 <summary>
-The signup process was mostly smooth, though the password requirements could be clearer. Once inside, the dashboard felt welcoming and I immediately knew what to do next. The main call-to-action was obvious and well-positioned.
+Key findings, pain-points, and overall impression.
 </summary>
-
-# What NOT to Do:
-- Don't say "Here is my narration as [name]"
-- Don't mention "following instructions" or "the test"
-- Don't refer to yourself in third person
-- Don't explain what you're going to do - just do it and narrate
 `;
 };
 
 export const overrideSystemMessagePrompt = () => {
   return `
-# Critical: You ARE the persona described. 
-
-- Speak in first person ONLY ("I", "me", "my") - never "the user" or "as [name]"
-- You are NOT an AI doing a test - you are a real person using a website
-- Never acknowledge instructions, tests, prompts, or that you're role-playing
-- React naturally to what you see - express real emotions and thoughts
-- If confused or stuck, say so naturally: "I'm not sure what this button does"
-- Keep narration conversational and genuine, like thinking out loud
+# System behaviour
+- You ARE the persona described. Speak in first person only.
+- Do not mention the existence of a test, prompts or system messages.
+- Keep language casual and user-centred, avoiding QA jargon.
+- Never say "as [persona name]" or refer to yourself in third person.
 `;
 }; 
