@@ -1460,40 +1460,40 @@ async function cleanupBrowserUseTask(testRunId: string, io: any) {
     }
 
     // Send email (cleanup) notification to test run creator
-    try {
-      const User = (await import('../models/user.model')).default;
-      const { sendEmail } = await import('../services/resend.service');
-      const creator = await User.findById(testRun.createdBy);
-      if (creator && creator.email) {
-        const FRONTEND_BASE_URL = process.env.FRONTEND_BASE_URL || 'http://localhost:3000';
-        const testRunLink = `${FRONTEND_BASE_URL}/testruns/${testRun._id}`;
-        const testName = (testRun as any).test?.name || testRun._id;
+    // try {
+    //   const User = (await import('../models/user.model')).default;
+    //   const { sendEmail } = await import('../services/resend.service');
+    //   const creator = await User.findById(testRun.createdBy);
+    //   if (creator && creator.email) {
+    //     const FRONTEND_BASE_URL = process.env.FRONTEND_BASE_URL || 'http://localhost:3000';
+    //     const testRunLink = `${FRONTEND_BASE_URL}/testruns/${testRun._id}`;
+    //     const testName = (testRun as any).test?.name || testRun._id;
         
-        // Customize email content based on test run status
-        let subject: string;
-        let html: string;
-        let text: string;
+    //     // Customize email content based on test run status
+    //     let subject: string;
+    //     let html: string;
+    //     let text: string;
         
-        if (testRun.status === 'cancelled') {
-          subject = 'Test run stopped';
-          html = `<p>Your test run for <strong>${testName}</strong> has been stopped.</p><p>Status: ${testRun.status}</p><p><a href="${testRunLink}">View test run details</a></p>`;
-          text = `Your test run for ${testName} has been stopped.\nStatus: ${testRun.status}\nView details: ${testRunLink}`;
-        } else if (testRun.status === 'failed' || testRun.status === 'succeeded') {
-          subject = 'Test run done';
-          html = `<p>Your test run for <strong>${testName}</strong> has completed.</p><p>Status: ${testRun.status}</p><p><a href="${testRunLink}">View test run details</a></p>`;
-          text = `Your test run for ${testName} has completed.\nStatus: ${testRun.status}\nView details: ${testRunLink}`;
-        } else {
-          // Fallback for other statuses
-          subject = 'Test run update';
-          html = `<p>Your test run for <strong>${testName}</strong> has been updated.</p><p>Status: ${testRun.status}</p><p><a href="${testRunLink}">View test run details</a></p>`;
-          text = `Your test run for ${testName} has been updated.\nStatus: ${testRun.status}\nView details: ${testRunLink}`;
-        }
+    //     if (testRun.status === 'cancelled') {
+    //       subject = 'Test run stopped';
+    //       html = `<p>Your test run for <strong>${testName}</strong> has been stopped.</p><p>Status: ${testRun.status}</p><p><a href="${testRunLink}">View test run details</a></p>`;
+    //       text = `Your test run for ${testName} has been stopped.\nStatus: ${testRun.status}\nView details: ${testRunLink}`;
+    //     } else if (testRun.status === 'failed' || testRun.status === 'succeeded') {
+    //       subject = 'Test run done';
+    //       html = `<p>Your test run for <strong>${testName}</strong> has completed.</p><p>Status: ${testRun.status}</p><p><a href="${testRunLink}">View test run details</a></p>`;
+    //       text = `Your test run for ${testName} has completed.\nStatus: ${testRun.status}\nView details: ${testRunLink}`;
+    //     } else {
+    //       // Fallback for other statuses
+    //       subject = 'Test run update';
+    //       html = `<p>Your test run for <strong>${testName}</strong> has been updated.</p><p>Status: ${testRun.status}</p><p><a href="${testRunLink}">View test run details</a></p>`;
+    //       text = `Your test run for ${testName} has been updated.\nStatus: ${testRun.status}\nView details: ${testRunLink}`;
+    //     }
         
-        await sendEmail({ to: creator.email, subject, html, text });
-      }
-    } catch (emailErr) {
-      console.error('Failed to send test run email (cleanup):', emailErr);
-    }
+    //     await sendEmail({ to: creator.email, subject, html, text });
+    //   }
+    // } catch (emailErr) {
+    //   console.error('Failed to send test run email (cleanup):', emailErr);
+    // }
 
     // Emit stopped event after cleanup
     if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
