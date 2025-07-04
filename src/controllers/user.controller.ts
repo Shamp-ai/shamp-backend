@@ -961,10 +961,15 @@ export const joinWorkspaceViaInvite = async (req: Request, res: Response) => {
       isActive: true,
       joinedAt: new Date()
     });
+
+    // Fetch inviter to include their name in the response
+    const inviter = await User.findById(inviterId).select('firstName lastName email');
+    const inviterName = inviter ? `${inviter.firstName || ''} ${inviter.lastName || ''}`.trim() || inviter.email : undefined;
     
     res.json({ 
       message: "Successfully joined workspace!",
-      workspaceName: workspace.name
+      workspaceName: workspace.name,
+      inviterName
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
