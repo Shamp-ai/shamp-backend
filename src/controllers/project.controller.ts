@@ -7,8 +7,7 @@ import { ScreenshotOneService } from '../services/screenshotone.service';
 import { CloudinaryService } from '../services/cloudinary.service';
 import { validateUrl, capitalizeName } from '../utils/validation';
 import { 
-  checkWorkspaceAccess,
-  getWorkspaceProjects
+  getUserWorkspaceRole
 } from "../utils/permissions";
 
 function isEncrypted(val: string) {
@@ -28,6 +27,9 @@ export const createProject = async (req: Request, res: Response) => {
     }
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
+    }
+    if (!req.workspaceId) {
+      return res.status(400).json({ error: "Workspace context missing" });
     }
     // Encrypt credentials if present
     let encryptedAuth: Record<string, string> | undefined = undefined;
@@ -59,6 +61,7 @@ export const createProject = async (req: Request, res: Response) => {
       authCredentials: encryptedAuth,
       paymentCredentials: encryptedPayment,
       createdBy: req.user._id,
+      workspace: req.workspaceId,
       previewImageUrl,
     });
     // Never return decrypted credentials
@@ -83,11 +86,30 @@ export const getProjects = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
     
-    // Get all projects for this workspace
-    const workspaceProjects = await getWorkspaceProjects(req.workspaceId);
+    // Get user's role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (!userRole) {
+      return res.status(403).json({ error: "Access denied to this workspace" });
+    }
+    
+    let projects;
+    
+    if (userRole === 'admin') {
+      // Admins can see all projects created in their workspace
+      projects = await Project.find({ 
+        workspace: req.workspaceId 
+      }).populate('createdBy');
+    } else {
+      // Members can only see projects they created themselves in this workspace
+      projects = await Project.find({ 
+        createdBy: req.user._id,
+        workspace: req.workspaceId 
+      }).populate('createdBy');
+    }
+    
     const accessibleProjects = [];
     
-    for (const project of workspaceProjects) {
+    for (const project of projects) {
       if (project.trashed !== true) {
         // Count tests and test runs for this project
         const tests = await Test.find({ project: project._id }).select('_id');
@@ -164,13 +186,22 @@ export const getProject = async (req: Request, res: Response) => {
     const project = await Project.findById(req.params.id).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
     
-    // Check if project creator is in the user's workspace
-    const creator = project.createdBy as any;
-    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
-    
-    if (!hasAccess) {
+    // Check if project belongs to the current workspace
+    if (project.workspace?.toString() !== req.workspaceId) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
+    // Get user's role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (!userRole) {
+      return res.status(403).json({ error: "Access denied to this workspace" });
+    }
+    
+    // Members can only see projects they created themselves
+    if (userRole === 'member' && project.createdBy.toString() !== req.user._id) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    
     // Decrypt credentials before returning
     const projectObj = project.toObject();
     if (projectObj.authCredentials) {
@@ -213,13 +244,22 @@ export const updateProject = async (req: Request, res: Response) => {
     const project = await Project.findById(req.params.id).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
     
-    // Check if project creator is in the user's workspace
-    const creator = project.createdBy as any;
-    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
-    
-    if (!hasAccess) {
+    // Check if project belongs to the current workspace
+    if (project.workspace?.toString() !== req.workspaceId) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
+    // Get user's role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (!userRole) {
+      return res.status(403).json({ error: "Access denied to this workspace" });
+    }
+    
+    // Members can only update projects they created themselves
+    if (userRole === 'member' && project.createdBy.toString() !== req.user._id) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    
     let { name, description, url, authCredentials, paymentCredentials } = req.body;
     let urlChanged = false;
     if (name !== undefined) project.name = capitalizeName(name);
@@ -301,11 +341,19 @@ export const deleteProject = async (req: Request, res: Response) => {
     const project = await Project.findById(req.params.id).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
     
-    // Check if project creator is in the user's workspace
-    const creator = project.createdBy as any;
-    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    // Check if project belongs to the current workspace
+    if (project.workspace?.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     
-    if (!hasAccess) {
+    // Get user's role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (!userRole) {
+      return res.status(403).json({ error: "Access denied to this workspace" });
+    }
+    
+    // Members can only delete projects they created themselves
+    if (userRole === 'member' && project.createdBy.toString() !== req.user._id) {
       return res.status(403).json({ error: 'Forbidden' });
     }
     
@@ -373,13 +421,22 @@ export const moveProjectToTrash = async (req: Request, res: Response) => {
     const project = await Project.findById(req.params.id).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
     
-    // Check if project creator is in the user's workspace
-    const creator = project.createdBy as any;
-    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
-    
-    if (!hasAccess) {
+    // Check if project belongs to the current workspace
+    if (project.workspace?.toString() !== req.workspaceId) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
+    // Get user's role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (!userRole) {
+      return res.status(403).json({ error: "Access denied to this workspace" });
+    }
+    
+    // Members can only trash projects they created themselves
+    if (userRole === 'member' && project.createdBy.toString() !== req.user._id) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    
     project.trashed = true;
     await project.save();
     // Emit Socket.IO event for real-time updates
@@ -403,11 +460,19 @@ export const restoreProjectFromTrash = async (req: Request, res: Response) => {
     const project = await Project.findById(req.params.id).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
     
-    // Check if project creator is in the user's workspace
-    const creator = project.createdBy as any;
-    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    // Check if project belongs to the current workspace
+    if (project.workspace?.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     
-    if (!hasAccess) {
+    // Get user's role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (!userRole) {
+      return res.status(403).json({ error: "Access denied to this workspace" });
+    }
+    
+    // Members can only restore projects they created themselves
+    if (userRole === 'member' && project.createdBy.toString() !== req.user._id) {
       return res.status(403).json({ error: 'Forbidden' });
     }
     
@@ -431,9 +496,28 @@ export const getProjectsCount = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
     
-    // Get all projects for this workspace
-    const workspaceProjects = await getWorkspaceProjects(req.workspaceId);
-    const count = workspaceProjects.filter(project => project.trashed !== true).length;
+    // Get user's role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (!userRole) {
+      return res.status(403).json({ error: "Access denied to this workspace" });
+    }
+    
+    let count;
+    
+    if (userRole === 'admin') {
+      // Admins can see count of all projects in their workspace
+      count = await Project.countDocuments({ 
+        workspace: req.workspaceId,
+        trashed: { $ne: true }
+      });
+    } else {
+      // Members can only see count of projects they created themselves in this workspace
+      count = await Project.countDocuments({ 
+        createdBy: req.user._id,
+        workspace: req.workspaceId,
+        trashed: { $ne: true }
+      });
+    }
     
     res.json({ count });
   } catch (err) {
@@ -448,9 +532,28 @@ export const getTrashedProjects = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
     
-    // Get all projects for this workspace
-    const workspaceProjects = await getWorkspaceProjects(req.workspaceId);
-    const trashedProjects = workspaceProjects.filter(project => project.trashed === true);
+    // Get user's role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (!userRole) {
+      return res.status(403).json({ error: "Access denied to this workspace" });
+    }
+    
+    let trashedProjects;
+    
+    if (userRole === 'admin') {
+      // Admins can see all trashed projects created in their workspace
+      trashedProjects = await Project.find({ 
+        workspace: req.workspaceId,
+        trashed: true 
+      }).populate('createdBy');
+    } else {
+      // Members can only see trashed projects they created themselves in this workspace
+      trashedProjects = await Project.find({ 
+        createdBy: req.user._id,
+        workspace: req.workspaceId,
+        trashed: true 
+      }).populate('createdBy');
+    }
     
     res.json(trashedProjects);
   } catch (err) {
@@ -465,15 +568,34 @@ export const emptyProjectTrash = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
     
-    // Get all projects for this workspace that are trashed
-    const workspaceProjects = await getWorkspaceProjects(req.workspaceId);
-    const accessible = workspaceProjects.filter(project => project.trashed === true);
+    // Get user's role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (!userRole) {
+      return res.status(403).json({ error: "Access denied to this workspace" });
+    }
+    
+    let trashedProjects;
+    
+    if (userRole === 'admin') {
+      // Admins can delete all trashed projects in their workspace
+      trashedProjects = await Project.find({ 
+        workspace: req.workspaceId,
+        trashed: true 
+      });
+    } else {
+      // Members can only delete trashed projects they created themselves in this workspace
+      trashedProjects = await Project.find({ 
+        createdBy: req.user._id,
+        workspace: req.workspaceId,
+        trashed: true 
+      });
+    }
 
     const deleteTests = req.query.deleteTests === 'true';
     let deletedCount = 0;
     const io = req.app.get('io');
 
-    for (const project of accessible) {
+    for (const project of trashedProjects) {
       if (deleteTests) {
         // Delete all tests, test runs, and artifacts associated with the project
         const Test = (await import('../models/test.model')).default;
@@ -543,13 +665,22 @@ export const getProjectTests = async (req: Request, res: Response) => {
     const project = await Project.findById(req.params.projectId).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
     
-    // Check if project creator is in the user's workspace
-    const creator = project.createdBy as any;
-    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
-    
-    if (!hasAccess) {
+    // Check if project belongs to the current workspace
+    if (project.workspace?.toString() !== req.workspaceId) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
+    // Get user's role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (!userRole) {
+      return res.status(403).json({ error: "Access denied to this workspace" });
+    }
+    
+    // Members can only see tests for projects they created themselves
+    if (userRole === 'member' && project.createdBy.toString() !== req.user._id) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    
     const tests = await Test.find({ project: req.params.projectId, trashed: { $ne: true } });
     res.json(tests);
   } catch (err) {
@@ -567,11 +698,19 @@ export const getProjectTestruns = async (req: Request, res: Response) => {
     const project = await Project.findById(req.params.projectId).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
     
-    // Check if project creator is in the user's workspace
-    const creator = project.createdBy as any;
-    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    // Check if project belongs to the current workspace
+    if (project.workspace?.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     
-    if (!hasAccess) {
+    // Get user's role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (!userRole) {
+      return res.status(403).json({ error: "Access denied to this workspace" });
+    }
+    
+    // Members can only see test runs for projects they created themselves
+    if (userRole === 'member' && project.createdBy.toString() !== req.user._id) {
       return res.status(403).json({ error: 'Forbidden' });
     }
 

@@ -10,6 +10,17 @@ import {
   validateMigration, 
   previewMigration 
 } from '../utils/migration';
+import mongoose from 'mongoose';
+import User from '../models/user.model';
+import Project from '../models/project.model';
+import Test from '../models/test.model';
+import TestRun from '../models/testrun.model';
+import Persona from '../models/persona.model';
+import BatchPersona from '../models/batchPersona.model';
+import BatchTest from '../models/batchTest.model';
+import Workspace from '../models/workspace.model';
+import WorkspaceMembership from '../models/workspaceMembership.model';
+import WorkspaceSettings from '../models/workspaceSettings.model';
 
 async function main() {
   const command = process.argv[2];
@@ -180,6 +191,108 @@ async function runRollback() {
   console.log('All workspaces and memberships have been deleted.');
   console.log('Users have been restored to their original state.');
 }
+
+// Migration to add workspace field to existing projects
+async function migrateProjectsWithWorkspace() {
+  console.log('Starting migration to add workspace field to existing projects...');
+  
+  // Find all projects that don't have a workspace field
+  const projectsWithoutWorkspace = await Project.find({ workspace: { $exists: false } });
+  
+  console.log(`Found ${projectsWithoutWorkspace.length} projects without workspace field`);
+  
+  for (const project of projectsWithoutWorkspace) {
+    try {
+      // Get the project creator
+      const creator = await User.findById(project.createdBy);
+      if (!creator) {
+        console.log(`Skipping project ${project._id} - creator not found`);
+        continue;
+      }
+      
+      // Find the creator's default workspace or first workspace
+      let workspaceId = creator.defaultWorkspace;
+      
+      if (!workspaceId) {
+        // Find the first workspace where this user is a member
+        const membership = await WorkspaceMembership.findOne({
+          user: creator._id,
+          isActive: true
+        });
+        
+        if (membership) {
+          workspaceId = membership.workspace;
+        } else {
+          // If no workspace membership found, try to find/create a workspace for this user
+          // This handles legacy users who might not have proper workspace setup
+          let workspace = await Workspace.findOne({ ownerId: creator._id });
+          
+          if (!workspace) {
+            // Create a default workspace for this user
+            workspace = await Workspace.create({
+              name: `${creator.firstName}'s Workspace`,
+              ownerId: creator._id,
+              maxAgentStepsDefault: 50
+            });
+            
+            // Create workspace membership
+            await WorkspaceMembership.create({
+              workspace: workspace._id,
+              user: creator._id,
+              role: 'admin',
+              isActive: true
+            });
+            
+            console.log(`Created default workspace for user ${creator.email}`);
+          }
+          
+          workspaceId = workspace._id;
+        }
+      }
+      
+      if (workspaceId) {
+        // Update the project with the workspace
+        await Project.updateOne(
+          { _id: project._id },
+          { $set: { workspace: workspaceId } }
+        );
+        
+        console.log(`Updated project ${project.name} with workspace ${workspaceId}`);
+      } else {
+        console.log(`Could not determine workspace for project ${project.name} (creator: ${creator.email})`);
+      }
+    } catch (error) {
+      console.error(`Error migrating project ${project._id}:`, error);
+    }
+  }
+  
+  console.log('Migration completed!');
+}
+
+async function runMigrations() {
+  try {
+    await connectDB();
+    console.log('Connected to MongoDB');
+
+    // Run the new migration
+    await migrateProjectsWithWorkspace();
+    
+    // Add other migrations here as needed
+    
+    console.log('All migrations completed successfully');
+  } catch (error) {
+    console.error('Migration failed:', error);
+  } finally {
+    await mongoose.connection.close();
+  }
+}
+
+// Run migrations if this script is executed directly
+if (require.main === module) {
+  runMigrations();
+}
+
+export { runMigrations, migrateProjectsWithWorkspace };
 
 // Run the script
 main(); 

@@ -13,7 +13,7 @@ import {
   getProjectTestruns,
   emptyProjectTrash,
 } from "../controllers/project.controller";
-import { requireAuth, requireWorkspaceAuth } from "../middleware/auth";
+import { requireWorkspaceAuth } from "../middleware/auth";
 
 const router = Router();
 
@@ -25,8 +25,8 @@ router.delete("/trash/empty", requireWorkspaceAuth, emptyProjectTrash);
 
 // Get total projects count (analytics - requires workspace context)
 router.get("/count", requireWorkspaceAuth, getProjectsCount);
-// Create a new project
-router.post("/", requireAuth, createProject);
+// Create a new project (requires workspace context)
+router.post("/", requireWorkspaceAuth, createProject);
 // Get all projects (requires workspace context)
 router.get("/", requireWorkspaceAuth, getProjects);
 // Get a single project by ID (requires workspace context)

@@ -139,17 +139,9 @@ export async function checkLegacyAdminGroupAccess(requestingUserId: string, reso
 export async function getWorkspaceProjects(workspaceId: string): Promise<any[]> {
   const Project = (await import('../models/project.model')).default;
   
-  // Get all users who are members of this workspace
-  const memberships = await WorkspaceMembership.find({
-    workspace: workspaceId,
-    isActive: true
-  }).populate('user');
-  
-  const userIds = memberships.map(m => (m.user as any)._id);
-  
-  // Get all projects created by users in this workspace
+  // Get all projects created in this workspace
   const projects = await Project.find({
-    createdBy: { $in: userIds }
+    workspace: workspaceId
   }).populate('createdBy');
   
   return projects;
