@@ -4,8 +4,8 @@ import { requireAuth, requireWorkspaceAuth } from '../middleware/auth';
 
 const router = Router();
 
-// POST /api/batchpersonas
-router.post('/', requireAuth, createBatchPersona);
+// POST /api/batchpersonas (requires workspace context)
+router.post('/', requireWorkspaceAuth, createBatchPersona);
 // GET /api/batchpersonas (requires workspace context)
 router.get('/', requireWorkspaceAuth, getAllBatchPersonas);
 // GET /api/batchpersonas/:id (requires workspace context)

@@ -17,8 +17,8 @@ export const createBatchPersona = async (req: Request, res: Response) => {
     if (!count || !capitalizedName || !description) {
       return res.status(400).json({ error: 'count, name, and description are required.' });
     }
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
     const batchPersona = await generateBatchPersona({
       count,
