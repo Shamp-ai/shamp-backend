@@ -1,0 +1,134 @@
+import User from '../models/user.model';
+import Workspace from '../models/workspace.model';
+import WorkspaceMembership, { WorkspaceRole } from '../models/workspaceMembership.model';
+
+/**
+ * Get a user's role within a specific workspace
+ * Returns null if user has no access to the workspace
+ */
+export async function getUserWorkspaceRole(userId: string, workspaceId: string): Promise<WorkspaceRole | null> {
+  const membership = await WorkspaceMembership.findOne({
+    user: userId,
+    workspace: workspaceId,
+    isActive: true
+  });
+  
+  return membership?.role || null;
+}
+
+/**
+ * Get all workspaces a user belongs to with their roles
+ */
+export async function getUserWorkspaces(userId: string): Promise<Array<{workspace: any, role: WorkspaceRole, isOwner: boolean}>> {
+  const memberships = await WorkspaceMembership.find({
+    user: userId,
+    isActive: true
+  }).populate('workspace');
+
+  return memberships.map(membership => ({
+    workspace: membership.workspace,
+    role: membership.role,
+    isOwner: (membership.workspace as any).ownerId?.toString() === userId
+  }));
+}
+
+/**
+ * Check if a user has access to a workspace with an optional required role
+ * If requiredRole is provided, checks if user has that role or higher
+ * Role hierarchy: admin > member
+ */
+export async function checkWorkspaceAccess(
+  userId: string, 
+  workspaceId: string, 
+  requiredRole?: WorkspaceRole
+): Promise<boolean> {
+  const userRole = await getUserWorkspaceRole(userId, workspaceId);
+  
+  if (!userRole) return false;
+  
+  if (!requiredRole) return true;
+  
+  // Role hierarchy check
+  if (requiredRole === 'member') return true; // Both admin and member satisfy member requirement
+  if (requiredRole === 'admin') return userRole === 'admin';
+  
+  return false;
+}
+
+/**
+ * Check if a user is the owner of a workspace
+ */
+export async function isWorkspaceOwner(userId: string, workspaceId: string): Promise<boolean> {
+  const workspace = await Workspace.findById(workspaceId);
+  return workspace?.ownerId?.toString() === userId;
+}
+
+/**
+ * Get the workspace context for a user (their default workspace or first available)
+ * This is used when no specific workspace is provided in the request
+ */
+export async function getUserDefaultWorkspace(userId: string): Promise<string | null> {
+  const user = await User.findById(userId);
+  
+  // If user has a default workspace set, verify they still have access
+  if (user?.defaultWorkspace) {
+    const hasAccess = await checkWorkspaceAccess(userId, user.defaultWorkspace.toString());
+    if (hasAccess) {
+      return user.defaultWorkspace.toString();
+    }
+  }
+  
+  // Otherwise, get their first available workspace
+  const workspaces = await getUserWorkspaces(userId);
+  return workspaces.length > 0 ? workspaces[0].workspace._id.toString() : null;
+}
+
+/**
+ * Get all users in a workspace with their roles
+ */
+export async function getWorkspaceMembers(workspaceId: string): Promise<Array<{user: any, role: WorkspaceRole, invitedBy: any, joinedAt: Date}>> {
+  const memberships = await WorkspaceMembership.find({
+    workspace: workspaceId,
+    isActive: true
+  }).populate('user').populate('invitedBy');
+
+  return memberships.map(membership => ({
+    user: membership.user,
+    role: membership.role,
+    invitedBy: membership.invitedBy,
+    joinedAt: membership.joinedAt
+  }));
+}
+
+/**
+ * Legacy helper function to determine the owning admin ID for a resource
+ * This function bridges the old admin group logic with the new workspace system
+ * @deprecated Use workspace-based permissions instead
+ */
+export async function getLegacyOwningAdminId(createdBy: any): Promise<string> {
+  // For backward compatibility during migration
+  if (!createdBy.invitedBy) {
+    return createdBy._id.toString();
+  } else {
+    return createdBy.invitedBy.toString();
+  }
+}
+
+/**
+ * Check access using legacy admin group logic
+ * @deprecated Use checkWorkspaceAccess instead
+ */
+export async function checkLegacyAdminGroupAccess(requestingUserId: string, resourceCreatedBy: any): Promise<boolean> {
+  const requestingUser = await User.findById(requestingUserId);
+  if (!requestingUser) return false;
+
+  const owningAdminId = await getLegacyOwningAdminId(resourceCreatedBy);
+  
+  if (!requestingUser.invitedBy) {
+    // Requester is admin
+    return requestingUser._id.toString() === owningAdminId;
+  } else {
+    // Requester is member
+    return requestingUser.invitedBy.toString() === owningAdminId;
+  }
+} 
