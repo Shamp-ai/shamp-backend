@@ -1,5 +1,4 @@
 import { Request, Response } from 'express';
-import User from '../models/user.model';
 import Notification from '../models/notification.model';
 import { getWorkspaceMembers } from "../utils/permissions";
 

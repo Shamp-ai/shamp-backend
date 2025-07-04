@@ -1,14 +1,12 @@
 import { Request, Response } from "express";
 import Persona from "../models/persona.model";
-import User from '../models/user.model';
 import { extractPersonasFromFile } from '../services/persona.service';
 import { DicebearService } from '../services/dicebear.service';
 import { CloudinaryService } from '../services/cloudinary.service';
 import { capitalizeName } from "../utils/validation";
 import { 
   checkWorkspaceAccess,
-  getWorkspacePersonas,
-  getUserWorkspaceRole 
+  getWorkspacePersonas
 } from "../utils/permissions";
 
 // Create a new persona
@@ -19,8 +17,8 @@ export const createPersona = async (req: Request, res: Response) => {
     if (!capitalizedName || !description) {
       return res.status(400).json({ error: "Persona name and description are required." });
     }
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
     // Invalidate cache for this admin group (REMOVED)
     // const requestingUser = await User.findById(req.user._id);
@@ -198,8 +196,8 @@ export const deletePersona = async (req: Request, res: Response) => {
 
 export const uploadPersonaDocument = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
     if (!req.file) {
       return res.status(400).json({ error: "No file uploaded" });

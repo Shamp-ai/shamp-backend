@@ -3,14 +3,11 @@ import { generateBatchPersona } from '../services/batchPersona.service';
 import { capitalizeName } from "../utils/validation";
 import mongoose from 'mongoose';
 import BatchPersona from '../models/batchPersona.model';
-import User from '../models/user.model';
 import { CloudinaryService } from '../services/cloudinary.service';
 import Persona from '../models/persona.model';
 import { 
   checkWorkspaceAccess,
-  getWorkspacePersonas,
-  getWorkspaceBatchPersonas,
-  getUserWorkspaceRole 
+  getWorkspaceBatchPersonas
 } from "../utils/permissions";
 
 export const createBatchPersona = async (req: Request, res: Response) => {
@@ -23,7 +20,6 @@ export const createBatchPersona = async (req: Request, res: Response) => {
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: 'Not authenticated' });
     }
-    const requestingUser = await User.findById(req.user._id);
     const batchPersona = await generateBatchPersona({
       count,
       name: capitalizedName,
@@ -172,36 +168,28 @@ export const deleteBatchPersona = async (req: Request, res: Response) => {
 
 export const updateBatchPersonaName = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
+    
     const { id } = req.params;
     const { name } = req.body;
     if (!name) {
       return res.status(400).json({ error: 'name is required.' });
     }
+    
     const capitalizedName = capitalizeName(name);
     const batchPersona = await BatchPersona.findById(id).populate('createdBy');
     if (!batchPersona) {
       return res.status(404).json({ error: 'BatchPersona not found' });
     }
+    
+    // Check if batch persona creator is in the user's workspace
     const creator = batchPersona.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) return res.status(401).json({ error: 'User not found' });
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
 
     batchPersona.name = capitalizedName;
