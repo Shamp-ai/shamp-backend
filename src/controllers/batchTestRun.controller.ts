@@ -5,6 +5,7 @@ import { runBrowserUseTestRunCore } from './testrun.controller';
 import TestRun from '../models/testrun.model';
 import { pauseBrowserUseTask, resumeBrowserUseTask, stopBrowserUseTask } from '../services/browseruse.service';
 import { analyzeBatchTestOutputs as analyzeBatchTestOutputsService } from '../services/analysis.service';
+import { checkWorkspaceAccess } from '../utils/permissions';
 
 export const startBatchTestRuns = async (req: Request, res: Response) => {
   try {
@@ -12,12 +13,13 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     if (!batchTestId) {
       return res.status(400).json({ error: 'batchTestId is required.' });
     }
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
+    
     // Fetch BatchTest, project, batchPersona (with personas)
     const batchTest = await BatchTest.findById(batchTestId)
-      .populate('project')
+      .populate({ path: 'project', populate: { path: 'createdBy' } })
       .populate({ path: 'batchPersona', populate: { path: 'personas' } })
       .populate('testRuns');
     if (!batchTest) {
@@ -28,29 +30,15 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     if (!project || !batchPersona || !Array.isArray(batchPersona.personas)) {
       return res.status(400).json({ error: 'Invalid BatchTest: missing project or batchPersona.personas.' });
     }
-    // Access control: only admin group can start
+    
+    // Check if project creator is in the user's workspace
     const creator = project.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
-    }
-    if (!requestingUser.invitedBy) {
-      // Requester is admin
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      // Requester is member
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    }
+
     // For each persona, start a test run
     const testId = batchTest.test;
     if (!testId) {
@@ -172,37 +160,26 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
 export const pauseBatchTestRuns = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
+    
     const batchTest = await BatchTest.findById(id)
-      .populate('project')
+      .populate({ path: 'project', populate: { path: 'createdBy' } })
       .populate('testRuns');
     if (!batchTest) {
       return res.status(404).json({ error: 'BatchTest not found' });
     }
-    // Access control: only admin group can pause
+    
+    // Check if project creator is in the user's workspace
     const project = batchTest.project as any;
     const creator = project.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    }
+
     // Pause all running testRuns
     const io = req.app.get('io');
     const affectedTestRuns = [];
@@ -230,37 +207,26 @@ export const pauseBatchTestRuns = async (req: Request, res: Response) => {
 export const resumeBatchTestRuns = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
+    
     const batchTest = await BatchTest.findById(id)
-      .populate('project')
+      .populate({ path: 'project', populate: { path: 'createdBy' } })
       .populate('testRuns');
     if (!batchTest) {
       return res.status(404).json({ error: 'BatchTest not found' });
     }
-    // Access control: only admin group can resume
+    
+    // Check if project creator is in the user's workspace
     const project = batchTest.project as any;
     const creator = project.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    }
+
     // Resume all cancelled testRuns
     const io = req.app.get('io');
     const affectedTestRuns = [];
@@ -288,37 +254,26 @@ export const resumeBatchTestRuns = async (req: Request, res: Response) => {
 export const stopBatchTestRuns = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
+    
     const batchTest = await BatchTest.findById(id)
-      .populate('project')
+      .populate({ path: 'project', populate: { path: 'createdBy' } })
       .populate('testRuns');
     if (!batchTest) {
       return res.status(404).json({ error: 'BatchTest not found' });
     }
-    // Access control: only admin group can stop
+    
+    // Check if project creator is in the user's workspace
     const project = batchTest.project as any;
     const creator = project.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    }
+
     // Stop all running or cancelled testRuns
     const io = req.app.get('io');
     const affectedTestRuns = [];
