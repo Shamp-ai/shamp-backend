@@ -4,48 +4,38 @@ import Test from '../models/test.model';
 import Persona from '../models/persona.model';
 import cronParser from 'cron-parser';
 import TestRun from '../models/testrun.model';
-import User from '../models/user.model';
-
-async function checkTestScheduleAdminGroup(testId: string, userId: string) {
-  const test = await Test.findById(testId).populate('createdBy');
-  if (!test) return false;
-  const creator = (test as any).createdBy;
-  let owningAdminId;
-  if (!creator.invitedBy) {
-    owningAdminId = creator._id.toString();
-  } else {
-    owningAdminId = creator.invitedBy.toString();
-  }
-  const requestingUser = await User.findById(userId);
-  if (!requestingUser) return false;
-  if (!requestingUser.invitedBy) {
-    return requestingUser._id.toString() === owningAdminId;
-  } else {
-    return requestingUser.invitedBy.toString() === owningAdminId;
-  }
-}
+import { 
+  checkWorkspaceAccess,
+  getWorkspaceTests,
+  checkTestScheduleWorkspaceAccess
+} from "../utils/permissions";
 
 // Create a recurring schedule
 export const createRecurringSchedule = async (req: Request, res: Response) => {
   try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
+    }
+    
     const { testId, personaId, recurrenceRule } = req.body;
     if (!testId || !personaId || !recurrenceRule) {
       return res.status(400).json({ error: "testId, personaId, and recurrenceRule are required." });
     }
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
-    }
-    const allowed = await checkTestScheduleAdminGroup(testId, req.user._id.toString());
+    
+    const allowed = await checkTestScheduleWorkspaceAccess(testId, req.workspaceId);
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
     // Validate cron rule
     try { cronParser.parse(recurrenceRule); } catch { return res.status(400).json({ error: "Invalid cron rule" }); }
+    
     // Validate test and persona
     const test = await Test.findById(testId);
     if (!test) return res.status(404).json({ error: "Test not found" });
     const persona = await Persona.findById(personaId);
     if (!persona) return res.status(404).json({ error: "Persona not found" });
+    
     // Calculate next run
     const interval = cronParser.parse(recurrenceRule);
     const nextRun = interval.next().toDate();
@@ -113,14 +103,20 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
 // Update a recurring schedule
 export const updateRecurringSchedule = async (req: Request, res: Response) => {
   try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
+    }
+    
     const { id } = req.params;
     const { recurrenceRule, active } = req.body;
     const schedule = await TestSchedule.findById(id);
     if (!schedule) return res.status(404).json({ error: "Schedule not found" });
-    const allowed = await checkTestScheduleAdminGroup(schedule.test.toString(), req.user._id.toString());
+    
+    const allowed = await checkTestScheduleWorkspaceAccess(schedule.test.toString(), req.workspaceId);
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
     if (recurrenceRule) {
       try { cronParser.parse(recurrenceRule); } catch { return res.status(400).json({ error: "Invalid cron rule" }); }
       schedule.recurrenceRule = recurrenceRule;
@@ -131,7 +127,7 @@ export const updateRecurringSchedule = async (req: Request, res: Response) => {
     if (typeof active === 'boolean') schedule.active = active;
     await schedule.save();
 
-    // Build friendly payload similar to getAdminGroupSchedules
+    // Build friendly payload similar to getWorkspaceSchedules
     const populated = await TestSchedule.findById(schedule._id)
       .populate({ path: 'test', select: 'name description project', populate: { path: 'project', select: 'name' } })
       .populate({ path: 'persona', select: 'name' });
@@ -181,13 +177,19 @@ export const updateRecurringSchedule = async (req: Request, res: Response) => {
 // Delete a recurring schedule
 export const deleteRecurringSchedule = async (req: Request, res: Response) => {
   try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
+    }
+    
     const { id } = req.params;
     const schedule = await TestSchedule.findById(id);
     if (!schedule) return res.status(404).json({ error: "Schedule not found" });
-    const allowed = await checkTestScheduleAdminGroup(schedule.test.toString(), req.user._id.toString());
+    
+    const allowed = await checkTestScheduleWorkspaceAccess(schedule.test.toString(), req.workspaceId);
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
     await schedule.deleteOne();
 
     // --- Realtime emit ---
@@ -205,40 +207,29 @@ export const deleteRecurringSchedule = async (req: Request, res: Response) => {
 // List all recurring schedules (optionally filter by test or user)
 export const getRecurringSchedules = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
+    
     const { testId, createdBy } = req.query;
     const filter: any = {};
     if (testId) filter.test = testId;
     if (createdBy) filter.createdBy = createdBy;
+    
     const schedules = await TestSchedule.find(filter).populate('test persona');
-    // Filter by admin group access
+    
+    // Filter by workspace access
     const accessibleSchedules = [];
     for (const schedule of schedules) {
       const test = await Test.findById(schedule.test).populate('createdBy');
       if (!test) continue;
       const creator = (test as any).createdBy;
-      let owningAdminId;
-      if (!creator.invitedBy) {
-        owningAdminId = creator._id.toString();
-      } else {
-        owningAdminId = creator.invitedBy.toString();
-      }
-      if (!requestingUser.invitedBy) {
-        if (requestingUser._id.toString() === owningAdminId) {
-          accessibleSchedules.push(schedule);
-        }
-      } else {
-        if (requestingUser.invitedBy.toString() === owningAdminId) {
-          accessibleSchedules.push(schedule);
-        }
+      const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+      if (hasAccess) {
+        accessibleSchedules.push(schedule);
       }
     }
+    
     res.json(accessibleSchedules);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -248,17 +239,20 @@ export const getRecurringSchedules = async (req: Request, res: Response) => {
 // Create a one-off scheduled test run
 export const scheduleTestRun = async (req: Request, res: Response) => {
   try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
+    }
+    
     const { testId, personaId, scheduledFor } = req.body;
     if (!testId || !personaId || !scheduledFor) {
       return res.status(400).json({ error: "testId, personaId, and scheduledFor are required." });
     }
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
-    }
-    const allowed = await checkTestScheduleAdminGroup(testId, req.user._id.toString());
+    
+    const allowed = await checkTestScheduleWorkspaceAccess(testId, req.workspaceId);
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
     // Optionally validate test and persona exist
     const test = await Test.findById(testId);
     if (!test) return res.status(404).json({ error: "Test not found" });
@@ -300,13 +294,19 @@ export const scheduleTestRun = async (req: Request, res: Response) => {
 // Update a scheduled test run
 export const updateScheduledTestRun = async (req: Request, res: Response) => {
   try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
+    }
+    
     const { id } = req.params;
     const testRun = await TestRun.findById(id);
     if (!testRun) return res.status(404).json({ error: "Scheduled test run not found" });
-    const allowed = await checkTestScheduleAdminGroup(testRun.test.toString(), req.user._id.toString());
+    
+    const allowed = await checkTestScheduleWorkspaceAccess(testRun.test.toString(), req.workspaceId);
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
     const update = { ...req.body } as any;
     // If client sent personaId, map it to the actual persona field
     if (update.personaId) {
@@ -336,13 +336,19 @@ export const updateScheduledTestRun = async (req: Request, res: Response) => {
 // Delete/cancel a scheduled test run
 export const deleteScheduledTestRun = async (req: Request, res: Response) => {
   try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
+    }
+    
     const { id } = req.params;
     const testRun = await TestRun.findById(id);
     if (!testRun) return res.status(404).json({ error: "Scheduled test run not found" });
-    const allowed = await checkTestScheduleAdminGroup(testRun.test.toString(), req.user._id.toString());
+    
+    const allowed = await checkTestScheduleWorkspaceAccess(testRun.test.toString(), req.workspaceId);
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
     await testRun.deleteOne();
 
     // --- Realtime emit ---
@@ -360,13 +366,19 @@ export const deleteScheduledTestRun = async (req: Request, res: Response) => {
 // Cancel a scheduled test run (pending)
 export const cancelScheduledTestRun = async (req: Request, res: Response) => {
   try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
+    }
+    
     const { id } = req.params;
     const testRun = await TestRun.findById(id);
     if (!testRun) return res.status(404).json({ error: "Scheduled test run not found" });
-    const allowed = await checkTestScheduleAdminGroup(testRun.test.toString(), req.user._id.toString());
+    
+    const allowed = await checkTestScheduleWorkspaceAccess(testRun.test.toString(), req.workspaceId);
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
     if (testRun.status !== 'pending') {
       return res.status(400).json({ error: "Only pending scheduled test runs can be cancelled" });
     }
@@ -389,13 +401,19 @@ export const cancelScheduledTestRun = async (req: Request, res: Response) => {
 // Cancel a recurring schedule (set active to false)
 export const cancelRecurringSchedule = async (req: Request, res: Response) => {
   try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
+    }
+    
     const { id } = req.params;
     const schedule = await TestSchedule.findById(id);
     if (!schedule) return res.status(404).json({ error: "Recurring schedule not found" });
-    const allowed = await checkTestScheduleAdminGroup(schedule.test.toString(), req.user._id.toString());
+    
+    const allowed = await checkTestScheduleWorkspaceAccess(schedule.test.toString(), req.workspaceId);
     if (!allowed) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
     if (!schedule.active) {
       return res.status(400).json({ error: "Recurring schedule is already inactive" });
     }
@@ -414,24 +432,23 @@ export const cancelRecurringSchedule = async (req: Request, res: Response) => {
   }
 };
 
-// List all schedules (recurring) for the requesting admin group (trashed = false)
-export const getAdminGroupSchedules = async (req: Request, res: Response) => {
+// List all schedules (recurring) for the requesting workspace (trashed = false)
+export const getWorkspaceSchedules = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
 
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
+    // Get all tests in the workspace first
+    const workspaceTests = await getWorkspaceTests(req.workspaceId);
+    const testIds = workspaceTests.map(test => test._id);
 
-    // Determine admin group id
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-
-    // Fetch non-trashed schedules with test & persona populated
-    const schedules = await TestSchedule.find({ trashed: { $ne: true } })
-      .populate({ path: 'test', select: 'name description project createdBy trashed', populate: { path: 'project', select: 'name' } })
+    // Fetch non-trashed schedules for workspace tests
+    const schedules = await TestSchedule.find({ 
+      test: { $in: testIds },
+      trashed: { $ne: true } 
+    })
+      .populate({ path: 'test', select: 'name description project trashed', populate: { path: 'project', select: 'name' } })
       .populate({ path: 'persona', select: 'name' });
 
     const result: Array<{ _id: string; testId: string; testName: string; testDescription?: string; projectName?: string; personaName?: string; nextRun: Date; recurrenceRule?: string }> = [];
@@ -471,11 +488,6 @@ export const getAdminGroupSchedules = async (req: Request, res: Response) => {
       const t: any = sch.test;
       if (!t || t.trashed) continue;
 
-      // admin group match
-      const creator: any = t.createdBy;
-      const owningAdminId = creator && creator.invitedBy ? creator.invitedBy.toString() : creator?._id?.toString();
-      if (owningAdminId !== adminId) continue;
-
       result.push({
         _id: sch._id.toString(),
         testId: t._id.toString(),
@@ -500,12 +512,14 @@ export const getAdminGroupSchedules = async (req: Request, res: Response) => {
 // Move a schedule to trash (soft delete)
 export const moveScheduleToTrash = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const schedule = await TestSchedule.findById(req.params.id);
     if (!schedule) return res.status(404).json({ error: "Schedule not found" });
-    const allowed = await checkTestScheduleAdminGroup(schedule.test.toString(), req.user._id.toString());
+    
+    const allowed = await checkTestScheduleWorkspaceAccess(schedule.test.toString(), req.workspaceId);
     if (!allowed) return res.status(403).json({ error: "Forbidden" });
 
     schedule.trashed = true;
@@ -528,12 +542,14 @@ export const moveScheduleToTrash = async (req: Request, res: Response) => {
 // Restore schedule from trash
 export const restoreScheduleFromTrash = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const schedule = await TestSchedule.findById(req.params.id);
     if (!schedule) return res.status(404).json({ error: "Schedule not found" });
-    const allowed = await checkTestScheduleAdminGroup(schedule.test.toString(), req.user._id.toString());
+    
+    const allowed = await checkTestScheduleWorkspaceAccess(schedule.test.toString(), req.workspaceId);
     if (!allowed) return res.status(403).json({ error: "Forbidden" });
 
     schedule.trashed = false;
@@ -553,32 +569,26 @@ export const restoreScheduleFromTrash = async (req: Request, res: Response) => {
   }
 };
 
-// List all trashed schedules (recurring) for the requesting admin group
+// List all trashed schedules (recurring) for the requesting workspace
 export const getTrashedSchedules = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
-    }
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
 
-    // Fetch trashed schedules for this admin group
+    // Get all tests in the workspace first
+    const workspaceTests = await getWorkspaceTests(req.workspaceId);
+    const testIds = workspaceTests.map(test => test._id);
+
+    // Fetch trashed schedules for workspace tests
     const TestSchedule = (await import('../models/testSchedule.model')).default;
-    const schedules = await TestSchedule.find({ trashed: true })
+    const schedules = await TestSchedule.find({ 
+      test: { $in: testIds },
+      trashed: true 
+    })
       .populate({ path: 'test', populate: { path: 'createdBy' } })
       .populate('persona')
       .sort({ createdAt: -1 });
-
-    const accessible = schedules.filter(schedule => {
-      const test = schedule.test as any;
-      if (!test || !test.createdBy) return false;
-      const creator = test.createdBy;
-      const owningAdminId = creator.invitedBy ? creator.invitedBy.toString() : creator._id.toString();
-      return owningAdminId === adminId;
-    });
 
     const friendlyCron = (rule: string | undefined): string | undefined => {
       if (!rule) return undefined;
@@ -596,7 +606,7 @@ export const getTrashedSchedules = async (req: Request, res: Response) => {
       return rule;
     };
 
-    const result = accessible.map(schedule => ({
+    const result = schedules.map(schedule => ({
       _id: schedule._id,
       test: schedule.test ? { _id: (schedule.test as any)._id, name: (schedule.test as any).name } : null,
       persona: schedule.persona ? { _id: (schedule.persona as any)._id, name: (schedule.persona as any).name } : null,
@@ -614,35 +624,28 @@ export const getTrashedSchedules = async (req: Request, res: Response) => {
   }
 };
 
-// Empty trash - permanently delete all trashed test schedules for the user's admin group
+// Empty trash - permanently delete all trashed test schedules for the user's workspace
 export const emptyTestScheduleTrash = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
-    }
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
 
-    // Fetch trashed schedules for this admin group
+    // Get all tests in the workspace first
+    const workspaceTests = await getWorkspaceTests(req.workspaceId);
+    const testIds = workspaceTests.map(test => test._id);
+
+    // Fetch trashed schedules for workspace tests
     const TestSchedule = (await import('../models/testSchedule.model')).default;
-    const schedules = await TestSchedule.find({ trashed: true })
-      .populate({ path: 'test', populate: { path: 'createdBy' } });
-
-    const accessible = schedules.filter(schedule => {
-      const test = schedule.test as any;
-      if (!test || !test.createdBy) return false;
-      const creator = test.createdBy;
-      const owningAdminId = creator.invitedBy ? creator.invitedBy.toString() : creator._id.toString();
-      return owningAdminId === adminId;
+    const schedules = await TestSchedule.find({ 
+      test: { $in: testIds },
+      trashed: true 
     });
 
     let deletedCount = 0;
     const io = req.app.get('io');
 
-    for (const schedule of accessible) {
+    for (const schedule of schedules) {
       await schedule.deleteOne();
       deletedCount++;
       

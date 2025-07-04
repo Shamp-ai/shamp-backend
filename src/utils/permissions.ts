@@ -236,4 +236,16 @@ export async function getWorkspaceBatchTests(workspaceId: string): Promise<any[]
     .sort({ updatedAt: -1, createdAt: -1 });
   
   return batchTests;
+}
+
+/**
+ * Check if a user has workspace access to a test schedule
+ * This validates that the test associated with the schedule belongs to the user's workspace
+ */
+export async function checkTestScheduleWorkspaceAccess(testId: string, workspaceId: string): Promise<boolean> {
+  const Test = (await import('../models/test.model')).default;
+  const test = await Test.findById(testId).populate('createdBy');
+  if (!test) return false;
+  const creator = (test as any).createdBy;
+  return await checkWorkspaceAccess(creator._id.toString(), workspaceId);
 } 
