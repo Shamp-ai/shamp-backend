@@ -1,8 +1,10 @@
 import { Request, Response } from "express";
 import Test from "../models/test.model";
-import User from "../models/user.model";
 import TestRun from "../models/testrun.model";
 import { generateEmbedding } from "../services/embedding.service";
+import { 
+  checkWorkspaceAccess
+} from "../utils/permissions";
 
 // Name of the MongoDB Atlas vector search index to use. Keep it configurable via env but fallback to a sensible default.
 const TEST_VECTOR_INDEX = process.env.TEST_VECTOR_INDEX || "tests_vector_index";
@@ -15,7 +17,7 @@ const DEFAULT_LIMIT = 20;
  *
  * Performs a vector similarity search against the Tests collection using the
  * query string provided by the caller. Results are automatically filtered so
- * that the caller only receives tests that belong to their admin-group.
+ * that the caller only receives tests that belong to their workspace.
  *
  * Lightweight objects are returned so the UI can present search suggestions
  * without having to make additional API calls.
@@ -23,8 +25,8 @@ const DEFAULT_LIMIT = 20;
 export const searchTests = async (req: Request, res: Response) => {
   try {
     // ----- Auth check -----
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
 
     const qRaw = String(req.query.q || "").trim();
@@ -73,20 +75,17 @@ export const searchTests = async (req: Request, res: Response) => {
       .populate("createdBy")
       .lean();
 
-    // Determine admin group for the requesting user
-    const requester = await User.findById(req.user._id).select("invitedBy").lean();
-    if (!requester) {
-      return res.status(401).json({ error: "User not found" });
+    // Access-control filtering: include only tests that belong to the workspace
+    const accessibleTests = [];
+    for (const test of tests) {
+      const creator = test.createdBy as any;
+      if (!creator) continue; // orphaned tests – skip
+      
+      const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId as string);
+      if (hasAccess) {
+        accessibleTests.push(test);
+      }
     }
-    const requesterAdminId = requester.invitedBy ? String(requester.invitedBy) : String(req.user._id);
-
-    // Access-control filtering: include only tests that belong to the same admin group
-    const accessibleTests = tests.filter((t: any) => {
-      const creator: any = t.createdBy;
-      if (!creator) return false; // orphaned tests – skip
-      const owningAdminId = creator.invitedBy ? String(creator.invitedBy) : String(creator._id);
-      return owningAdminId === requesterAdminId;
-    });
 
     // Build detailed response objects mirroring getTests
     const detailed = await Promise.all(
@@ -170,80 +169,91 @@ export const searchTests = async (req: Request, res: Response) => {
  *
  * Performs simple case-insensitive name matching (Regex) across Tests,
  * Projects, Personas and BatchPersonas. Each list is filtered so that the
- * caller only receives documents that belong to their admin group. Returns
+ * caller only receives documents that belong to their workspace. Returns
  * lightweight arrays – just `_id` and `name` – for each collection.
  */
 export const searchNames = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
 
     const q = String(req.query.q || "").trim();
     if (!q) return res.status(400).json({ error: "Missing ?q query parameter" });
 
     const limit = Math.max(1, Math.min(50, parseInt(String(req.query.limit || 10), 10)));
-
-    // Determine admin group id for the requester
-    const requester = await User.findById(req.user._id).select("invitedBy");
-    if (!requester) return res.status(401).json({ error: "User not found" });
-    const adminId = requester.invitedBy ? requester.invitedBy.toString() : requester._id.toString();
+    const workspaceId = req.workspaceId; // Extract for type safety
 
     const regex = new RegExp(q, "i");
 
-    // Helper function to filter by admin group
-    const belongsToAdmin = (creator: any): boolean => {
+    // Helper function to filter by workspace access
+    const belongsToWorkspace = async (creator: any): Promise<boolean> => {
       if (!creator) return false;
-      const owningAdminId = creator.invitedBy ? creator.invitedBy.toString() : creator._id.toString();
-      return owningAdminId === adminId;
+      return await checkWorkspaceAccess(creator._id.toString(), workspaceId);
     };
 
     // --- Tests ---
     const testsRaw = await Test.find({ name: regex, trashed: { $ne: true } })
       .select("_id name createdBy")
-      .populate({ path: "createdBy", select: "invitedBy" })
+      .populate({ path: "createdBy", select: "_id" })
       .limit(limit * 2) // fetch extra for filtering
       .lean();
-    const tests = testsRaw
-      .filter((t: any) => belongsToAdmin(t.createdBy))
-      .slice(0, limit)
-      .map((t: any) => ({ _id: t._id, name: t.name }));
+    
+    const tests = [];
+    for (const test of testsRaw) {
+      if (await belongsToWorkspace(test.createdBy)) {
+        tests.push({ _id: test._id, name: test.name });
+        if (tests.length >= limit) break;
+      }
+    }
 
     // --- Projects ---
     const Project = (await import("../models/project.model")).default;
     const projectsRaw = await Project.find({ name: regex, trashed: { $ne: true } })
-      .select("_id name createdBy invitedBy")
-      .populate({ path: "createdBy", select: "invitedBy" })
+      .select("_id name createdBy")
+      .populate({ path: "createdBy", select: "_id" })
       .limit(limit * 2)
       .lean();
-    const projects = projectsRaw
-      .filter((p: any) => belongsToAdmin(p.createdBy))
-      .slice(0, limit)
-      .map((p: any) => ({ _id: p._id, name: p.name }));
+    
+    const projects = [];
+    for (const project of projectsRaw) {
+      if (await belongsToWorkspace(project.createdBy)) {
+        projects.push({ _id: project._id, name: project.name });
+        if (projects.length >= limit) break;
+      }
+    }
 
     // --- Personas ---
     const Persona = (await import("../models/persona.model")).default;
     const personasRaw = await Persona.find({ name: regex })
       .select("_id name createdBy")
-      .populate({ path: "createdBy", select: "invitedBy" })
+      .populate({ path: "createdBy", select: "_id" })
       .limit(limit * 2)
       .lean();
-    const personas = personasRaw
-      .filter((p: any) => belongsToAdmin(p.createdBy))
-      .slice(0, limit)
-      .map((p: any) => ({ _id: p._id, name: p.name }));
+    
+    const personas = [];
+    for (const persona of personasRaw) {
+      if (await belongsToWorkspace(persona.createdBy)) {
+        personas.push({ _id: persona._id, name: persona.name });
+        if (personas.length >= limit) break;
+      }
+    }
 
     // --- BatchPersonas ---
     const BatchPersona = (await import("../models/batchPersona.model")).default;
     const batchRaw = await BatchPersona.find({ name: regex })
       .select("_id name createdBy")
-      .populate({ path: "createdBy", select: "invitedBy" })
+      .populate({ path: "createdBy", select: "_id" })
       .limit(limit * 2)
       .lean();
-    const batchpersonas = batchRaw
-      .filter((b: any) => belongsToAdmin(b.createdBy))
-      .slice(0, limit)
-      .map((b: any) => ({ _id: b._id, name: b.name }));
+    
+    const batchpersonas = [];
+    for (const batch of batchRaw) {
+      if (await belongsToWorkspace(batch.createdBy)) {
+        batchpersonas.push({ _id: batch._id, name: batch.name });
+        if (batchpersonas.length >= limit) break;
+      }
+    }
 
     res.json({ tests, projects, personas, batchpersonas });
   } catch (err) {
