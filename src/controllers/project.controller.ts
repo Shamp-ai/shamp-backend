@@ -169,7 +169,7 @@ export const getProject = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+        return res.status(403).json({ error: 'Forbidden' });
     }
     // Decrypt credentials before returning
     const projectObj = project.toObject();
@@ -218,7 +218,7 @@ export const updateProject = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+        return res.status(403).json({ error: 'Forbidden' });
     }
     let { name, description, url, authCredentials, paymentCredentials } = req.body;
     let urlChanged = false;
@@ -306,7 +306,7 @@ export const deleteProject = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+        return res.status(403).json({ error: 'Forbidden' });
     }
     
     const io = req.app.get('io');
@@ -314,18 +314,18 @@ export const deleteProject = async (req: Request, res: Response) => {
     
     if (deleteTests) {
       // Delete all tests, test runs, and artifacts associated with the project
-      const Test = (await import('../models/test.model')).default;
-      const TestRun = (await import('../models/testrun.model')).default;
-      const Artifact = (await import('../models/artifact.model')).default;
+    const Test = (await import('../models/test.model')).default;
+    const TestRun = (await import('../models/testrun.model')).default;
+    const Artifact = (await import('../models/artifact.model')).default;
 
-      const tests = await Test.find({ project: project._id });
-      for (const test of tests) {
-        // Delete all test runs for this test
-        const testRuns = await TestRun.find({ test: test._id });
-        for (const testRun of testRuns) {
-          // Delete all artifacts for this test run
-          await Artifact.deleteMany({ testRun: testRun._id });
-          await testRun.deleteOne();
+    const tests = await Test.find({ project: project._id });
+    for (const test of tests) {
+      // Delete all test runs for this test
+      const testRuns = await TestRun.find({ test: test._id });
+      for (const testRun of testRuns) {
+        // Delete all artifacts for this test run
+        await Artifact.deleteMany({ testRun: testRun._id });
+        await testRun.deleteOne();
           if (io) {
             io.emit('testRun:deleted', { _id: testRun._id });
           }
@@ -378,7 +378,7 @@ export const moveProjectToTrash = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+        return res.status(403).json({ error: 'Forbidden' });
     }
     project.trashed = true;
     await project.save();
@@ -476,18 +476,18 @@ export const emptyProjectTrash = async (req: Request, res: Response) => {
     for (const project of accessible) {
       if (deleteTests) {
         // Delete all tests, test runs, and artifacts associated with the project
-        const Test = (await import('../models/test.model')).default;
-        const TestRun = (await import('../models/testrun.model')).default;
-        const Artifact = (await import('../models/artifact.model')).default;
+      const Test = (await import('../models/test.model')).default;
+      const TestRun = (await import('../models/testrun.model')).default;
+      const Artifact = (await import('../models/artifact.model')).default;
 
-        const tests = await Test.find({ project: project._id });
-        for (const test of tests) {
-          // Delete all test runs for this test
-          const testRuns = await TestRun.find({ test: test._id });
-          for (const testRun of testRuns) {
-            // Delete all artifacts for this test run
-            await Artifact.deleteMany({ testRun: testRun._id });
-            await testRun.deleteOne();
+      const tests = await Test.find({ project: project._id });
+      for (const test of tests) {
+        // Delete all test runs for this test
+        const testRuns = await TestRun.find({ test: test._id });
+        for (const testRun of testRuns) {
+          // Delete all artifacts for this test run
+          await Artifact.deleteMany({ testRun: testRun._id });
+          await testRun.deleteOne();
             if (io) {
               io.emit('testRun:deleted', { _id: testRun._id });
             }
@@ -548,7 +548,7 @@ export const getProjectTests = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+        return res.status(403).json({ error: 'Forbidden' });
     }
     const tests = await Test.find({ project: req.params.projectId, trashed: { $ne: true } });
     res.json(tests);
@@ -572,7 +572,7 @@ export const getProjectTestruns = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+        return res.status(403).json({ error: 'Forbidden' });
     }
 
     // Get all tests for this project (non-trashed)
