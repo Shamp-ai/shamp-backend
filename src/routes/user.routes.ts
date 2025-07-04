@@ -8,6 +8,7 @@ import {
   emailLogin,
   inviteUser,
   acceptInvite,
+  joinWorkspaceViaInvite,
   startGoogleAuth,
   handleGoogleCallback,
   requestPasswordReset,
@@ -39,8 +40,9 @@ router.get("/", requireWorkspaceAuth, getUsers); // Requires workspace context
 router.get("/me", requireAuth, getCurrentUser);
 router.put("/:id", requireAuth, updateUser);
 router.delete("/:id", requireWorkspaceAuth, deleteUser); // Requires workspace context
-router.post("/invite", requireAuth, inviteUser);
+router.post("/invite", requireWorkspaceAuth, inviteUser); // Now requires workspace context
 router.post("/accept-invite", acceptInvite);
+router.post("/join-workspace", requireAuth, joinWorkspaceViaInvite); // For existing users to join workspaces
 
 // Google OAuth routes
 router.get("/auth/google", startGoogleAuth);
