@@ -5,6 +5,12 @@ import Persona from "../models/persona.model";
 import User from '../models/user.model';
 import TestRun from '../models/testrun.model';
 import { generateEmbedding } from '../services/embedding.service';
+import { 
+  checkWorkspaceAccess,
+  getWorkspaceTests,
+  getUserWorkspaceRole,
+  getUserDefaultWorkspace 
+} from "../utils/permissions";
 
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
@@ -29,10 +35,14 @@ export const createTest = async (req: Request, res: Response) => {
     // Fetch workspace default maxAgentSteps
     let maxAgentSteps = 50;
     try {
-      const WorkspaceSettings = (await import('../models/workspaceSettings.model')).default;
-      const rootAdminId = (req.user as any).invitedBy ? (req.user as any).invitedBy.toString() : req.user._id.toString();
-      const ws = await WorkspaceSettings.findOne({ adminId: rootAdminId });
-      if (ws) maxAgentSteps = ws.maxAgentStepsDefault;
+      const Workspace = (await import('../models/workspace.model')).default;
+      const userDefaultWorkspaceId = await getUserDefaultWorkspace(req.user._id);
+      if (userDefaultWorkspaceId) {
+        const workspace = await Workspace.findById(userDefaultWorkspaceId);
+        if (workspace && workspace.maxAgentStepsDefault) {
+          maxAgentSteps = workspace.maxAgentStepsDefault;
+        }
+      }
     } catch {}
 
     // Build text used for embedding
@@ -66,30 +76,19 @@ export const createTest = async (req: Request, res: Response) => {
 // Partially update a test (admin and members: any)
 export const updateTest = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const test = await Test.findById(req.params.id).populate('createdBy');
     if (!test) return res.status(404).json({ error: "Test not found" });
+    
+    // Check if test creator is in the user's workspace
     const creator = test.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     const { name, description, project, persona, browserViewportWidth, browserViewportHeight } = req.body;
 
@@ -140,41 +139,21 @@ export const updateTest = async (req: Request, res: Response) => {
 // Get all tests (admin and members: all)
 export const getTests = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    // Fetch only tests that are not trashed
-    const allTests = await Test.find({ trashed: { $ne: true } })
-      .populate('createdBy')
-      .populate('project', 'name')
-      .populate('personas', 'name')
-      .populate({ path: 'runs', select: 'status' });
-    const accessibleTests = [];
-    for (const test of allTests) {
-      const creator = test.createdBy as any;
-      let owningAdminId;
-      if (!creator.invitedBy) {
-        owningAdminId = creator._id.toString();
-      } else {
-        owningAdminId = creator.invitedBy.toString();
-      }
-      if (!requestingUser.invitedBy) {
-        // Requester is admin
-        if (requestingUser._id.toString() === owningAdminId) {
-          accessibleTests.push(test);
-        }
-      } else {
-        // Requester is member
-        if (requestingUser.invitedBy.toString() === owningAdminId) {
-          accessibleTests.push(test);
-        }
-      }
-    }
+    
+    // Get all tests for this workspace that are not trashed
+    const workspaceTests = await getWorkspaceTests(req.workspaceId);
+    const accessibleTests = workspaceTests.filter(test => test.trashed !== true);
+    
+    // Populate necessary fields
+    await Test.populate(accessibleTests, [
+      { path: 'createdBy' },
+      { path: 'project', select: 'name' },
+      { path: 'personas', select: 'name' },
+      { path: 'runs', select: 'status' }
+    ]);
     // Build detailed response objects for each accessible test
     const detailedTests = await Promise.all(accessibleTests.map(async (testDoc: any) => {
       // Compute run counts
@@ -246,36 +225,22 @@ export const getTests = async (req: Request, res: Response) => {
 // Get a single test by ID (admin and members: any)
 export const getTest = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+    
     const test = await Test.findById(req.params.id)
       .populate('createdBy')
       .populate('project', 'name')
       .populate('personas', 'name');
     if (!test) return res.status(404).json({ error: "Test not found" });
+    
+    // Check if test creator is in the user's workspace
     const creator = test.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
-    }
-    if (!requestingUser.invitedBy) {
-      // Requester is admin
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      // Requester is member
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     // Compute run counts
     const [successfulRuns, failedRuns, totalRuns] = await Promise.all([
@@ -321,30 +286,19 @@ export const getTest = async (req: Request, res: Response) => {
 // Move a test to trash (soft delete)
 export const moveTestToTrash = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const test = await Test.findById(req.params.id).populate('createdBy');
     if (!test) return res.status(404).json({ error: "Test not found" });
+    
+    // Check if test creator is in the user's workspace
     const creator = test.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     test.trashed = true;
     await test.save();
