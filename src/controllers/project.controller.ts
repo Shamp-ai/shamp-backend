@@ -1,7 +1,6 @@
 import { Request, Response } from "express";
 import Project from "../models/project.model";
 import { encrypt, decrypt } from '../utils/crypto';
-import User from '../models/user.model';
 import Test from '../models/test.model';
 import TestRun from '../models/testrun.model';
 import { ScreenshotOneService } from '../services/screenshotone.service';
@@ -9,8 +8,7 @@ import { CloudinaryService } from '../services/cloudinary.service';
 import { validateUrl, capitalizeName } from '../utils/validation';
 import { 
   checkWorkspaceAccess,
-  getWorkspaceProjects,
-  getUserWorkspaceRole 
+  getWorkspaceProjects
 } from "../utils/permissions";
 
 function isEncrypted(val: string) {
@@ -398,24 +396,28 @@ export const moveProjectToTrash = async (req: Request, res: Response) => {
 // Restore a project from trash
 export const restoreProjectFromTrash = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const project = await Project.findById(req.params.id).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
+    
+    // Check if project creator is in the user's workspace
     const creator = project.createdBy as any;
-    const owningAdminId = (!creator.invitedBy ? creator._id : creator.invitedBy).toString();
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) return res.status(401).json({ error: "User not found" });
-    const requesterAdminId = (!requestingUser.invitedBy ? requestingUser._id : requestingUser.invitedBy).toString();
-    if (owningAdminId !== requesterAdminId) {
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
     project.trashed = false;
     await project.save();
+    
     // Emit event
     const io = req.app.get('io');
     if (io) io.emit('project:updated', project.toObject());
+    
     res.json({ message: 'Project restored', project });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

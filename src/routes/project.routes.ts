@@ -39,8 +39,8 @@ router.get("/:projectId/testruns", requireWorkspaceAuth, getProjectTestruns);
 router.patch("/:id", requireWorkspaceAuth, updateProject);
 // Move a project to trash (requires workspace context)
 router.patch("/:id/trash", requireWorkspaceAuth, moveProjectToTrash);
-// Restore a trashed project
-router.patch("/:id/restore", requireAuth, restoreProjectFromTrash);
+// Restore a trashed project (requires workspace context)
+router.patch("/:id/restore", requireWorkspaceAuth, restoreProjectFromTrash);
 // Delete a project (requires workspace context)
 router.delete("/:id", requireWorkspaceAuth, deleteProject);
 
