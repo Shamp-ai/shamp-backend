@@ -19,7 +19,7 @@ import {
   updateWorkspaceMaxAgentSteps,
   getWorkspaceAdmin,
 } from "../controllers/user.controller";
-import { requireAuth } from "../middleware/auth";
+import { requireAuth, requireWorkspaceAuth } from "../middleware/auth";
 
 const router = Router();
 

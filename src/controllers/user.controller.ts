@@ -1,11 +1,19 @@
 import { Request, Response } from "express";
 import User from "../models/user.model";
+import Workspace from "../models/workspace.model";
+import WorkspaceMembership from "../models/workspaceMembership.model";
 import { validatePassword, capitalizeName } from "../utils/validation";
 import jwt from 'jsonwebtoken';
 import * as googleAuthService from '../services/googleAuth.service';
 import bcrypt from 'bcryptjs';
 import { sendEmail } from '../services/resend.service';
 import WorkspaceSettings from "../models/workspaceSettings.model";
+import { 
+  getUserWorkspaceRole, 
+  getWorkspaceMembers, 
+  checkWorkspaceAccess,
+  getUserDefaultWorkspace 
+} from "../utils/permissions";
 
 const INVITE_SECRET = process.env.INVITE_SECRET || 'supersecret';
 
@@ -88,27 +96,25 @@ export const createUserAccount = async (req: Request, res: Response) => {
 
 export const getUsers = async (req: Request, res: Response) => {
   try {
-    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
-    // Fetch the user from DB to check role and admin group
-    const currentUser = await User.findById(req.user._id);
-    if (!currentUser || currentUser.role !== "admin" || currentUser.invitedBy) {
-      // Only root admin (admin with no invitedBy) can access
-      return res.status(403).json({ error: "Forbidden: Only the admin of an admin group can access this." });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    // Return the admin and all their members (no caching)
-    const users = await User.find({
-      $or: [
-        { _id: currentUser._id },
-        { invitedBy: currentUser._id }
-      ]
-    }).select('firstName lastName email role profilePicture').lean();
+    
+    // Check if user has admin role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (userRole !== 'admin') {
+      return res.status(403).json({ error: "Forbidden: Only workspace admins can access user list" });
+    }
 
-    const formatted = users.map(u => ({
-      _id: u._id,
-      fullName: `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim(),
-      email: u.email,
-      role: u.role,
-      profilePicture: (u as any).profilePicture ?? '',
+    // Get all members of this workspace
+    const workspaceMembers = await getWorkspaceMembers(req.workspaceId);
+    
+    const formatted = workspaceMembers.map(member => ({
+      _id: member.user._id,
+      fullName: `${member.user.firstName ?? ''} ${member.user.lastName ?? ''}`.trim(),
+      email: member.user.email,
+      role: member.role, // workspace role, not user.role
+      profilePicture: member.user.profilePicture ?? '',
     }));
 
     res.json(formatted);
@@ -142,25 +148,43 @@ export const updateUser = async (req: Request, res: Response) => {
 
 export const deleteUser = async (req: Request, res: Response) => {
   try {
-    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
-    // Fetch the requesting user and ensure they are a root admin
-    const currentUser = await User.findById(req.user._id);
-    if (!currentUser || currentUser.role !== "admin" || currentUser.invitedBy) {
-      return res.status(403).json({ error: "Forbidden: Only the admin of an admin group can delete users in their group." });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    // Fetch the user to be deleted
-    const userToDelete = await User.findById(req.params.id);
-    if (!userToDelete) return res.status(404).json({ error: "User not found" });
+    
+    // Check if user has admin role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (userRole !== 'admin') {
+      return res.status(403).json({ error: "Forbidden: Only workspace admins can delete users" });
+    }
+    
+    // Check if target user exists and is in this workspace
+    const targetMembership = await WorkspaceMembership.findOne({
+      workspace: req.workspaceId,
+      user: req.params.id,
+      isActive: true
+    }).populate('user');
+    
+    if (!targetMembership) {
+      return res.status(404).json({ error: "User not found in this workspace" });
+    }
+    
     // Prevent admin from deleting themselves
-    if (userToDelete._id.toString() === currentUser._id.toString()) {
-      return res.status(403).json({ error: "Forbidden: Admin cannot delete themselves." });
+    if (req.params.id === req.user._id) {
+      return res.status(403).json({ error: "Forbidden: You cannot delete yourself" });
     }
-    // Allow deletion only if the user is a direct member
-    if (!userToDelete.invitedBy || userToDelete.invitedBy.toString() !== currentUser._id.toString()) {
-      return res.status(403).json({ error: "Forbidden: You can only delete your direct members." });
+    
+    // Check if target user is the workspace owner
+    const workspace = await Workspace.findById(req.workspaceId);
+    if (workspace && workspace.ownerId.toString() === req.params.id) {
+      return res.status(403).json({ error: "Forbidden: Cannot delete workspace owner" });
     }
-    await userToDelete.deleteOne();
-    res.json({ message: "User deleted" });
+    
+    // Remove workspace membership (soft delete)
+    targetMembership.isActive = false;
+    await targetMembership.save();
+    
+    res.json({ message: "User removed from workspace" });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -515,21 +539,21 @@ export const changePassword = async (req: Request, res: Response) => {
   }
 };
 
-// Helper to determine root admin id for a user
-function getRootAdminId(user: any): string {
-  return (user as any).invitedBy ? (user as any).invitedBy.toString() : user._id.toString();
-}
+
 
 // Get workspace maxAgentStepsDefault
 export const getWorkspaceMaxAgentSteps = async (req: Request, res: Response) => {
   try {
-    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
-    const rootAdminId = getRootAdminId(req.user);
-    let ws = await WorkspaceSettings.findOne({ adminId: rootAdminId });
-    if (!ws) {
-      ws = await WorkspaceSettings.create({ adminId: rootAdminId }); // default 50
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    res.json({ maxAgentStepsDefault: ws.maxAgentStepsDefault });
+    
+    const workspace = await Workspace.findById(req.workspaceId);
+    if (!workspace) {
+      return res.status(404).json({ error: "Workspace not found" });
+    }
+    
+    res.json({ maxAgentStepsDefault: workspace.maxAgentStepsDefault });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -538,41 +562,59 @@ export const getWorkspaceMaxAgentSteps = async (req: Request, res: Response) => 
 // Update workspace maxAgentStepsDefault (admin only)
 export const updateWorkspaceMaxAgentSteps = async (req: Request, res: Response) => {
   try {
-    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
-    // Only root admin (no invitedBy) can update
-    if ((req.user as any).invitedBy) {
-      return res.status(403).json({ error: "Only workspace admin can update settings" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
+    // Check if user has admin role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (userRole !== 'admin') {
+      return res.status(403).json({ error: "Only workspace admins can update settings" });
+    }
+    
     const { maxAgentStepsDefault } = req.body;
     if (typeof maxAgentStepsDefault !== 'number' || maxAgentStepsDefault < 50 || maxAgentStepsDefault > 150) {
       return res.status(400).json({ error: "maxAgentStepsDefault must be a number between 50 and 150." });
     }
-    const rootAdminId = req.user._id.toString();
-    const ws = await WorkspaceSettings.findOneAndUpdate(
-      { adminId: rootAdminId },
+    
+    const workspace = await Workspace.findByIdAndUpdate(
+      req.workspaceId,
       { maxAgentStepsDefault },
-      { new: true, upsert: true }
+      { new: true }
     );
-    res.json({ maxAgentStepsDefault: ws.maxAgentStepsDefault });
+    
+    if (!workspace) {
+      return res.status(404).json({ error: "Workspace not found" });
+    }
+    
+    res.json({ maxAgentStepsDefault: workspace.maxAgentStepsDefault });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
 };
 
-// Get workspace admin info
+// Get workspace owner info
 export const getWorkspaceAdmin = async (req: Request, res: Response) => {
   try {
-    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
-    const rootAdminId = getRootAdminId(req.user);
-    const admin = await User.findById(rootAdminId).select('firstName lastName email profilePicture').lean();
-    if (!admin) {
-      return res.status(404).json({ error: "Workspace admin not found" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
+    const workspace = await Workspace.findById(req.workspaceId).populate('ownerId', 'firstName lastName email profilePicture');
+    if (!workspace) {
+      return res.status(404).json({ error: "Workspace not found" });
+    }
+    
+    const owner = workspace.ownerId as any;
+    if (!owner) {
+      return res.status(404).json({ error: "Workspace owner not found" });
+    }
+    
     res.json({
-      firstName: admin.firstName,
-      lastName: admin.lastName,
-      email: admin.email,
-      profilePicture: admin.profilePicture
+      firstName: owner.firstName,
+      lastName: owner.lastName,
+      email: owner.email,
+      profilePicture: owner.profilePicture
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
