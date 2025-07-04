@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireWorkspaceAuth } from '../middleware/auth';
 import { 
   getNotifications, 
   markAllNotificationsAsRead, 
@@ -8,13 +8,13 @@ import {
 
 const router = Router();
 
-// GET /api/notifications - Get all notifications for admin group
-router.get('/', requireAuth, getNotifications);
+// GET /api/notifications - Get all notifications for workspace (requires workspace context)
+router.get('/', requireWorkspaceAuth, getNotifications);
 
-// PUT /api/notifications/mark-all-read - Mark all notifications as read for admin group
-router.put('/mark-all-read', requireAuth, markAllNotificationsAsRead);
+// PUT /api/notifications/mark-all-read - Mark all notifications as read for workspace (requires workspace context)
+router.put('/mark-all-read', requireWorkspaceAuth, markAllNotificationsAsRead);
 
-// DELETE /api/notifications/clear-all - Clear (delete) all notifications for admin group
-router.delete('/clear-all', requireAuth, clearAllNotifications);
+// DELETE /api/notifications/clear-all - Clear (delete) all notifications for workspace (requires workspace context)
+router.delete('/clear-all', requireWorkspaceAuth, clearAllNotifications);
 
 export default router; 
