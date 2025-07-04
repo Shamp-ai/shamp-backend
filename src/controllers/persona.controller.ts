@@ -5,6 +5,11 @@ import { extractPersonasFromFile } from '../services/persona.service';
 import { DicebearService } from '../services/dicebear.service';
 import { CloudinaryService } from '../services/cloudinary.service';
 import { capitalizeName } from "../utils/validation";
+import { 
+  checkWorkspaceAccess,
+  getWorkspacePersonas,
+  getUserWorkspaceRole 
+} from "../utils/permissions";
 
 // Create a new persona
 export const createPersona = async (req: Request, res: Response) => {
@@ -64,43 +69,17 @@ export const createPersona = async (req: Request, res: Response) => {
 // Get all personas (admin and members: all)
 export const getPersonas = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    // const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    // const cacheKey = `personas:${adminId}`;
-    // const cached = cache.get(cacheKey);
-    // if (cached) {
-    //   return res.json(cached);
-    // }
-    const allPersonas = await Persona.find().sort({ createdAt: -1 }).populate('createdBy');
-    const accessiblePersonas = [];
-    for (const persona of allPersonas) {
-      const creator = persona.createdBy as any;
-      let owningAdminId;
-      if (!creator.invitedBy) {
-        owningAdminId = creator._id.toString();
-      } else {
-        owningAdminId = creator.invitedBy.toString();
-      }
-      if (!requestingUser.invitedBy) {
-        // Requester is admin
-        if (requestingUser._id.toString() === owningAdminId) {
-          accessiblePersonas.push(persona);
-        }
-      } else {
-        // Requester is member
-        if (requestingUser.invitedBy.toString() === owningAdminId) {
-          accessiblePersonas.push(persona);
-        }
-      }
-    }
-    // cache.set(cacheKey, accessiblePersonas);
-    res.json(accessiblePersonas);
+    
+    // Get all personas for this workspace
+    const workspacePersonas = await getWorkspacePersonas(req.workspaceId);
+    const sortedPersonas = workspacePersonas.sort((a, b) => 
+      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    
+    res.json(sortedPersonas);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -109,40 +88,21 @@ export const getPersonas = async (req: Request, res: Response) => {
 // Get a single persona by ID (admin and members: any)
 export const getPersona = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    // const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    // const cacheKey = `persona:${adminId}:${req.params.id}`;
-    // const cached = cache.get(cacheKey);
-    // if (cached) {
-    //   return res.json(cached);
-    // }
+    
     const persona = await Persona.findById(req.params.id).populate('createdBy');
     if (!persona) return res.status(404).json({ error: "Persona not found" });
+    
+    // Check if persona creator is in the user's workspace
     const creator = persona.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
-    if (!requestingUser.invitedBy) {
-      // Requester is admin
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      // Requester is member
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    }
-    // cache.set(cacheKey, persona);
+    
     res.json(persona);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -152,30 +112,19 @@ export const getPersona = async (req: Request, res: Response) => {
 // Update a persona (admin and members: any)
 export const updatePersona = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const persona = await Persona.findById(req.params.id).populate('createdBy');
     if (!persona) return res.status(404).json({ error: "Persona not found" });
+    
+    // Check if persona creator is in the user's workspace
     const creator = persona.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     const { name, description, goals, frustrations, traits, background, preferredDevices, gender } = req.body;
     if (name !== undefined) persona.name = name;
@@ -204,30 +153,19 @@ export const updatePersona = async (req: Request, res: Response) => {
 // Delete a persona (admin and members: any)
 export const deletePersona = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const persona = await Persona.findById(req.params.id).populate('createdBy');
     if (!persona) return res.status(404).json({ error: "Persona not found" });
+    
+    // Check if persona creator is in the user's workspace
     const creator = persona.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     // Delete avatar from Cloudinary if exists
     if (persona.avatarUrl) {
@@ -309,35 +247,14 @@ export const uploadPersonaDocument = async (req: Request, res: Response) => {
 // Get total personas count (analytics)
 export const getPersonasCount = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    const allPersonas = await Persona.find().populate('createdBy');
-    let count = 0;
-    for (const persona of allPersonas) {
-      const creator = persona.createdBy as any;
-      let owningAdminId;
-      if (!creator.invitedBy) {
-        owningAdminId = creator._id.toString();
-      } else {
-        owningAdminId = creator.invitedBy.toString();
-      }
-      if (!requestingUser.invitedBy) {
-        // Requester is admin
-        if (requestingUser._id.toString() === owningAdminId) {
-          count++;
-        }
-      } else {
-        // Requester is member
-        if (requestingUser.invitedBy.toString() === owningAdminId) {
-          count++;
-        }
-      }
-    }
+    
+    // Get all personas for this workspace
+    const workspacePersonas = await getWorkspacePersonas(req.workspaceId);
+    const count = workspacePersonas.length;
+    
     res.json({ count });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
