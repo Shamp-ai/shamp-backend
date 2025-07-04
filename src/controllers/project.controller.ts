@@ -150,15 +150,36 @@ export const getProjects = async (req: Request, res: Response) => {
         accessibleProjects.push(projectObj);
       }
     }
-    // Sort projects by most recent lastTestRunAt (descending)
+    // Sort projects by most recent activity (creation, update, or test run)
     accessibleProjects.sort((a, b) => {
-      if (a.lastTestRunAt && b.lastTestRunAt) {
-        return new Date(b.lastTestRunAt).getTime() - new Date(a.lastTestRunAt).getTime();
-      }
-      if (a.lastTestRunAt) return -1;
-      if (b.lastTestRunAt) return 1;
-      // Fallback: sort by _id string comparison
-      return b._id.toString().localeCompare(a._id.toString());
+      // Get the most recent timestamp for each project
+      const getRecentTimestamp = (project: any) => {
+        const timestamps = [];
+        
+        // Add creation timestamp
+        if (project.createdAt) {
+          timestamps.push(new Date(project.createdAt).getTime());
+        }
+        
+        // Add update timestamp (for restored projects)
+        if (project.updatedAt) {
+          timestamps.push(new Date(project.updatedAt).getTime());
+        }
+        
+        // Add last test run timestamp
+        if (project.lastTestRunAt) {
+          timestamps.push(new Date(project.lastTestRunAt).getTime());
+        }
+        
+        // Return the most recent timestamp
+        return Math.max(...timestamps);
+      };
+      
+      const aTimestamp = getRecentTimestamp(a);
+      const bTimestamp = getRecentTimestamp(b);
+      
+      // Sort by most recent timestamp (descending)
+      return bTimestamp - aTimestamp;
     });
     res.json(accessibleProjects);
   } catch (err) {
