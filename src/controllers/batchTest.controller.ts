@@ -35,7 +35,7 @@ export const createBatchTest = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+        return res.status(403).json({ error: 'Forbidden' });
     }
     const batchTest = await BatchTest.create({
       project,
@@ -134,7 +134,7 @@ export const getBatchTestById = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+        return res.status(403).json({ error: 'Forbidden' });
     }
     // Filter out any null entries from the populate match filter and return only testrun ids
     const runsArray = Array.isArray(batchTest.testRuns) ? (batchTest.testRuns as any[]).filter(r => r !== null) : [];
@@ -193,7 +193,7 @@ export const updateBatchTest = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+        return res.status(403).json({ error: 'Forbidden' });
     }
     if (batchPersona !== undefined) batchTest.batchPersona = batchPersona;
     if (test !== undefined) batchTest.test = test;
@@ -228,7 +228,7 @@ export const moveBatchTestToTrash = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+        return res.status(403).json({ error: 'Forbidden' });
     }
     batchTest.trashed = true;
     await batchTest.save();
@@ -288,7 +288,7 @@ export const deleteBatchTest = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+        return res.status(403).json({ error: 'Forbidden' });
     }
     const deleteTestRuns = req.query.deleteTestRuns === 'true';
     if (deleteTestRuns) {
@@ -329,7 +329,7 @@ export const getBatchTestAnalysisHistory = async (req: Request, res: Response) =
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+        return res.status(403).json({ error: 'Forbidden' });
     }
     const analysisHistory = Array.isArray(batchTest.analysis) ? batchTest.analysis : [];
     res.json(analysisHistory);
@@ -483,9 +483,9 @@ export const emptyBatchTestTrash = async (req: Request, res: Response) => {
     if (!req.user || !req.workspaceId) {
       return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
-    
+
     const workspaceBatchTests = await getWorkspaceBatchTests(req.workspaceId);
-    
+
     // Find all trashed batch tests for this workspace
     const trashedBatchTests = workspaceBatchTests.filter(bt => bt.trashed === true);
 
