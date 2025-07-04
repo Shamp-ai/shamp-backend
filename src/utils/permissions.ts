@@ -131,4 +131,26 @@ export async function checkLegacyAdminGroupAccess(requestingUserId: string, reso
     // Requester is member
     return requestingUser.invitedBy.toString() === owningAdminId;
   }
+}
+
+/**
+ * Get all projects that belong to a workspace
+ */
+export async function getWorkspaceProjects(workspaceId: string): Promise<any[]> {
+  const Project = (await import('../models/project.model')).default;
+  
+  // Get all users who are members of this workspace
+  const memberships = await WorkspaceMembership.find({
+    workspace: workspaceId,
+    isActive: true
+  }).populate('user');
+  
+  const userIds = memberships.map(m => (m.user as any)._id);
+  
+  // Get all projects created by users in this workspace
+  const projects = await Project.find({
+    createdBy: { $in: userIds }
+  }).populate('createdBy');
+  
+  return projects;
 } 
