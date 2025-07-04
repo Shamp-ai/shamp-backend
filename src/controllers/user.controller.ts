@@ -186,9 +186,8 @@ export const deleteUser = async (req: Request, res: Response) => {
       return res.status(403).json({ error: "Forbidden: Cannot delete workspace owner" });
     }
     
-    // Remove workspace membership (soft delete)
-    targetMembership.isActive = false;
-    await targetMembership.save();
+    // Remove workspace membership (hard delete)
+    await WorkspaceMembership.findByIdAndDelete(targetMembership._id);
     
     res.json({ message: "User removed from workspace" });
   } catch (err) {
