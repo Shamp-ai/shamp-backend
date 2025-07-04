@@ -208,30 +208,19 @@ export const getProject = async (req: Request, res: Response) => {
 // Update a project (admin and members: any)
 export const updateProject = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const project = await Project.findById(req.params.id).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
+    
+    // Check if project creator is in the user's workspace
     const creator = project.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     let { name, description, url, authCredentials, paymentCredentials } = req.body;
     let urlChanged = false;
@@ -307,30 +296,19 @@ export const updateProject = async (req: Request, res: Response) => {
 // Delete a project (admin and members: any)
 export const deleteProject = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const project = await Project.findById(req.params.id).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
+    
+    // Check if project creator is in the user's workspace
     const creator = project.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     
     const io = req.app.get('io');
@@ -390,30 +368,19 @@ export const deleteProject = async (req: Request, res: Response) => {
 // Move a project to trash (soft delete)
 export const moveProjectToTrash = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const project = await Project.findById(req.params.id).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
+    
+    // Check if project creator is in the user's workspace
     const creator = project.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     project.trashed = true;
     await project.save();
@@ -458,40 +425,14 @@ export const restoreProjectFromTrash = async (req: Request, res: Response) => {
 // Get total projects count (analytics)
 export const getProjectsCount = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    // Find all projects accessible to this user (same logic as getProjects)
-    const allProjects = await Project.find().populate('createdBy');
-    let count = 0;
-    for (const project of allProjects) {
-      const creator = project.createdBy as any;
-      let owningAdminId;
-      if (!creator.invitedBy) {
-        owningAdminId = creator._id.toString();
-      } else {
-        owningAdminId = creator.invitedBy.toString();
-      }
-      let isAccessible = false;
-      if (!requestingUser.invitedBy) {
-        // Requester is admin
-        if (requestingUser._id.toString() === owningAdminId) {
-          isAccessible = true;
-        }
-      } else {
-        // Requester is member
-        if (requestingUser.invitedBy.toString() === owningAdminId) {
-          isAccessible = true;
-        }
-      }
-      if (isAccessible && project.trashed !== true) {
-        count++;
-      }
-    }
+    
+    // Get all projects for this workspace
+    const workspaceProjects = await getWorkspaceProjects(req.workspaceId);
+    const count = workspaceProjects.filter(project => project.trashed !== true).length;
+    
     res.json({ count });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -501,66 +442,30 @@ export const getProjectsCount = async (req: Request, res: Response) => {
 // Get trashed projects (admin and members: all)
 export const getTrashedProjects = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    const allProjects = await Project.find().populate('createdBy');
-    const trashedProjects = [];
-    for (const project of allProjects) {
-      const creator = project.createdBy as any;
-      let owningAdminId;
-      if (!creator.invitedBy) {
-        owningAdminId = creator._id.toString();
-      } else {
-        owningAdminId = creator.invitedBy.toString();
-      }
-      let isAccessible = false;
-      if (!requestingUser.invitedBy) {
-        // Requester is admin
-        if (requestingUser._id.toString() === owningAdminId) {
-          isAccessible = true;
-        }
-      } else {
-        // Requester is member
-        if (requestingUser.invitedBy.toString() === owningAdminId) {
-          isAccessible = true;
-        }
-      }
-      if (isAccessible && project.trashed === true) {
-        trashedProjects.push(project);
-      }
-    }
+    
+    // Get all projects for this workspace
+    const workspaceProjects = await getWorkspaceProjects(req.workspaceId);
+    const trashedProjects = workspaceProjects.filter(project => project.trashed === true);
+    
     res.json(trashedProjects);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
 };
 
-// Empty trash - permanently delete all trashed projects for the user's admin group
+// Empty trash - permanently delete all trashed projects for the user's workspace
 export const emptyProjectTrash = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-
-    // Fetch only projects that ARE trashed and belong to this admin group
-    const trashedProjects = await Project.find({ trashed: true }).populate('createdBy');
-
-    const accessible = trashedProjects.filter(project => {
-      const creator = project.createdBy as any;
-      const owningAdminId = creator.invitedBy ? creator.invitedBy.toString() : creator._id.toString();
-      return (!requestingUser.invitedBy && requestingUser._id.toString() === owningAdminId) ||
-             (requestingUser.invitedBy && requestingUser.invitedBy.toString() === owningAdminId);
-    });
+    
+    // Get all projects for this workspace that are trashed
+    const workspaceProjects = await getWorkspaceProjects(req.workspaceId);
+    const accessible = workspaceProjects.filter(project => project.trashed === true);
 
     const deleteTests = req.query.deleteTests === 'true';
     let deletedCount = 0;
@@ -629,30 +534,19 @@ export const emptyProjectTrash = async (req: Request, res: Response) => {
 // Get all tests for a project
 export const getProjectTests = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
+    
     const project = await Project.findById(req.params.projectId).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
+    
+    // Check if project creator is in the user's workspace
     const creator = project.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     const tests = await Test.find({ project: req.params.projectId, trashed: { $ne: true } });
     res.json(tests);
@@ -664,30 +558,19 @@ export const getProjectTests = async (req: Request, res: Response) => {
 // Get all testruns for a project
 export const getProjectTestruns = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
+    
     const project = await Project.findById(req.params.projectId).populate('createdBy');
     if (!project) return res.status(404).json({ error: "Project not found" });
+    
+    // Check if project creator is in the user's workspace
     const creator = project.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
 
     // Get all tests for this project (non-trashed)
