@@ -68,10 +68,10 @@ export const createProject = async (req: Request, res: Response) => {
     const projectObj = project.toObject();
     projectObj.authCredentials = undefined;
     projectObj.paymentCredentials = undefined;
-    // Emit Socket.IO event for real-time updates
+    // Emit Socket.IO event for real-time updates with workspace context
     const io = req.app.get('io');
     if (io) {
-      io.emit('project:created', projectObj);
+      io.emit('project:created', { ...projectObj, workspace: req.workspaceId });
     }
     res.status(201).json(projectObj);
   } catch (err) {
@@ -92,20 +92,10 @@ export const getProjects = async (req: Request, res: Response) => {
       return res.status(403).json({ error: "Access denied to this workspace" });
     }
     
-    let projects;
-    
-    if (userRole === 'admin') {
-      // Admins can see all projects created in their workspace
-      projects = await Project.find({ 
-        workspace: req.workspaceId 
-      }).populate('createdBy');
-    } else {
-      // Members can only see projects they created themselves in this workspace
-      projects = await Project.find({ 
-        createdBy: req.user._id,
-        workspace: req.workspaceId 
-      }).populate('createdBy');
-    }
+    // Both admins and members can see all projects created in the workspace
+    const projects = await Project.find({ 
+      workspace: req.workspaceId 
+    }).populate('createdBy');
     
     const accessibleProjects = [];
     
@@ -197,10 +187,7 @@ export const getProject = async (req: Request, res: Response) => {
       return res.status(403).json({ error: "Access denied to this workspace" });
     }
     
-    // Members can only see projects they created themselves
-    if (userRole === 'member' && project.createdBy.toString() !== req.user._id) {
-      return res.status(403).json({ error: 'Forbidden' });
-    }
+    // Both admins and members can view any project in the workspace
     
     // Decrypt credentials before returning
     const projectObj = project.toObject();
@@ -320,10 +307,10 @@ export const updateProject = async (req: Request, res: Response) => {
     const projectObj = project.toObject();
     projectObj.authCredentials = undefined;
     projectObj.paymentCredentials = undefined;
-    // Emit Socket.IO event for real-time updates
+    // Emit Socket.IO event for real-time updates with workspace context
     const io = req.app.get('io');
     if (io) {
-      io.emit('project:updated', projectObj);
+      io.emit('project:updated', { ...projectObj, workspace: req.workspaceId });
     }
     res.json(projectObj);
   } catch (err) {
@@ -375,12 +362,12 @@ export const deleteProject = async (req: Request, res: Response) => {
           await Artifact.deleteMany({ testRun: testRun._id });
           await testRun.deleteOne();
           if (io) {
-            io.emit('testRun:deleted', { _id: testRun._id });
+            io.emit('testRun:deleted', { _id: testRun._id, workspace: req.workspaceId });
           }
         }
         await test.deleteOne();
         if (io) {
-          io.emit('test:deleted', { _id: test._id });
+          io.emit('test:deleted', { _id: test._id, workspace: req.workspaceId });
         }
       }
     }
@@ -401,9 +388,9 @@ export const deleteProject = async (req: Request, res: Response) => {
     }
 
     await project.deleteOne();
-    // Emit Socket.IO event for real-time updates
+    // Emit Socket.IO event for real-time updates with workspace context
     if (io) {
-      io.emit('project:deleted', { _id: req.params.id });
+      io.emit('project:deleted', { _id: req.params.id, workspace: req.workspaceId });
     }
     res.json({ message: "Project deleted" });
   } catch (err) {
@@ -439,10 +426,10 @@ export const moveProjectToTrash = async (req: Request, res: Response) => {
     
     project.trashed = true;
     await project.save();
-    // Emit Socket.IO event for real-time updates
+    // Emit Socket.IO event for real-time updates with workspace context
     const io = req.app.get('io');
     if (io) {
-      io.emit('project:trashed', project.toObject());
+      io.emit('project:trashed', { ...project.toObject(), workspace: req.workspaceId });
     }
     res.json({ message: "Project moved to trash", project });
   } catch (err) {
@@ -479,9 +466,9 @@ export const restoreProjectFromTrash = async (req: Request, res: Response) => {
     project.trashed = false;
     await project.save();
     
-    // Emit event
+    // Emit event with workspace context
     const io = req.app.get('io');
-    if (io) io.emit('project:updated', project.toObject());
+    if (io) io.emit('project:updated', { ...project.toObject(), workspace: req.workspaceId });
     
     res.json({ message: 'Project restored', project });
   } catch (err) {
@@ -502,22 +489,11 @@ export const getProjectsCount = async (req: Request, res: Response) => {
       return res.status(403).json({ error: "Access denied to this workspace" });
     }
     
-    let count;
-    
-    if (userRole === 'admin') {
-      // Admins can see count of all projects in their workspace
-      count = await Project.countDocuments({ 
-        workspace: req.workspaceId,
-        trashed: { $ne: true }
-      });
-    } else {
-      // Members can only see count of projects they created themselves in this workspace
-      count = await Project.countDocuments({ 
-        createdBy: req.user._id,
-        workspace: req.workspaceId,
-        trashed: { $ne: true }
-      });
-    }
+    // Both admins and members can see count of all projects in the workspace
+    const count = await Project.countDocuments({ 
+      workspace: req.workspaceId,
+      trashed: { $ne: true }
+    });
     
     res.json({ count });
   } catch (err) {
@@ -538,22 +514,11 @@ export const getTrashedProjects = async (req: Request, res: Response) => {
       return res.status(403).json({ error: "Access denied to this workspace" });
     }
     
-    let trashedProjects;
-    
-    if (userRole === 'admin') {
-      // Admins can see all trashed projects created in their workspace
-      trashedProjects = await Project.find({ 
-        workspace: req.workspaceId,
-        trashed: true 
-      }).populate('createdBy');
-    } else {
-      // Members can only see trashed projects they created themselves in this workspace
-      trashedProjects = await Project.find({ 
-        createdBy: req.user._id,
-        workspace: req.workspaceId,
-        trashed: true 
-      }).populate('createdBy');
-    }
+    // Both admins and members can see all trashed projects created in the workspace
+    const trashedProjects = await Project.find({ 
+      workspace: req.workspaceId,
+      trashed: true 
+    }).populate('createdBy');
     
     res.json(trashedProjects);
   } catch (err) {
@@ -611,12 +576,12 @@ export const emptyProjectTrash = async (req: Request, res: Response) => {
             await Artifact.deleteMany({ testRun: testRun._id });
             await testRun.deleteOne();
             if (io) {
-              io.emit('testRun:deleted', { _id: testRun._id });
+              io.emit('testRun:deleted', { _id: testRun._id, workspace: req.workspaceId });
             }
           }
           await test.deleteOne();
           if (io) {
-            io.emit('test:deleted', { _id: test._id });
+            io.emit('test:deleted', { _id: test._id, workspace: req.workspaceId });
           }
         }
       }
@@ -640,13 +605,13 @@ export const emptyProjectTrash = async (req: Request, res: Response) => {
       deletedCount++;
       
       if (io) {
-        io.emit('project:deleted', { _id: project._id });
+        io.emit('project:deleted', { _id: project._id, workspace: req.workspaceId });
       }
     }
 
-    // Emit Socket.IO event for real-time updates
+    // Emit Socket.IO event for real-time updates with workspace context
     if (io) {
-      io.emit('project:trashEmptied', { deletedCount });
+      io.emit('project:trashEmptied', { deletedCount, workspace: req.workspaceId });
     }
 
     res.json({ message: `${deletedCount} projects permanently deleted from trash`, deletedCount });
@@ -676,10 +641,7 @@ export const getProjectTests = async (req: Request, res: Response) => {
       return res.status(403).json({ error: "Access denied to this workspace" });
     }
     
-    // Members can only see tests for projects they created themselves
-    if (userRole === 'member' && project.createdBy.toString() !== req.user._id) {
-      return res.status(403).json({ error: 'Forbidden' });
-    }
+    // Both admins and members can view tests for any project in the workspace
     
     const tests = await Test.find({ project: req.params.projectId, trashed: { $ne: true } });
     res.json(tests);
@@ -709,10 +671,7 @@ export const getProjectTestruns = async (req: Request, res: Response) => {
       return res.status(403).json({ error: "Access denied to this workspace" });
     }
     
-    // Members can only see test runs for projects they created themselves
-    if (userRole === 'member' && project.createdBy.toString() !== req.user._id) {
-      return res.status(403).json({ error: 'Forbidden' });
-    }
+    // Both admins and members can view test runs for any project in the workspace
 
     // Get all tests for this project (non-trashed)
     const tests = await Test.find({ project: req.params.projectId, trashed: { $ne: true } }).select('_id');
