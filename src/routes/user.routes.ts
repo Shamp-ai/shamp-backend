@@ -38,6 +38,13 @@ router.get("/verify-email", verifyEmail);
 router.post("/login", emailLogin);
 router.get("/", requireWorkspaceAuth, getUsers); // Requires workspace context
 router.get("/me", requireAuth, getCurrentUser);
+
+// Workspace settings routes (all require workspace context)
+router.get("/workspace/max-agent-steps", requireWorkspaceAuth, getWorkspaceMaxAgentSteps);
+router.put("/workspace", requireWorkspaceAuth, updateWorkspace);
+router.get("/workspace/admin", requireWorkspaceAuth, getWorkspaceAdmin);
+
+// Generic user routes
 router.put("/:id", requireAuth, updateUser);
 router.delete("/:id", requireWorkspaceAuth, deleteUser); // Requires workspace context
 router.post("/invite", requireWorkspaceAuth, inviteUser); // Now requires workspace context
@@ -51,10 +58,5 @@ router.get("/auth/google/callback", handleGoogleCallback);
 // Password helpers
 router.get("/me/has-password", requireAuth, hasPassword);
 router.post("/change-password", requireAuth, changePassword);
-
-// Workspace settings routes (all require workspace context)
-router.get("/workspace/max-agent-steps", requireWorkspaceAuth, getWorkspaceMaxAgentSteps);
-router.put("/workspace", requireWorkspaceAuth, updateWorkspace);
-router.get("/workspace/admin", requireWorkspaceAuth, getWorkspaceAdmin);
 
 export default router; 

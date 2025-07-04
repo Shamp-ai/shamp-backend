@@ -786,38 +786,19 @@ export const getWorkspaceMaxAgentSteps = async (req: Request, res: Response) => 
 // Update workspace settings (admin only)
 export const updateWorkspace = async (req: Request, res: Response) => {
   try {
-    console.log('=== updateWorkspace Debug ===');
-    console.log('User ID:', req.user?._id);
-    console.log('Workspace ID:', req.workspaceId);
-    console.log('Request body:', req.body);
-    
     if (!req.user || !req.workspaceId) {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
     
     // Check if user has admin role in this workspace
     const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
-    console.log('User role from getUserWorkspaceRole:', userRole);
-    
-    // Check workspace ownership
-    const workspaceForOwnerCheck = await Workspace.findById(req.workspaceId);
-    console.log('Workspace owner ID:', workspaceForOwnerCheck?.ownerId?.toString());
-    console.log('Is user the workspace owner?', workspaceForOwnerCheck?.ownerId?.toString() === req.user._id);
-    
-    // Check existing membership
-    const existingMembership = await WorkspaceMembership.findOne({
-      workspace: req.workspaceId,
-      user: req.user._id
-    });
-    console.log('Existing membership:', existingMembership);
     
     if (userRole !== 'admin') {
       // Check if user is the workspace owner but doesn't have admin membership
+      const workspaceForOwnerCheck = await Workspace.findById(req.workspaceId);
       if (workspaceForOwnerCheck && workspaceForOwnerCheck.ownerId.toString() === req.user._id) {
-        console.log('User is workspace owner but missing admin membership. Creating/updating it...');
-        
         // Create or update workspace membership for owner
-        const updatedMembership = await WorkspaceMembership.findOneAndUpdate(
+        await WorkspaceMembership.findOneAndUpdate(
           { workspace: req.workspaceId, user: req.user._id },
           {
             workspace: req.workspaceId,
@@ -828,9 +809,7 @@ export const updateWorkspace = async (req: Request, res: Response) => {
           },
           { upsert: true, new: true }
         );
-        console.log('Updated/created membership:', updatedMembership);
       } else {
-        console.log('User is not workspace owner and does not have admin role. Denying access.');
         return res.status(403).json({ error: "Only workspace admins can update workspace settings" });
       }
     }
@@ -872,8 +851,6 @@ export const updateWorkspace = async (req: Request, res: Response) => {
       return res.status(400).json({ error: "At least one field (name, description, maxAgentStepsDefault) must be provided" });
     }
     
-    console.log('Update data:', updateData);
-    
     const workspace = await Workspace.findByIdAndUpdate(
       req.workspaceId,
       updateData,
@@ -884,8 +861,6 @@ export const updateWorkspace = async (req: Request, res: Response) => {
       return res.status(404).json({ error: "Workspace not found" });
     }
     
-    console.log('Workspace updated successfully:', workspace);
-    
     res.json({
       _id: workspace._id,
       name: workspace.name,
@@ -894,7 +869,6 @@ export const updateWorkspace = async (req: Request, res: Response) => {
       ownerId: workspace.ownerId
     });
   } catch (err) {
-    console.error('updateWorkspace error:', err);
     res.status(500).json({ error: (err as Error).message });
   }
 };
