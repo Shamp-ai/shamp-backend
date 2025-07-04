@@ -350,9 +350,9 @@ export const inviteUser = async (req: Request, res: Response) => {
       });
     } else {
       // New user - send account creation email
-      const inviteUrl = `${process.env.FRONTEND_URL}/accept-invite?token=${token}`;
-      await sendEmail({
-        to: email,
+    const inviteUrl = `${process.env.FRONTEND_URL}/accept-invite?token=${token}`;
+    await sendEmail({
+      to: email,
         subject: `${inviterName} invited you to join ${workspaceName}!`,
         html: `
           <p><strong>${inviterName}</strong> has invited you to join <strong>${workspaceName}</strong>.</p>
@@ -449,20 +449,20 @@ export const acceptInvite = async (req: Request, res: Response) => {
         return res.status(400).json({ error: "First and last name cannot be empty." });
       }
       
-      // Hash the password
-      const hashedPassword = await bcrypt.hash(password, 10);
+    // Hash the password
+    const hashedPassword = await bcrypt.hash(password, 10);
       
       // Create new user (without deprecated invitedBy field)
-      const user = await User.create({
-        firstName,
-        lastName,
+    const user = await User.create({
+      firstName,
+      lastName,
         email,
-        password: hashedPassword,
-        profilePicture,
-        provider: 'email',
+      password: hashedPassword,
+      profilePicture,
+      provider: 'email',
         role: 'admin', // Their default role for their own workspace
-        emailVerified: true,
-      });
+      emailVerified: true,
+    });
       
       // Create workspace membership for the new user
       await WorkspaceMembership.create({
@@ -474,11 +474,11 @@ export const acceptInvite = async (req: Request, res: Response) => {
       });
       
       // Issue JWT for login
-      const jwtToken = jwt.sign(
-        { userId: user._id, email: user.email, role: user.role },
-        process.env.JWT_SECRET!,
-        { expiresIn: '1d' }
-      );
+    const jwtToken = jwt.sign(
+      { userId: user._id, email: user.email, role: user.role },
+      process.env.JWT_SECRET!,
+      { expiresIn: '1d' }
+    );
       
       return res.status(201).json({ 
         user, 
@@ -822,7 +822,7 @@ export const updateWorkspace = async (req: Request, res: Response) => {
     }
     
     if (maxAgentStepsDefault !== undefined) {
-      if (typeof maxAgentStepsDefault !== 'number' || maxAgentStepsDefault < 50 || maxAgentStepsDefault > 150) {
+    if (typeof maxAgentStepsDefault !== 'number' || maxAgentStepsDefault < 50 || maxAgentStepsDefault > 150) {
         return res.status(400).json({ error: "maxAgentStepsDefault must be a number between 50 and 150" });
       }
       updateData.maxAgentStepsDefault = maxAgentStepsDefault;
