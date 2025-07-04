@@ -33,12 +33,12 @@ router.post("/reset-password", resetPassword);
 // Email verification
 router.get("/verify-email", verifyEmail);
 
-// TODO: Add authentication middleware
+// Authentication and user management routes
 router.post("/login", emailLogin);
-router.get("/", requireAuth, getUsers);
+router.get("/", requireWorkspaceAuth, getUsers); // Requires workspace context
 router.get("/me", requireAuth, getCurrentUser);
 router.put("/:id", requireAuth, updateUser);
-router.delete("/:id", requireAuth, deleteUser);
+router.delete("/:id", requireWorkspaceAuth, deleteUser); // Requires workspace context
 router.post("/invite", requireAuth, inviteUser);
 router.post("/accept-invite", acceptInvite);
 
@@ -50,9 +50,9 @@ router.get("/auth/google/callback", handleGoogleCallback);
 router.get("/me/has-password", requireAuth, hasPassword);
 router.post("/change-password", requireAuth, changePassword);
 
-// Workspace settings routes
-router.get("/workspace/max-agent-steps", requireAuth, getWorkspaceMaxAgentSteps);
-router.put("/workspace/max-agent-steps", requireAuth, updateWorkspaceMaxAgentSteps);
-router.get("/workspace/admin", requireAuth, getWorkspaceAdmin);
+// Workspace settings routes (all require workspace context)
+router.get("/workspace/max-agent-steps", requireWorkspaceAuth, getWorkspaceMaxAgentSteps);
+router.put("/workspace/max-agent-steps", requireWorkspaceAuth, updateWorkspaceMaxAgentSteps);
+router.get("/workspace/admin", requireWorkspaceAuth, getWorkspaceAdmin);
 
 export default router; 

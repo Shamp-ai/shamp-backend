@@ -7,6 +7,11 @@ import TestRun from '../models/testrun.model';
 import { ScreenshotOneService } from '../services/screenshotone.service';
 import { CloudinaryService } from '../services/cloudinary.service';
 import { validateUrl, capitalizeName } from '../utils/validation';
+import { 
+  checkWorkspaceAccess,
+  getWorkspaceProjects,
+  getUserWorkspaceRole 
+} from "../utils/permissions";
 
 function isEncrypted(val: string) {
   return typeof val === 'string' && val.split(':').length === 3;
@@ -76,36 +81,16 @@ export const createProject = async (req: Request, res: Response) => {
 // Get all projects (admin and members: all)
 export const getProjects = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    const allProjects = await Project.find().populate('createdBy');
+    
+    // Get all projects for this workspace
+    const workspaceProjects = await getWorkspaceProjects(req.workspaceId);
     const accessibleProjects = [];
-    for (const project of allProjects) {
-      const creator = project.createdBy as any;
-      let owningAdminId;
-      if (!creator.invitedBy) {
-        owningAdminId = creator._id.toString();
-      } else {
-        owningAdminId = creator.invitedBy.toString();
-      }
-      let isAccessible = false;
-      if (!requestingUser.invitedBy) {
-        // Requester is admin
-        if (requestingUser._id.toString() === owningAdminId) {
-          isAccessible = true;
-        }
-      } else {
-        // Requester is member
-        if (requestingUser.invitedBy.toString() === owningAdminId) {
-          isAccessible = true;
-        }
-      }
-      if (isAccessible && project.trashed !== true) {
+    
+    for (const project of workspaceProjects) {
+      if (project.trashed !== true) {
         // Count tests and test runs for this project
         const tests = await Test.find({ project: project._id }).select('_id');
         const testsCount = tests.length;
