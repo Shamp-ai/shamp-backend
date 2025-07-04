@@ -783,8 +783,8 @@ export const getWorkspaceMaxAgentSteps = async (req: Request, res: Response) => 
   }
 };
 
-// Update workspace maxAgentStepsDefault (admin only)
-export const updateWorkspaceMaxAgentSteps = async (req: Request, res: Response) => {
+// Update workspace settings (admin only)
+export const updateWorkspace = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.workspaceId) {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
@@ -793,25 +793,63 @@ export const updateWorkspaceMaxAgentSteps = async (req: Request, res: Response) 
     // Check if user has admin role in this workspace
     const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
     if (userRole !== 'admin') {
-      return res.status(403).json({ error: "Only workspace admins can update settings" });
+      return res.status(403).json({ error: "Only workspace admins can update workspace settings" });
     }
     
-    const { maxAgentStepsDefault } = req.body;
-    if (typeof maxAgentStepsDefault !== 'number' || maxAgentStepsDefault < 50 || maxAgentStepsDefault > 150) {
-      return res.status(400).json({ error: "maxAgentStepsDefault must be a number between 50 and 150." });
+    const { name, description, maxAgentStepsDefault } = req.body;
+    
+    // Validation
+    const updateData: any = {};
+    
+    if (name !== undefined) {
+      if (typeof name !== 'string' || name.trim().length === 0) {
+        return res.status(400).json({ error: "Workspace name must be a non-empty string" });
+      }
+      if (name.trim().length > 100) {
+        return res.status(400).json({ error: "Workspace name must be less than 100 characters" });
+      }
+      updateData.name = name.trim();
+    }
+    
+    if (description !== undefined) {
+      if (typeof description !== 'string') {
+        return res.status(400).json({ error: "Description must be a string" });
+      }
+      if (description.length > 500) {
+        return res.status(400).json({ error: "Description must be less than 500 characters" });
+      }
+      updateData.description = description.trim();
+    }
+    
+    if (maxAgentStepsDefault !== undefined) {
+      if (typeof maxAgentStepsDefault !== 'number' || maxAgentStepsDefault < 50 || maxAgentStepsDefault > 150) {
+        return res.status(400).json({ error: "maxAgentStepsDefault must be a number between 50 and 150" });
+      }
+      updateData.maxAgentStepsDefault = maxAgentStepsDefault;
+    }
+    
+    // Check if there's anything to update
+    if (Object.keys(updateData).length === 0) {
+      return res.status(400).json({ error: "At least one field (name, description, maxAgentStepsDefault) must be provided" });
     }
     
     const workspace = await Workspace.findByIdAndUpdate(
       req.workspaceId,
-      { maxAgentStepsDefault },
-      { new: true }
+      updateData,
+      { new: true, runValidators: true }
     );
     
     if (!workspace) {
       return res.status(404).json({ error: "Workspace not found" });
     }
     
-    res.json({ maxAgentStepsDefault: workspace.maxAgentStepsDefault });
+    res.json({
+      _id: workspace._id,
+      name: workspace.name,
+      description: workspace.description,
+      maxAgentStepsDefault: workspace.maxAgentStepsDefault,
+      ownerId: workspace.ownerId
+    });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
