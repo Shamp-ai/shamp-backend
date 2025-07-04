@@ -206,8 +206,8 @@ export const startTestRun = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
-    }
+        return res.status(403).json({ error: 'Forbidden' });
+      }
     
     const io = req.app.get('io');
     const testRun = await runBrowserUseTestRunCore({ testId, userId: req.user._id, io });
@@ -418,21 +418,21 @@ async function finalizeTestRun(
                               contextConfusion.length > 0;
           
           if (hasAnyIssues) {
-            const createdIssue = await RunIssues.create({
-              testRun: testRun._id,
-              test: testRun.test,
-              testName: test && typeof test === 'object' && 'name' in test ? (test as any).name : undefined,
-              persona: testRun.persona,
-              personaName: persona && persona.name ? persona.name : undefined,
+          const createdIssue = await RunIssues.create({
+            testRun: testRun._id,
+            test: testRun.test,
+            testName: test && typeof test === 'object' && 'name' in test ? (test as any).name : undefined,
+            persona: testRun.persona,
+            personaName: persona && persona.name ? persona.name : undefined,
               uiIssues,
               accessibilityIssues,
               copyIssues,
               interactionIssues,
               contextConfusion,
-            });
-            // Emit socket event for newly created issues document
-            if (io && createdIssue) {
-              io.emit('issue:created', createdIssue);
+          });
+          // Emit socket event for newly created issues document
+          if (io && createdIssue) {
+            io.emit('issue:created', createdIssue);
             }
           }
         } catch (dupErr: any) {
@@ -604,7 +604,7 @@ export const chatWithAgent = async (req: Request, res: Response) => {
       const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
       
       if (!hasAccess) {
-        return res.status(403).json({ error: 'Forbidden' });
+          return res.status(403).json({ error: 'Forbidden' });
       }
     } else {
       // Chat about the whole test (aggregate)
@@ -625,7 +625,7 @@ export const chatWithAgent = async (req: Request, res: Response) => {
       const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
       
       if (!hasAccess) {
-        return res.status(403).json({ error: 'Forbidden' });
+          return res.status(403).json({ error: 'Forbidden' });
       }
     }
 
@@ -973,8 +973,8 @@ export const getChatHistory = async (req: Request, res: Response) => {
     const creator = (test as any).createdBy;
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
-    }
+        return res.status(403).json({ error: 'Forbidden' });
+      }
     
     const messages = await getChatHistoryService({
       testId: testId as string,
@@ -1224,7 +1224,7 @@ export const getTrashedTestRuns = async (req: Request, res: Response) => {
     const testRuns = await TestRun.find({ 
       test: { $in: testIds },
       trashed: true 
-    })
+      })
       .populate({ path: "persona", select: "name avatarUrl" })
       .populate("artifacts");
 

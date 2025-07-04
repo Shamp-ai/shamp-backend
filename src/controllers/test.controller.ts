@@ -87,7 +87,7 @@ export const updateTest = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+        return res.status(403).json({ error: 'Forbidden' });
     }
     const { name, description, project, persona, browserViewportWidth, browserViewportHeight } = req.body;
 
@@ -239,7 +239,7 @@ export const getTest = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+        return res.status(403).json({ error: 'Forbidden' });
     }
     // Compute run counts
     const [successfulRuns, failedRuns, totalRuns] = await Promise.all([
@@ -297,7 +297,7 @@ export const moveTestToTrash = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+        return res.status(403).json({ error: 'Forbidden' });
     }
     test.trashed = true;
     await test.save();
@@ -450,8 +450,8 @@ export const getTestAnalysisHistory = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
-    }
+        return res.status(403).json({ error: 'Forbidden' });
+      }
     
     const analysisHistory = Array.isArray(test.analysis) ? test.analysis : [];
     res.json(analysisHistory);
@@ -682,7 +682,7 @@ export const getTestRunsForTest = async (req: Request, res: Response) => {
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
     if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+        return res.status(403).json({ error: 'Forbidden' });
     }
     // Find all non-trashed testruns for this test
     const testruns = await TestRun.find({ test: id, trashed: { $ne: true } })
