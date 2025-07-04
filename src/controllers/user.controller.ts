@@ -973,4 +973,112 @@ export const joinWorkspaceViaInvite = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+// Seamless join workspace - handles authentication automatically
+export const seamlessJoinWorkspace = async (req: Request, res: Response) => {
+  try {
+    const { token } = req.body;
+    if (!token) {
+      return res.status(400).json({ error: "Invite token is required." });
+    }
+    
+    // Verify invite token
+    let payload: any;
+    try {
+      payload = jwt.verify(token, INVITE_SECRET);
+    } catch {
+      return res.status(400).json({ error: "Invalid or expired invite token." });
+    }
+
+    // Extract data from token
+    const { workspaceId, inviterId, email } = payload;
+    if (!workspaceId || !inviterId || !email) {
+      return res.status(400).json({ error: "Invalid invite token format." });
+    }
+    
+    // Find user by email from the invite token
+    let user = await User.findOne({ email });
+    if (!user) {
+      return res.status(404).json({ error: "User not found. Please create an account first." });
+    }
+
+    // Check if workspace exists
+    const workspace = await Workspace.findById(workspaceId);
+    if (!workspace) {
+      return res.status(400).json({ error: "Workspace not found." });
+    }
+    
+    // Check if user is already a member of this workspace
+    const existingMembership = await WorkspaceMembership.findOne({
+      workspace: workspaceId,
+      user: user._id,
+      isActive: true
+    });
+    
+    if (existingMembership) {
+      // User is already a member, just return auth token and workspace info
+      const authToken = jwt.sign(
+        { userId: user._id, email: user.email, role: user.role },
+        process.env.JWT_SECRET!,
+        { expiresIn: '1d' }
+      );
+      
+      // Get inviter info
+      const inviter = await User.findById(inviterId).select('firstName lastName email');
+      const inviterName = inviter ? `${inviter.firstName || ''} ${inviter.lastName || ''}`.trim() || inviter.email : undefined;
+      
+      return res.json({ 
+        message: "You are already a member of this workspace!",
+        workspaceName: workspace.name,
+        inviterName,
+        token: authToken,
+        user: {
+          _id: user._id,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          email: user.email,
+          profilePicture: user.profilePicture,
+          role: user.role
+        }
+      });
+    }
+    
+    // Create workspace membership
+    await WorkspaceMembership.create({
+      workspace: workspaceId,
+      user: user._id,
+      role: 'member',
+      isActive: true,
+      joinedAt: new Date()
+    });
+
+    // Generate auth token for the user
+    const authToken = jwt.sign(
+      { userId: user._id, email: user.email, role: user.role },
+      process.env.JWT_SECRET!,
+      { expiresIn: '1d' }
+    );
+
+    // Fetch inviter to include their name in the response
+    const inviter = await User.findById(inviterId).select('firstName lastName email');
+    const inviterName = inviter ? `${inviter.firstName || ''} ${inviter.lastName || ''}`.trim() || inviter.email : undefined;
+    
+    res.json({ 
+      message: "Successfully joined workspace!",
+      workspaceName: workspace.name,
+      inviterName,
+      token: authToken,
+      user: {
+        _id: user._id,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        email: user.email,
+        profilePicture: user.profilePicture,
+        role: user.role
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 

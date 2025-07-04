@@ -9,6 +9,7 @@ import {
   inviteUser,
   acceptInvite,
   joinWorkspaceViaInvite,
+  seamlessJoinWorkspace,
   startGoogleAuth,
   handleGoogleCallback,
   requestPasswordReset,
@@ -50,6 +51,7 @@ router.delete("/:id", requireWorkspaceAuth, deleteUser); // Requires workspace c
 router.post("/invite", requireWorkspaceAuth, inviteUser); // Now requires workspace context
 router.post("/accept-invite", acceptInvite);
 router.post("/join-workspace", requireAuth, joinWorkspaceViaInvite); // For existing users to join workspaces
+router.post("/seamless-join-workspace", seamlessJoinWorkspace); // No auth required - handles it internally
 
 // Google OAuth routes
 router.get("/auth/google", startGoogleAuth);
