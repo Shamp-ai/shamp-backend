@@ -9,17 +9,17 @@ import {
   uploadPersonaDocument,
   getPersonasCount
 } from "../controllers/persona.controller";
-import { requireAuth, requireWorkspaceAuth } from "../middleware/auth";
+import { requireWorkspaceAuth } from "../middleware/auth";
 
 const router = Router();
 const upload = multer();
 
 // Get total personas count (analytics - requires workspace context)
 router.get("/count", requireWorkspaceAuth, getPersonasCount);
-// Upload persona document (PDF, DOCX, CSV)
-router.post("/upload-doc", requireAuth, upload.single('file'), uploadPersonaDocument);
-// Create a new persona
-router.post("/", requireAuth, createPersona);
+// Upload persona document (PDF, DOCX, CSV) - requires workspace context
+router.post("/upload-doc", requireWorkspaceAuth, upload.single('file'), uploadPersonaDocument);
+// Create a new persona - requires workspace context
+router.post("/", requireWorkspaceAuth, createPersona);
 // Get all personas (requires workspace context)
 router.get("/", requireWorkspaceAuth, getPersonas);
 // Get a single persona by ID (requires workspace context)

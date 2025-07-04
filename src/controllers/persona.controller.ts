@@ -20,12 +20,6 @@ export const createPersona = async (req: Request, res: Response) => {
     if (!req.user || !req.workspaceId) {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    // Invalidate cache for this admin group (REMOVED)
-    // const requestingUser = await User.findById(req.user._id);
-    // if (requestingUser) {
-    //   const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    //   cache.del(`personas:${adminId}`);
-    // }
 
     // 1. Generate avatar SVG with DiceBear
     const personaData = { name: capitalizedName, gender, traits, background, description, goals, frustrations, preferredDevices };
@@ -134,9 +128,6 @@ export const updatePersona = async (req: Request, res: Response) => {
     if (preferredDevices !== undefined) persona.preferredDevices = preferredDevices;
     if (gender !== undefined) persona.gender = gender;
     await persona.save();
-    // Invalidate cache for this admin group and this persona (REMOVED)
-    // cache.del(`personas:${owningAdminId}`);
-    // cache.del(`persona:${owningAdminId}:${req.params.id}`);
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
@@ -180,9 +171,6 @@ export const deletePersona = async (req: Request, res: Response) => {
       }
     }
     await persona.deleteOne();
-    // Invalidate cache for this admin group and this persona (REMOVED)
-    // cache.del(`personas:${owningAdminId}`);
-    // cache.del(`persona:${owningAdminId}:${req.params.id}`);
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
