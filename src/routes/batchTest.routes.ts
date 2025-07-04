@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { createBatchTest } from '../controllers/batchTest.controller';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireWorkspaceAuth } from '../middleware/auth';
 import {
   getAllBatchTests,
   getBatchTestById,
@@ -17,40 +17,40 @@ import {
 
 const router = Router();
 
-// POST /api/batchtests
-router.post('/', requireAuth, createBatchTest);
+// POST /api/batchtests (requires workspace context)
+router.post('/', requireWorkspaceAuth, createBatchTest);
 
-// GET all batch tests
-router.get('/', requireAuth, getAllBatchTests);
+// GET all batch tests (requires workspace context)
+router.get('/', requireWorkspaceAuth, getAllBatchTests);
 
-// GET trashed batch tests
-router.get('/trashed', requireAuth, getTrashedBatchTests);
+// GET trashed batch tests (requires workspace context)
+router.get('/trashed', requireWorkspaceAuth, getTrashedBatchTests);
 
-// Empty trash - permanently delete all trashed batch tests
-router.delete('/trash/empty', requireAuth, emptyBatchTestTrash);
+// Empty trash - permanently delete all trashed batch tests (requires workspace context)
+router.delete('/trash/empty', requireWorkspaceAuth, emptyBatchTestTrash);
 
-// GET batch test by id
-router.get('/:id', requireAuth, getBatchTestById);
+// GET batch test by id (requires workspace context)
+router.get('/:id', requireWorkspaceAuth, getBatchTestById);
 
-// PARTIAL UPDATE batch test
-router.patch('/:id', requireAuth, updateBatchTest);
+// PARTIAL UPDATE batch test (requires workspace context)
+router.patch('/:id', requireWorkspaceAuth, updateBatchTest);
 
-// MOVE batch test to trash
-router.post('/:id/trash', requireAuth, moveBatchTestToTrash);
+// MOVE batch test to trash (requires workspace context)
+router.post('/:id/trash', requireWorkspaceAuth, moveBatchTestToTrash);
 
-// RESTORE batch test from trash
-router.patch('/:id/restore', requireAuth, restoreBatchTestFromTrash);
+// RESTORE batch test from trash (requires workspace context)
+router.patch('/:id/restore', requireWorkspaceAuth, restoreBatchTestFromTrash);
 
-// DUPLICATE batch test
-router.post('/:id/duplicate', requireAuth, duplicateBatchTest);
+// DUPLICATE batch test (requires workspace context)
+router.post('/:id/duplicate', requireWorkspaceAuth, duplicateBatchTest);
 
-// DELETE batch test
-router.delete('/:id', requireAuth, deleteBatchTest);
+// DELETE batch test (requires workspace context)
+router.delete('/:id', requireWorkspaceAuth, deleteBatchTest);
 
-// Get full analysis history for a batch test
-router.get('/:id/analysis-history', requireAuth, getBatchTestAnalysisHistory);
+// Get full analysis history for a batch test (requires workspace context)
+router.get('/:id/analysis-history', requireWorkspaceAuth, getBatchTestAnalysisHistory);
 
-// Get all test runs for a batch test
-router.get('/:id/testruns', requireAuth, getTestRunsForBatchTest);
+// Get all test runs for a batch test (requires workspace context)
+router.get('/:id/testruns', requireWorkspaceAuth, getTestRunsForBatchTest);
 
 export default router; 

@@ -219,4 +219,21 @@ export async function getWorkspaceBatchPersonas(workspaceId: string): Promise<an
   }).populate('createdBy');
   
   return batchPersonas;
+}
+
+/**
+ * Get all batch tests that belong to a workspace
+ */
+export async function getWorkspaceBatchTests(workspaceId: string): Promise<any[]> {
+  const workspaceProjects = await getWorkspaceProjects(workspaceId);
+  const projectIds = workspaceProjects.map(p => p._id);
+  
+  const BatchTest = (await import('../models/batchTest.model')).default;
+  const batchTests = await BatchTest.find({ project: { $in: projectIds } })
+    .populate('project')
+    .populate('test')
+    .populate('batchPersona')
+    .sort({ updatedAt: -1, createdAt: -1 });
+  
+  return batchTests;
 } 
