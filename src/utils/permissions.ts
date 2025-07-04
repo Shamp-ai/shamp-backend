@@ -175,4 +175,26 @@ export async function getWorkspacePersonas(workspaceId: string): Promise<any[]> 
   }).populate('createdBy');
   
   return personas;
+}
+
+/**
+ * Get all tests that belong to a workspace
+ */
+export async function getWorkspaceTests(workspaceId: string): Promise<any[]> {
+  const Test = (await import('../models/test.model')).default;
+  
+  // Get all users who are members of this workspace
+  const memberships = await WorkspaceMembership.find({
+    workspace: workspaceId,
+    isActive: true
+  }).populate('user');
+  
+  const userIds = memberships.map(m => (m.user as any)._id);
+  
+  // Get all tests created by users in this workspace
+  const tests = await Test.find({
+    createdBy: { $in: userIds }
+  }).populate('createdBy');
+  
+  return tests;
 } 
