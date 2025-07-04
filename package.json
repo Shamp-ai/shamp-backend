@@ -10,7 +10,8 @@
     "dev": "nodemon src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "postinstall": "npm run build"
+    "postinstall": "npm run build",
+    "migrate": "ts-node src/scripts/migrate.ts"
   },
   "dependencies": {
     "@dicebear/collection": "^9.2.2",
