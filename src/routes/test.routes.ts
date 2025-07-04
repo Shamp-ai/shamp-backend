@@ -7,8 +7,8 @@ const router = Router();
 // Get total tests count (analytics - requires workspace context)
 router.get("/count", requireWorkspaceAuth, getTestsCount);
 
-// Create a new test
-router.post("/", requireAuth, createTest);
+// Create a new test (requires workspace context)
+router.post("/", requireWorkspaceAuth, createTest);
 
 // Update a test (requires workspace context)
 router.patch("/:id", requireWorkspaceAuth, updateTest);
@@ -34,8 +34,8 @@ router.delete("/:id", requireWorkspaceAuth, deleteTest);
 // Move a test to trash (requires workspace context)
 router.patch("/:id/trash", requireWorkspaceAuth, moveTestToTrash);
 
-// Restore a trashed test
-router.patch("/:id/restore", requireAuth, restoreTestFromTrash);
+// Restore a trashed test (requires workspace context)
+router.patch("/:id/restore", requireWorkspaceAuth, restoreTestFromTrash);
 
 // Duplicate a test (requires workspace context)
 router.post("/:id/duplicate", requireWorkspaceAuth, duplicateTest);
