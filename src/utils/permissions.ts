@@ -153,4 +153,26 @@ export async function getWorkspaceProjects(workspaceId: string): Promise<any[]> 
   }).populate('createdBy');
   
   return projects;
+}
+
+/**
+ * Get all personas that belong to a workspace
+ */
+export async function getWorkspacePersonas(workspaceId: string): Promise<any[]> {
+  const Persona = (await import('../models/persona.model')).default;
+  
+  // Get all users who are members of this workspace
+  const memberships = await WorkspaceMembership.find({
+    workspace: workspaceId,
+    isActive: true
+  }).populate('user');
+  
+  const userIds = memberships.map(m => (m.user as any)._id);
+  
+  // Get all personas created by users in this workspace
+  const personas = await Persona.find({
+    createdBy: { $in: userIds }
+  }).populate('createdBy');
+  
+  return personas;
 } 

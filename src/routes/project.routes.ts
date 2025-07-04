@@ -13,35 +13,35 @@ import {
   getProjectTestruns,
   emptyProjectTrash,
 } from "../controllers/project.controller";
-import { requireAuth } from "../middleware/auth";
+import { requireAuth, requireWorkspaceAuth } from "../middleware/auth";
 
 const router = Router();
 
-// Get trashed projects
-router.get("/trashed", requireAuth, getTrashedProjects);
+// Get trashed projects (requires workspace context)
+router.get("/trashed", requireWorkspaceAuth, getTrashedProjects);
 
-// Empty trash - permanently delete all trashed projects
-router.delete("/trash/empty", requireAuth, emptyProjectTrash);
+// Empty trash - permanently delete all trashed projects (requires workspace context)
+router.delete("/trash/empty", requireWorkspaceAuth, emptyProjectTrash);
 
-// Get total projects count (analytics)
-router.get("/count", requireAuth, getProjectsCount);
+// Get total projects count (analytics - requires workspace context)
+router.get("/count", requireWorkspaceAuth, getProjectsCount);
 // Create a new project
 router.post("/", requireAuth, createProject);
-// Get all projects (admin: all, member: own)
-router.get("/", requireAuth, getProjects);
-// Get a single project by ID
-router.get("/:id", requireAuth, getProject);
-// Get all tests for a project
-router.get("/:projectId/tests", requireAuth, getProjectTests);
-// Get all testruns for a project
-router.get("/:projectId/testruns", requireAuth, getProjectTestruns);
-// Update a project
-router.patch("/:id", requireAuth, updateProject);
-// Move a project to trash (soft delete)
-router.patch("/:id/trash", requireAuth, moveProjectToTrash);
+// Get all projects (requires workspace context)
+router.get("/", requireWorkspaceAuth, getProjects);
+// Get a single project by ID (requires workspace context)
+router.get("/:id", requireWorkspaceAuth, getProject);
+// Get all tests for a project (requires workspace context)
+router.get("/:projectId/tests", requireWorkspaceAuth, getProjectTests);
+// Get all testruns for a project (requires workspace context)
+router.get("/:projectId/testruns", requireWorkspaceAuth, getProjectTestruns);
+// Update a project (requires workspace context)
+router.patch("/:id", requireWorkspaceAuth, updateProject);
+// Move a project to trash (requires workspace context)
+router.patch("/:id/trash", requireWorkspaceAuth, moveProjectToTrash);
 // Restore a trashed project
 router.patch("/:id/restore", requireAuth, restoreProjectFromTrash);
-// Delete a project
-router.delete("/:id", requireAuth, deleteProject);
+// Delete a project (requires workspace context)
+router.delete("/:id", requireWorkspaceAuth, deleteProject);
 
 export default router; 
