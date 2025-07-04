@@ -11,6 +11,7 @@ import {
   getChatHistory,
   getSuccessfulTestRunsCount,
   getFailedTestRunsCount,
+  getTestRunsCounts,
   getTestRunMedia,
   restoreTestRunFromTrash,
   getTestRuns,
@@ -20,6 +21,9 @@ import {
 import { requireWorkspaceAuth } from '../middleware/auth';
 
 const router = express.Router();
+
+// Analytics: combined test runs counts (requires workspace context) - optimized endpoint
+router.get('/counts', requireWorkspaceAuth, getTestRunsCounts);
 
 // Analytics: successful and failed test runs count (requires workspace context)
 router.get('/count/successful', requireWorkspaceAuth, getSuccessfulTestRunsCount);

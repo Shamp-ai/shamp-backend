@@ -61,4 +61,10 @@ const TestRunSchema: Schema = new Schema(
   { timestamps: true }
 );
 
+// Indexes for optimized count queries
+TestRunSchema.index({ test: 1, status: 1, trashed: 1 }); // Compound index for count queries
+TestRunSchema.index({ status: 1, trashed: 1 }); // For general status filtering
+TestRunSchema.index({ test: 1, trashed: 1 }); // For test-specific queries
+TestRunSchema.index({ trashed: 1 }); // For trash filtering
+
 export default mongoose.model<ITestRun>("TestRun", TestRunSchema); 

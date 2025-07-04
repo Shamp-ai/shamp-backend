@@ -1035,6 +1035,41 @@ export const getFailedTestRunsCount = async (req: Request, res: Response) => {
   }
 };
 
+// Get combined test runs counts (analytics) - optimized single endpoint
+export const getTestRunsCounts = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
+    }
+    
+    // Get all tests in the workspace first
+    const workspaceTests = await getWorkspaceTests(req.workspaceId);
+    const testIds = workspaceTests.map(test => test._id);
+    
+    // Count both successful and failed test runs in parallel
+    const [successfulCount, failedCount] = await Promise.all([
+      TestRun.countDocuments({ 
+        test: { $in: testIds }, 
+        status: 'succeeded', 
+        trashed: { $ne: true } 
+      }),
+      TestRun.countDocuments({ 
+        test: { $in: testIds }, 
+        status: 'failed', 
+        trashed: { $ne: true } 
+      })
+    ]);
+    
+    res.json({ 
+      successful: successfulCount,
+      failed: failedCount,
+      total: successfulCount + failedCount
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
 export const getTestRunMedia = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.workspaceId) {
