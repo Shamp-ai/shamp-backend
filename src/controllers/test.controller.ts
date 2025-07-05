@@ -353,7 +353,7 @@ export const moveTestToTrash = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates with workspace context
     const io = req.app.get('io');
     if (io) {
-      io.emit('test:trashed', { ...test.toObject(), workspace: req.workspaceId });
+      io.emit('test:trashed', { _id: test._id, test: test.toObject(), workspace: req.workspaceId });
     }
     res.json({ message: "Test moved to trash", test });
   } catch (err) {
