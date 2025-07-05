@@ -12,7 +12,7 @@ import { chatAgentPrompt } from '../prompts/chat.prompts';
 import { decrypt } from '../utils/crypto';
 import { 
   checkWorkspaceAccess,
-  getWorkspaceTests
+  checkTestRunWorkspaceAccess,
 } from "../utils/permissions";
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
@@ -155,6 +155,9 @@ export async function runBrowserUseTestRunCore({
     testRun.browserUseTaskId = browserUseTaskId;
     testRun.browserUseStatus = browserUseStatus;
     testRun.status = browserUseStatus === 'finished' ? 'succeeded' : 'running';
+    if (!testRun.workspace && (test as any).workspace) {
+      testRun.workspace = (test as any).workspace;
+    }
     if (!testRun.startedAt) testRun.startedAt = new Date();
     await testRun.save();
   } else {
@@ -169,6 +172,7 @@ export async function runBrowserUseTestRunCore({
       browserUseTaskId,
       browserUseStatus,
       browserUseCreatedAt: new Date(),
+      workspace: (test as any).workspace || undefined,
     });
   }
 
@@ -218,7 +222,7 @@ export const startTestRun = async (req: Request, res: Response) => {
     
     // Emit Socket.IO event for real-time updates
     if (io) {
-      io.emit('testRun:started', { testRun: testRunPayload });
+      io.emit('testRun:started', { testRun: testRunPayload, workspace: String(testRun.workspace) });
     }
     
     return res.status(201).json({ testRun: testRunPayload, message: 'Test started. Results will be available when the task is finished.' });
@@ -303,7 +307,7 @@ async function finalizeTestRun(
               source: "browseruse",
             });
             testRun.artifacts.push(artifact._id);
-            if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
+            if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
             lastScreenshotUrls.add(url);
           } catch (err) {}
         }
@@ -337,7 +341,7 @@ async function finalizeTestRun(
               source: 'browseruse',
             });
             testRun.artifacts.push(artifact._id);
-            if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
+            if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
             lastStepHashes.add(stepHash);
             // Memory
             const stepText = step && step.evaluation_previous_goal ? step.evaluation_previous_goal : '';
@@ -450,7 +454,7 @@ async function finalizeTestRun(
             testRun.status = 'failed';
           }
           testRun.finishedAt = new Date();
-          if (io) io.emit('testRun:finished', { testRunId: testRun._id });
+          if (io) io.emit('testRun:finished', { testRunId: testRun._id, workspace: String(testRun.workspace) });
         }
         if(!(await safeSave(testRun))) return;
 
@@ -493,7 +497,7 @@ async function finalizeTestRun(
         testRun.status = 'cancelled';
         testRun.finishedAt = new Date();
         if(!(await safeSave(testRun))) return;
-        if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
+        if (io) io.emit('testRun:stopped', { testRunId: testRun._id, workspace: String(testRun.workspace) });
         polling = false;
         break;
       }
@@ -524,7 +528,7 @@ async function finalizeTestRun(
             source: "browseruse",
           });
           testRun.artifacts.push(artifact._id);
-          if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
+          if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
         } catch (err) {}
       }
       // Check if there are any screenshots, steps, or analysis
@@ -547,7 +551,7 @@ async function finalizeTestRun(
       testRun.browserUseStatus = 'stopped';
       if(!(await safeSave(testRun))) return;
 
-      if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
+      if (io) io.emit('testRun:stopped', { testRunId: testRun._id, workspace: String(testRun.workspace) });
       polling = false;
       break;
     }
@@ -690,13 +694,6 @@ export const chatWithAgent = async (req: Request, res: Response) => {
   }
 };
 
-const checkTestRunWorkspaceAccess = async (testRunId: string, workspaceId: string) => {
-  const testRun = await TestRun.findById(testRunId).populate({ path: 'test', populate: { path: 'createdBy' } });
-  if (!testRun || !testRun.test) return false;
-  const creator = (testRun.test as any).createdBy;
-  return await checkWorkspaceAccess(creator._id.toString(), workspaceId);
-};
-
 // Move a test run to trash (soft delete)
 export const moveTestRunToTrash = async (req: Request, res: Response) => {
   try {
@@ -746,7 +743,7 @@ export const moveTestRunToTrash = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('testRun:trashed', { _id: testRun._id });
+      io.emit('testRun:trashed', { _id: testRun._id, workspace: String(testRun.workspace) });
     }
     res.json({ message: "Test run moved to trash", testRun });
   } catch (err) {
@@ -844,7 +841,7 @@ export const stopTestRun = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('testRun:stopped', { testRunId: testRun._id });
+      io.emit('testRun:stopped', { testRunId: testRun._id, workspace: String(testRun.workspace) });
     }
     res.json({
       status: testRun.status,
@@ -889,7 +886,7 @@ export const pauseTestRun = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('testRun:paused', { testRunId: testRun._id });
+      io.emit('testRun:paused', { testRunId: testRun._id, workspace: String(testRun.workspace) });
     }
     res.json({
       status: testRun.status,
@@ -934,7 +931,7 @@ export const resumeTestRun = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('testRun:resumed', { testRunId: testRun._id });
+      io.emit('testRun:resumed', { testRunId: testRun._id, workspace: String(testRun.workspace) });
     }
     res.json({
       status: testRun.status,
@@ -994,13 +991,8 @@ export const getSuccessfulTestRunsCount = async (req: Request, res: Response) =>
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
     
-    // Get all tests in the workspace first
-    const workspaceTests = await getWorkspaceTests(req.workspaceId);
-    const testIds = workspaceTests.map(test => test._id);
-    
-    // Count successful test runs for these tests
     const count = await TestRun.countDocuments({ 
-      test: { $in: testIds }, 
+      workspace: req.workspaceId,
       status: 'succeeded', 
       trashed: { $ne: true } 
     });
@@ -1018,13 +1010,8 @@ export const getFailedTestRunsCount = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
     
-    // Get all tests in the workspace first
-    const workspaceTests = await getWorkspaceTests(req.workspaceId);
-    const testIds = workspaceTests.map(test => test._id);
-    
-    // Count failed test runs for these tests
     const count = await TestRun.countDocuments({ 
-      test: { $in: testIds }, 
+      workspace: req.workspaceId,
       status: 'failed', 
       trashed: { $ne: true } 
     });
@@ -1042,28 +1029,15 @@ export const getTestRunsCounts = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
     
-    // Get all tests in the workspace first
-    const workspaceTests = await getWorkspaceTests(req.workspaceId);
-    const testIds = workspaceTests.map(test => test._id);
-    
-    // Count both successful and failed test runs in parallel
     const [successfulCount, failedCount] = await Promise.all([
-      TestRun.countDocuments({ 
-        test: { $in: testIds }, 
-        status: 'succeeded', 
-        trashed: { $ne: true } 
-      }),
-      TestRun.countDocuments({ 
-        test: { $in: testIds }, 
-        status: 'failed', 
-        trashed: { $ne: true } 
-      })
+      TestRun.countDocuments({ workspace: req.workspaceId, status: 'succeeded', trashed: { $ne: true } }),
+      TestRun.countDocuments({ workspace: req.workspaceId, status: 'failed', trashed: { $ne: true } }),
     ]);
-    
+
     res.json({ 
       successful: successfulCount,
       failed: failedCount,
-      total: successfulCount + failedCount
+      total: successfulCount + failedCount,
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -1117,7 +1091,7 @@ export const getTestRunMedia = async (req: Request, res: Response) => {
           source: 'browseruse',
         });
         testRun.artifacts.push(artifact._id);
-        if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
+        if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
       } catch {}
     }
 
@@ -1154,7 +1128,7 @@ export const restoreTestRunFromTrash = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('testRun:restored', { testRun });
+      io.emit('testRun:restored', { testRun, workspace: String(testRun.workspace) });
     }
     res.json({ message: "Test run restored from trash", testRun });
   } catch (err) {
@@ -1169,13 +1143,9 @@ export const getTestRuns = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
 
-    // Get all tests in the workspace first
-    const workspaceTests = await getWorkspaceTests(req.workspaceId);
-    const testIds = workspaceTests.map(test => test._id);
-
-    // Fetch all non-trashed test runs for these tests
+    // Fetch all non-trashed test runs for this workspace
     const testRuns = await TestRun.find({ 
-      test: { $in: testIds },
+      workspace: req.workspaceId,
       trashed: { $ne: true } 
     })
       .select('_id status browserUseStatus browserUseTaskId scheduledFor persona analysis test stepsWithScreenshots recordings')
@@ -1216,17 +1186,11 @@ export const getTrashedTestRuns = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
 
-    // Get all tests in the workspace first
-    const workspaceTests = await getWorkspaceTests(req.workspaceId);
-    const testIds = workspaceTests.map(test => test._id);
-
-    // Fetch trashed test runs for these tests
+    // Fetch trashed test runs for this workspace
     const testRuns = await TestRun.find({ 
-      test: { $in: testIds },
+      workspace: req.workspaceId,
       trashed: true 
-      })
-      .populate({ path: "persona", select: "name avatarUrl" })
-      .populate("artifacts");
+    });
 
     // Map to lightweight response structure
     const result = testRuns.map((tr) => {
@@ -1267,13 +1231,9 @@ export const emptyTestRunTrash = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
 
-    // Get all tests in the workspace first
-    const workspaceTests = await getWorkspaceTests(req.workspaceId);
-    const testIds = workspaceTests.map(test => test._id);
-
-    // Fetch trashed test runs for these tests
+    // Fetch trashed test runs for this workspace
     const testRuns = await TestRun.find({ 
-      test: { $in: testIds },
+      workspace: req.workspaceId,
       trashed: true 
     });
 
@@ -1305,13 +1265,13 @@ export const emptyTestRunTrash = async (req: Request, res: Response) => {
       deletedCount++;
       
       if (io) {
-        io.emit('testRun:deleted', { testRunId: testRun._id });
+        io.emit('testRun:deleted', { testRunId: testRun._id, workspace: String(testRun.workspace) });
       }
     }
 
     // Emit Socket.IO event for real-time updates
     if (io) {
-      io.emit('testRun:trashEmptied', { deletedCount });
+      io.emit('testRun:trashEmptied', { deletedCount, workspace: String(req.workspaceId) });
     }
 
     res.json({ message: `${deletedCount} test runs permanently deleted from trash`, deletedCount });
@@ -1390,7 +1350,7 @@ async function cleanupBrowserUseTask(testRunId: string, io: any) {
     // }
 
     // Emit stopped event after cleanup
-    if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
+    if (io) io.emit('testRun:stopped', { testRunId: testRun._id, workspace: String(testRun.workspace) });
     
   } catch (err) {
     console.error('Error in cleanupBrowserUseTask:', err);
@@ -1437,7 +1397,7 @@ export const deleteTestRun = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('testRun:deleted', { testRunId: id });
+      io.emit('testRun:deleted', { testRunId: id, workspace: String(testRun.workspace) });
     }
     res.json({ success: true });
   } catch (err) {

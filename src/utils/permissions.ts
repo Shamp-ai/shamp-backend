@@ -232,4 +232,22 @@ export async function checkTestScheduleWorkspaceAccess(testId: string, workspace
   if (!test) return false;
   const creator = (test as any).createdBy;
   return await checkWorkspaceAccess(creator._id.toString(), workspaceId);
+}
+
+/**
+ * Check if a user has workspace access to a test run
+ * Uses the new workspace field when available, falls back to legacy creator membership when missing
+ */
+export async function checkTestRunWorkspaceAccess(testRunId: string, workspaceId: string): Promise<boolean> {
+  const TestRun = (await import('../models/testrun.model')).default;
+  const testRun = await TestRun.findById(testRunId).populate({ path: 'test', populate: { path: 'createdBy' } });
+  if (!testRun) return false;
+  // Prefer direct workspace link when present (new rows)
+  if (testRun.workspace) {
+    return String(testRun.workspace) === String(workspaceId);
+  }
+  // Legacy fallback – derive workspace from the test creator
+  if (!testRun.test) return false;
+  const creator = (testRun.test as any).createdBy;
+  return await checkWorkspaceAccess(creator._id.toString(), workspaceId);
 } 

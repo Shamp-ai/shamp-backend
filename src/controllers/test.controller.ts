@@ -2,7 +2,6 @@ import { Request, Response } from "express";
 import Test from "../models/test.model";
 import Project from "../models/project.model";
 import Persona from "../models/persona.model";
-import User from '../models/user.model';
 import TestRun from '../models/testrun.model';
 import { generateEmbedding } from '../services/embedding.service';
 import { 

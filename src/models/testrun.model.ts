@@ -29,6 +29,7 @@ export interface ITestRun extends Document {
   browserUseFinishedAt?: Date;
   stepsWithScreenshots?: Array<any>;
   trashed?: boolean;
+  workspace: mongoose.Types.ObjectId;
 }
 
 const TestRunSchema: Schema = new Schema(
@@ -57,6 +58,7 @@ const TestRunSchema: Schema = new Schema(
     browserUseFinishedAt: { type: Date },
     stepsWithScreenshots: { type: [Schema.Types.Mixed] },
     trashed: { type: Boolean, default: false },
+    workspace: { type: Schema.Types.ObjectId, ref: "Workspace", required: true },
   },
   { timestamps: true }
 );
@@ -66,5 +68,6 @@ TestRunSchema.index({ test: 1, status: 1, trashed: 1 }); // Compound index for c
 TestRunSchema.index({ status: 1, trashed: 1 }); // For general status filtering
 TestRunSchema.index({ test: 1, trashed: 1 }); // For test-specific queries
 TestRunSchema.index({ trashed: 1 }); // For trash filtering
+TestRunSchema.index({ workspace: 1, trashed: 1 }); // Workspace filtering
 
 export default mongoose.model<ITestRun>("TestRun", TestRunSchema); 
