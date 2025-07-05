@@ -392,7 +392,7 @@ export const restoreTestFromTrash = async (req: Request, res: Response) => {
     
     // Emit realtime event with workspace context
     const io = req.app.get('io');
-    if (io) io.emit('test:updated', { ...test.toObject(), workspace: req.workspaceId });
+    if (io) io.emit('test:restored', { _id: test._id, test: test.toObject(), workspace: req.workspaceId });
     res.json({ message: "Test restored", test });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
