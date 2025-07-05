@@ -1186,11 +1186,14 @@ export const getTrashedTestRuns = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
 
-    // Fetch trashed test runs for this workspace
+    // Fetch trashed test runs for this workspace and populate persona so
+    // clients can immediately display personaName without extra requests.
     const testRuns = await TestRun.find({ 
       workspace: req.workspaceId,
       trashed: true 
-    });
+    })
+      .populate({ path: 'persona', select: 'name avatarUrl' })
+      .lean();
 
     // Map to lightweight response structure
     const result = testRuns.map((tr) => {
