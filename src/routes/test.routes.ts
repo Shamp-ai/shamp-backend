@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash, restoreTestFromTrash, duplicateTest, getTestAnalysisHistory, getTestsCount, searchTests, getTestRunsForTest, getTrashedTests, emptyTestTrash } from "../controllers/test.controller";
-import { requireAuth, requireWorkspaceAuth } from "../middleware/auth";
+import { requireWorkspaceAuth } from "../middleware/auth";
 
 const router = Router();
 
