@@ -367,7 +367,7 @@ export const deleteProject = async (req: Request, res: Response) => {
     }
     
     // Members can only delete projects they created themselves
-    if (userRole === 'member' && project.createdBy.toString() !== req.user._id) {
+    if (userRole === 'member' && project.createdBy._id.toString() !== req.user._id) {
       return res.status(403).json({ error: 'Forbidden' });
     }
     
@@ -447,7 +447,7 @@ export const moveProjectToTrash = async (req: Request, res: Response) => {
     }
     
     // Members can only trash projects they created themselves
-    if (userRole === 'member' && project.createdBy.toString() !== req.user._id) {
+    if (userRole === 'member' && project.createdBy._id.toString() !== req.user._id) {
       return res.status(403).json({ error: 'Forbidden' });
     }
     
@@ -486,7 +486,7 @@ export const restoreProjectFromTrash = async (req: Request, res: Response) => {
     }
     
     // Members can only restore projects they created themselves
-    if (userRole === 'member' && project.createdBy.toString() !== req.user._id) {
+    if (userRole === 'member' && project.createdBy._id.toString() !== req.user._id) {
       return res.status(403).json({ error: 'Forbidden' });
     }
     
