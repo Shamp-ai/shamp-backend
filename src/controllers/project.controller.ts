@@ -64,15 +64,21 @@ export const createProject = async (req: Request, res: Response) => {
       workspace: req.workspaceId,
       previewImageUrl,
     });
+
+    // Populate createdBy for Socket.IO event
+    await project.populate('createdBy');
+    
     // Never return decrypted credentials
     const projectObj = project.toObject();
     projectObj.authCredentials = undefined;
     projectObj.paymentCredentials = undefined;
+    
     // Emit Socket.IO event for real-time updates with workspace context
     const io = req.app.get('io');
     if (io) {
       io.emit('project:created', { ...projectObj, workspace: req.workspaceId });
     }
+    
     res.status(201).json(projectObj);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
