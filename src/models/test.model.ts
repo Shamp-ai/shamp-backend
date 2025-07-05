@@ -4,6 +4,7 @@ export interface ITest extends Document {
   name: string;
   description: string;
   project: mongoose.Types.ObjectId;
+  workspace: mongoose.Types.ObjectId;
   personas: mongoose.Types.ObjectId[];
   createdBy: mongoose.Types.ObjectId;
   runs: mongoose.Types.ObjectId[];
@@ -27,6 +28,7 @@ const TestSchema: Schema = new Schema(
     name: { type: String, required: true },
     description: { type: String, required: true },
     project: { type: Schema.Types.ObjectId, ref: "Project", required: true },
+    workspace: { type: Schema.Types.ObjectId, ref: "Workspace", required: true },
     personas: [{ type: Schema.Types.ObjectId, ref: "Persona", required: true }],
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     runs: [{ type: Schema.Types.ObjectId, ref: "TestRun" }],
