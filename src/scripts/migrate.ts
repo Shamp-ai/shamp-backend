@@ -34,12 +34,16 @@ Commands:
   migrate    - Run the actual migration
   validate   - Check migration integrity
   rollback   - Undo the migration (WARNING: destructive!)
+  personas   - Migrate personas
+  batchpersonas - Migrate batch personas
   
 Examples:
   npm run migrate preview
   npm run migrate migrate
   npm run migrate validate
   npm run migrate rollback
+  npm run migrate personas
+  npm run migrate batchpersonas
     `);
     process.exit(1);
   }
@@ -63,6 +67,16 @@ Examples:
       
       case 'rollback':
         await runRollback();
+        break;
+      
+      case 'personas':
+        await connectDB();
+        await migratePersonasWithWorkspace();
+        break;
+      
+      case 'batchpersonas':
+        await connectDB();
+        await migrateBatchPersonasWithWorkspace();
         break;
       
       default:
@@ -269,16 +283,85 @@ async function migrateProjectsWithWorkspace() {
   console.log('Migration completed!');
 }
 
+async function migratePersonasWithWorkspace() {
+  console.log('Starting migration to add workspace field to existing personas...');
+  const personasWithout = await Persona.find({ workspace: { $exists: false } });
+  console.log(`Found ${personasWithout.length} personas without workspace field`);
+  for (const persona of personasWithout) {
+    try {
+      const creator = await User.findById(persona.createdBy);
+      if (!creator) continue;
+      let workspaceId: any = creator.defaultWorkspace;
+      if (!workspaceId) {
+        const membership = await WorkspaceMembership.findOne({ user: creator._id, isActive: true });
+        if (membership) workspaceId = membership.workspace;
+      }
+      if (!workspaceId) {
+        const ws = await Workspace.findOne({ ownerId: creator._id });
+        if (ws) workspaceId = ws._id;
+      }
+      if (workspaceId) {
+        await Persona.updateOne({ _id: persona._id }, { $set: { workspace: workspaceId } });
+        console.log(`Updated persona ${persona.name} with workspace ${workspaceId}`);
+      } else {
+        console.log(`Could not determine workspace for persona ${persona.name}`);
+      }
+    } catch (err) {
+      console.error('Error migrating persona', persona._id, err);
+    }
+  }
+  console.log('Persona migration completed');
+}
+
+async function migrateBatchPersonasWithWorkspace() {
+  console.log('Starting migration to add workspace field to existing batch personas...');
+  const batchWithout = await BatchPersona.find({ workspace: { $exists: false } });
+  console.log(`Found ${batchWithout.length} batch personas without workspace field`);
+  for (const bp of batchWithout) {
+    try {
+      // Try workspace from first persona if it has one
+      let workspaceId: any = null;
+      if (Array.isArray(bp.personas) && bp.personas.length) {
+        const firstPersona: any = await Persona.findById(bp.personas[0]);
+        if (firstPersona && firstPersona.workspace) workspaceId = firstPersona.workspace;
+      }
+      // Fallback to creator membership
+      if (!workspaceId) {
+        const creator = await User.findById(bp.createdBy);
+        if (creator) {
+          workspaceId = creator.defaultWorkspace;
+          if (!workspaceId) {
+            const membership = await WorkspaceMembership.findOne({ user: creator._id, isActive: true });
+            if (membership) workspaceId = membership.workspace;
+          }
+          if (!workspaceId) {
+            const ws = await Workspace.findOne({ ownerId: creator._id });
+            if (ws) workspaceId = ws._id;
+          }
+        }
+      }
+      if (workspaceId) {
+        await BatchPersona.updateOne({ _id: bp._id }, { $set: { workspace: workspaceId } });
+        console.log(`Updated batch persona ${bp.name} with workspace ${workspaceId}`);
+      } else {
+        console.log(`Could not determine workspace for batch persona ${bp._id}`);
+      }
+    } catch (err) {
+      console.error('Error migrating batch persona', bp._id, err);
+    }
+  }
+  console.log('BatchPersona migration completed');
+}
+
 async function runMigrations() {
   try {
     await connectDB();
     console.log('Connected to MongoDB');
 
-    // Run the new migration
     await migrateProjectsWithWorkspace();
-    
-    // Add other migrations here as needed
-    
+    await migratePersonasWithWorkspace();
+    await migrateBatchPersonasWithWorkspace();
+
     console.log('All migrations completed successfully');
   } catch (error) {
     console.error('Migration failed:', error);
@@ -292,7 +375,7 @@ if (require.main === module) {
   runMigrations();
 }
 
-export { runMigrations, migrateProjectsWithWorkspace };
+export { runMigrations, migrateProjectsWithWorkspace, migratePersonasWithWorkspace, migrateBatchPersonasWithWorkspace };
 
 // Run the script
 main(); 
