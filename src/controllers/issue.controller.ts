@@ -2,6 +2,9 @@ import { Request, Response } from 'express';
 import RunIssues from '../models/issue.model';
 import { checkWorkspaceAccess, getWorkspaceTests } from '../utils/permissions';
 
+// Helper to convert any ObjectId-like to string
+const toStr = (id: any) => (typeof id === 'string' ? id : id?.toString());
+
 // GET /api/issues - list all issues for the caller's workspace
 export const getAllIssues = async (req: Request, res: Response) => {
   try {
@@ -9,12 +12,17 @@ export const getAllIssues = async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
 
-    // Get all tests in the workspace
+    // Legacy support: fetch tests for docs without workspace field
     const workspaceTests = await getWorkspaceTests(req.workspaceId);
     const testIds = workspaceTests.map(t => t._id);
 
-    // Fetch all RunIssues for tests in this workspace
-    const issues = await RunIssues.find({ test: { $in: testIds } })
+    // Fetch issues belonging to this workspace (new docs) OR legacy docs whose test is in workspace
+    const issues = await RunIssues.find({
+      $or: [
+        { workspace: req.workspaceId },
+        { workspace: { $exists: false }, test: { $in: testIds } },
+      ],
+    })
       .populate({ path: 'test', select: 'name' })
       .populate({ path: 'persona', select: 'name avatarUrl' })
       .lean();
@@ -57,15 +65,24 @@ export const deleteIssue = async (req: Request, res: Response) => {
     const issue = await RunIssues.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!issue) return res.status(404).json({ error: 'Issue not found' });
 
-    // Check if test creator is in the user's workspace
-    const testCreator: any = (issue.test as any)?.createdBy;
-    if (!testCreator) {
-      return res.status(500).json({ error: 'Issue test creator not found' });
-    }
-    
-    const hasAccess = await checkWorkspaceAccess(testCreator._id.toString(), req.workspaceId);
-    if (!hasAccess) {
-      return res.status(403).json({ error: 'Forbidden' });
+    // First, if issue has workspace field, enforce it directly
+    if (issue.workspace) {
+      if (toStr(issue.workspace) !== req.workspaceId) {
+        res.status(403).json({ error: 'Forbidden' });
+        return null;
+      }
+    } else {
+      // Legacy doc: fallback to test creator workspace membership check
+      const testCreator: any = (issue.test as any)?.createdBy;
+      if (!testCreator) {
+        res.status(500).json({ error: 'Issue test creator not found' });
+        return null;
+      }
+      const hasAccess = await checkWorkspaceAccess(testCreator._id.toString(), req.workspaceId);
+      if (!hasAccess) {
+        res.status(403).json({ error: 'Forbidden' });
+        return null;
+      }
     }
 
     await issue.deleteOne();
@@ -73,7 +90,7 @@ export const deleteIssue = async (req: Request, res: Response) => {
     // Emit socket event
     const io = req.app.get('io');
     if (io) {
-      io.emit('issue:deleted', { _id: id });
+      io.emit('issue:deleted', { _id: id, workspace: req.workspaceId });
     }
 
     res.json({ success: true });
@@ -101,17 +118,24 @@ async function fetchIssueIfAuthorized(req: Request, res: Response) {
     return null;
   }
   
-  // Check if test creator is in the user's workspace
-  const testCreator: any = (issue.test as any)?.createdBy;
-  if (!testCreator) {
-    res.status(500).json({ error: 'Issue test creator not found' });
-    return null;
-  }
-  
-  const hasAccess = await checkWorkspaceAccess(testCreator._id.toString(), req.workspaceId);
-  if (!hasAccess) {
-    res.status(403).json({ error: 'Forbidden' });
-    return null;
+  // First, if issue has workspace field, enforce it directly
+  if (issue.workspace) {
+    if (toStr(issue.workspace) !== req.workspaceId) {
+      res.status(403).json({ error: 'Forbidden' });
+      return null;
+    }
+  } else {
+    // Legacy doc: fallback to test creator workspace membership check
+    const testCreator: any = (issue.test as any)?.createdBy;
+    if (!testCreator) {
+      res.status(500).json({ error: 'Issue test creator not found' });
+      return null;
+    }
+    const hasAccess = await checkWorkspaceAccess(testCreator._id.toString(), req.workspaceId);
+    if (!hasAccess) {
+      res.status(403).json({ error: 'Forbidden' });
+      return null;
+    }
   }
   
   return issue;
