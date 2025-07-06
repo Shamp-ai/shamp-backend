@@ -561,11 +561,40 @@ export const restoreScheduleFromTrash = async (req: Request, res: Response) => {
 
     // --- Realtime emit ---
     const io = req.app.get('io');
-    if (io) {
-      io.emit('schedule:restored', { schedule });
+
+    // Build friendly payload (flattened)
+    const populated = await TestSchedule.findById(schedule._id)
+      .populate({ path: 'test', select: 'name description project', populate: { path: 'project', select: 'name' } })
+      .populate({ path: 'persona', select: 'name' });
+
+    const friendlyCron = (rule?: string): string | undefined => {
+      if (!rule) return undefined;
+      const parts = rule.trim().split(/\s+/);
+      const ordinal = (n:number)=>{const s=["th","st","nd","rd"],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0]);};
+      if(parts.length===5){const[minStr,hrStr,domStr,,dowStr]=parts;const min=parseInt(minStr,10);const hr=parseInt(hrStr,10);const time=`${String(hr).padStart(2,"0")}:${String(min).padStart(2,"0")}`;if(domStr==='*'&&dowStr==='*')return`Daily at ${time} UTC`;if(domStr==='*'&&dowStr!=='*'){const dayNames=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];return`Weekly on ${dayNames[parseInt(dowStr,10)]} at ${time} UTC`;}if(domStr!=='*'&&dowStr==='*')return`Monthly on the ${ordinal(parseInt(domStr,10))} at ${time} UTC`;}
+      return rule;
+    };
+
+    let payload:any = populated?.toObject();
+    if(populated){
+      const t:any = populated.test;
+      payload = {
+        _id: populated._id.toString(),
+        testId: t?._id?.toString(),
+        testName: t?.name,
+        testDescription: t?.description,
+        projectName: (t?.project && typeof t.project==='object' && 'name' in t.project)? t.project.name: undefined,
+        personaName: (populated as any).persona?.name,
+        nextRun: populated.nextRun,
+        recurrenceRule: friendlyCron(populated.recurrenceRule),
+      };
     }
 
-    res.json({ message: "Schedule restored", schedule });
+    if (io) {
+      io.emit('schedule:restored', { schedule: payload });
+    }
+
+    res.json({ message: "Schedule restored", schedule: payload });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -634,15 +663,15 @@ export const getTrashedSchedules = async (req: Request, res: Response) => {
     };
 
     const result = schedules.map(schedule => ({
-      _id: schedule._id,
-      test: schedule.test ? { _id: (schedule.test as any)._id, name: (schedule.test as any).name } : null,
-      persona: schedule.persona ? { _id: (schedule.persona as any)._id, name: (schedule.persona as any).name } : null,
+      _id: schedule._id.toString(),
+      testId: (schedule.test as any)?._id?.toString(),
+      testName: (schedule.test as any)?.name,
+      testDescription: (schedule.test as any)?.description,
+      projectName: ((schedule.test as any)?.project && typeof (schedule.test as any).project === 'object' && 'name' in (schedule.test as any).project) ? (schedule.test as any).project.name : undefined,
+      personaName: (schedule.persona as any)?.name,
       nextRun: schedule.nextRun,
-      recurrenceRule: schedule.recurrenceRule,
-      friendlyCron: friendlyCron(schedule.recurrenceRule),
-      active: schedule.active,
+      recurrenceRule: friendlyCron(schedule.recurrenceRule),
       trashed: true,
-      createdAt: (schedule as any).createdAt,
     }));
 
     res.json(result);
