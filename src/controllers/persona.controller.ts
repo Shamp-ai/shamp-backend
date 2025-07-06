@@ -8,6 +8,7 @@ import {
   checkWorkspaceAccess,
   getWorkspacePersonas
 } from "../utils/permissions";
+import { OpenAIImageService } from '../services/openaiImage.service';
 
 // Create a new persona
 export const createPersona = async (req: Request, res: Response) => {
@@ -21,17 +22,27 @@ export const createPersona = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
 
-    // 1. Generate avatar SVG with DiceBear
+    // 1. Generate avatar using OpenAI. Fall back to DiceBear if it fails.
     const personaData = { name: capitalizedName, gender, traits, background, description, goals, frustrations, preferredDevices };
-    const avatarSvg = await DicebearService.generateAvatarSvg(personaData);
-
-    // 2. Upload SVG to Cloudinary
     let avatarUrl = '';
     try {
-      avatarUrl = await CloudinaryService.uploadAvatarSvg(avatarSvg, capitalizedName.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now());
-    } catch (uploadErr) {
-      // If upload fails, continue without avatar
-      avatarUrl = '';
+      const avatarBuffer = await OpenAIImageService.generateAvatarBuffer(personaData);
+      avatarUrl = await CloudinaryService.uploadAvatarBuffer(
+        avatarBuffer,
+        capitalizedName.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now(),
+        'jpg'
+      );
+    } catch (imageErr) {
+      console.error('OpenAI avatar generation failed, falling back to DiceBear:', imageErr);
+      try {
+        const avatarSvg = await DicebearService.generateAvatarSvg(personaData);
+        avatarUrl = await CloudinaryService.uploadAvatarSvg(
+          avatarSvg,
+          capitalizedName.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
+        );
+      } catch (uploadErr) {
+        avatarUrl = '';
+      }
     }
 
     // 3. Create persona with avatarUrl
