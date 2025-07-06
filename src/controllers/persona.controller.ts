@@ -242,6 +242,25 @@ export const deletePersona = async (req: Request, res: Response) => {
         console.error('Failed to delete avatar from Cloudinary:', err);
       }
     }
+    // Before deleting persona, remove reference from any batch persona
+    const BatchPersona = (await import('../models/batchPersona.model')).default;
+    const batch = await BatchPersona.findOne({ personas: persona._id });
+    if (batch) {
+      batch.personas = batch.personas.filter((pid: any) => pid.toString() !== persona._id.toString());
+      if (batch.personas.length === 0) {
+        await batch.deleteOne();
+        const ioDel = req.app.get('io');
+        if (ioDel) {
+          ioDel.emit('batchPersona:deleted', { _id: batch._id.toString(), workspace: req.workspaceId });
+        }
+      } else {
+        await batch.save();
+        const ioUpdate = req.app.get('io');
+        if (ioUpdate) {
+          ioUpdate.emit('batchPersona:updated', { ...batch.toObject(), workspace: req.workspaceId });
+        }
+      }
+    }
     await persona.deleteOne();
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
