@@ -90,6 +90,7 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
       personaName: persona.name,
       nextRun,
       recurrenceRule: friendlyCron(recurrenceRule),
+      createdBy: req.user._id.toString(),
     };
 
     if (io) {
@@ -160,6 +161,7 @@ export const updateRecurringSchedule = async (req: Request, res: Response) => {
         personaName: (populated as any).persona?.name,
         nextRun: populated.nextRun,
         recurrenceRule: friendlyCron(populated.recurrenceRule),
+        createdBy: populated.createdBy?.toString(),
       };
     }
 
@@ -453,7 +455,7 @@ export const getWorkspaceSchedules = async (req: Request, res: Response) => {
       .populate({ path: 'test', select: 'name description project trashed', populate: { path: 'project', select: 'name' } })
       .populate({ path: 'persona', select: 'name' });
 
-    const result: Array<{ _id: string; testId: string; testName: string; testDescription?: string; projectName?: string; personaName?: string; nextRun: Date; recurrenceRule?: string }> = [];
+    const result: Array<{ _id: string; testId: string; testName: string; testDescription?: string; projectName?: string; personaName?: string; nextRun: Date; recurrenceRule?: string; createdBy: string }> = [];
 
     // Helper to convert cron string (min hr dom mon dow) to friendly description
     const friendlyCron = (rule: string | undefined): string | undefined => {
@@ -499,6 +501,7 @@ export const getWorkspaceSchedules = async (req: Request, res: Response) => {
         personaName: (sch as any).persona?.name,
         nextRun: sch.nextRun,
         recurrenceRule: friendlyCron((sch as any).recurrenceRule),
+        createdBy: (sch as any).createdBy?.toString(),
       });
     }
 
@@ -587,6 +590,7 @@ export const restoreScheduleFromTrash = async (req: Request, res: Response) => {
         personaName: (populated as any).persona?.name,
         nextRun: populated.nextRun,
         recurrenceRule: friendlyCron(populated.recurrenceRule),
+        createdBy: populated.createdBy?.toString(),
       };
     }
 
