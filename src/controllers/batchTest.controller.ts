@@ -79,7 +79,10 @@ export const getAllBatchTests = async (req: Request, res: Response) => {
 
     const formatted = batchTests.map(bt => {
       // Filter out any null entries from the populate match filter
-      const runArray = Array.isArray(bt.testRuns) ? (bt.testRuns as any[]).filter(r => r !== null) : [];
+      let runArray = Array.isArray(bt.testRuns) ? (bt.testRuns as any[]).filter(r => r !== null) : [];
+      // Ensure unique test run ids to avoid double-counting
+      const toKey = (r: any) => typeof r === 'string' ? r : (r && r._id ? r._id.toString() : String(r));
+      runArray = runArray.filter((run, idx, self) => idx === self.findIndex(r => toKey(r) === toKey(run)));
       const successfulRuns = runArray.filter(r => r.status === 'succeeded' || r.status === 'success').length;
       const failedRuns = runArray.filter(r => r.status === 'failed' || r.status === 'error').length;
 
@@ -465,6 +468,13 @@ export const getTrashedBatchTests = async (req: Request, res: Response) => {
     
     const workspaceBatchTests = await getWorkspaceBatchTests(req.workspaceId);
     
+    // Populate testRuns (non-trashed only) so we have status info for counts
+    await BatchTest.populate(workspaceBatchTests, {
+      path: 'testRuns',
+      select: 'status',
+      match: { trashed: { $ne: true } },
+    });
+
     // Filter for trashed batch tests only
     const batchTests = workspaceBatchTests.filter(bt => bt.trashed === true)
       .sort((a, b) => {
@@ -474,7 +484,10 @@ export const getTrashedBatchTests = async (req: Request, res: Response) => {
       });
 
     const formatted = batchTests.map(bt => {
-      const runArray = Array.isArray(bt.testRuns) ? (bt.testRuns as any[]) : [];
+      let runArray = Array.isArray(bt.testRuns) ? (bt.testRuns as any[]).filter(r => r !== null) : [];
+      // Ensure unique test run ids to avoid double-counting
+      const toKey = (r: any) => typeof r === 'string' ? r : (r && r._id ? r._id.toString() : String(r));
+      runArray = runArray.filter((run, idx, self) => idx === self.findIndex(r => toKey(r) === toKey(run)));
       const successfulRuns = runArray.filter(r => r.status === 'succeeded' || r.status === 'success').length;
       const failedRuns = runArray.filter(r => r.status === 'failed' || r.status === 'error').length;
 

@@ -73,7 +73,12 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     const testRuns = await Promise.all(testRunPromises);
     const newRunIds = testRuns.map(tr => tr._id.toString());
     // Update BatchTest with new testRuns (append duplicates allowed)
-    batchTest.testRuns = [...(batchTest.testRuns || []), ...testRuns.map(tr => tr._id)];
+    const combined = [...(batchTest.testRuns || []), ...testRuns.map(tr => tr._id)];
+    // Deduplicate (string compare) so the array doesn't grow with duplicates across re-runs
+    const uniqueStrIds = Array.from(new Set(combined.map(id => id.toString())));
+    // Convert back to ObjectIds to preserve type
+    const { default: mongoose } = await import('mongoose');
+    batchTest.testRuns = uniqueStrIds.map(id => new mongoose.Types.ObjectId(id));
     await batchTest.save();
 
     // Emit real-time update so clients receive the new testRuns list (IDs only)
