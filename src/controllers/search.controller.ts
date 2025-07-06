@@ -78,6 +78,12 @@ export const searchTests = async (req: Request, res: Response) => {
     // Access-control filtering: include only tests that belong to the workspace
     const accessibleTests = [];
     for (const test of tests) {
+      // Workspace-aware filtering: prefer direct field, fallback to legacy creator membership
+      if (test.workspace && String(test.workspace) === req.workspaceId) {
+        accessibleTests.push(test);
+        continue;
+      }
+
       const creator = test.createdBy as any;
       if (!creator) continue; // orphaned tests – skip
       
@@ -187,9 +193,10 @@ export const searchNames = async (req: Request, res: Response) => {
     const regex = new RegExp(q, "i");
 
     // Helper function to filter by workspace access
-    const belongsToWorkspace = async (creator: any): Promise<boolean> => {
-      if (!creator) return false;
-      return await checkWorkspaceAccess(creator._id.toString(), workspaceId);
+    const belongsToWorkspace = async (docCreator: any, docWorkspace?: any): Promise<boolean> => {
+      if (docWorkspace && String(docWorkspace) === workspaceId) return true;
+      if (!docCreator) return false;
+      return await checkWorkspaceAccess(docCreator._id.toString(), workspaceId);
     };
 
     // --- Tests ---
@@ -201,7 +208,7 @@ export const searchNames = async (req: Request, res: Response) => {
     
     const tests = [];
     for (const test of testsRaw) {
-      if (await belongsToWorkspace(test.createdBy)) {
+      if (await belongsToWorkspace(test.createdBy, test.workspace)) {
         tests.push({ _id: test._id, name: test.name });
         if (tests.length >= limit) break;
       }
@@ -217,7 +224,7 @@ export const searchNames = async (req: Request, res: Response) => {
     
     const projects = [];
     for (const project of projectsRaw) {
-      if (await belongsToWorkspace(project.createdBy)) {
+      if (await belongsToWorkspace(project.createdBy, project.workspace)) {
         projects.push({ _id: project._id, name: project.name });
         if (projects.length >= limit) break;
       }
@@ -233,7 +240,7 @@ export const searchNames = async (req: Request, res: Response) => {
     
     const personas = [];
     for (const persona of personasRaw) {
-      if (await belongsToWorkspace(persona.createdBy)) {
+      if (await belongsToWorkspace(persona.createdBy, persona.workspace)) {
         personas.push({ _id: persona._id, name: persona.name });
         if (personas.length >= limit) break;
       }
@@ -249,7 +256,7 @@ export const searchNames = async (req: Request, res: Response) => {
     
     const batchpersonas = [];
     for (const batch of batchRaw) {
-      if (await belongsToWorkspace(batch.createdBy)) {
+      if (await belongsToWorkspace(batch.createdBy, batch.workspace)) {
         batchpersonas.push({ _id: batch._id, name: batch.name });
         if (batchpersonas.length >= limit) break;
       }
