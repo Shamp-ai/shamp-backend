@@ -146,6 +146,7 @@ export async function processRecurringSchedules() {
             createdBy: schedule.createdBy,
             scheduledFor: nextRun,
             parentScheduleId: schedule._id,
+            workspace: schedule.workspace ?? undefined,
           });
         }
         // Calculate next run

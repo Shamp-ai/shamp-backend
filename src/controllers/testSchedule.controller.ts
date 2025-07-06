@@ -46,6 +46,7 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
       nextRun,
       active: true,
       createdBy: req.user._id,
+      workspace: req.workspaceId,
     });
 
     // --- Real-time updates ---
@@ -266,7 +267,8 @@ export const scheduleTestRun = async (req: Request, res: Response) => {
       artifacts: [],
       createdBy: req.user._id,
       scheduledFor: new Date(scheduledFor),
-      startedAt: null,
+      // parentScheduleId intentionally omitted for one-off scheduled run
+      workspace: req.workspaceId,
     });
 
     // Real-time updates
