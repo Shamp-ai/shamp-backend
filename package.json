@@ -16,7 +16,8 @@
     "migrate:batchpersonas": "npm run migrate batchpersonas",
     "migrate:batchtests": "npm run migrate batchtests",
     "migrate:issues": "npm run migrate issues",
-    "migrate:notifications": "npm run migrate notifications"
+    "migrate:notifications": "npm run migrate notifications",
+    "migrate:testschedules": "npm run migrate testschedules"
   },
   "dependencies": {
     "@dicebear/collection": "^9.2.2",

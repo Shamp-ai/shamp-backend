@@ -42,6 +42,7 @@ Commands:
   batchtests - Migrate batch tests
   issues     - Migrate issues
   notifications - Migrate notifications
+  testschedules - Migrate test schedules
   
 Examples:
   npm run migrate preview
@@ -53,6 +54,7 @@ Examples:
   npm run migrate batchtests
   npm run migrate issues
   npm run migrate notifications
+  npm run migrate testschedules
     `);
     process.exit(1);
   }
@@ -101,6 +103,11 @@ Examples:
       case 'notifications':
         await connectDB();
         await migrateNotificationsWithWorkspace();
+        break;
+      
+      case 'testschedules':
+        await connectDB();
+        await migrateTestSchedulesWithWorkspace();
         break;
       
       default:
@@ -544,6 +551,57 @@ async function migrateNotificationsWithWorkspace() {
   console.log('Notifications migration completed');
 }
 
+async function migrateTestSchedulesWithWorkspace() {
+  console.log('Starting migration to add workspace field to existing test schedules...');
+  const schedulesWithout = await TestSchedule.find({ workspace: { $exists: false } });
+  console.log(`Found ${schedulesWithout.length} schedules without workspace field`);
+
+  for (const sched of schedulesWithout) {
+    try {
+      let workspaceId: any = null;
+
+      // 1. From linked test if workspace exists
+      const testDoc: any = await Test.findById(sched.test);
+      if (testDoc && testDoc.workspace) workspaceId = testDoc.workspace;
+
+      // 2. From test creator memberships if still null
+      if (!workspaceId && testDoc && testDoc.createdBy) {
+        const creator = await User.findById(testDoc.createdBy);
+        if (creator) {
+          workspaceId = creator.defaultWorkspace;
+          if (!workspaceId) {
+            const membership = await WorkspaceMembership.findOne({ user: creator._id, isActive: true });
+            if (membership) workspaceId = membership.workspace;
+          }
+        }
+      }
+
+      // 3. Fallback: schedule.createdBy memberships
+      if (!workspaceId && sched.createdBy) {
+        const creator = await User.findById(sched.createdBy);
+        if (creator) {
+          workspaceId = creator.defaultWorkspace;
+          if (!workspaceId) {
+            const membership = await WorkspaceMembership.findOne({ user: creator._id, isActive: true });
+            if (membership) workspaceId = membership.workspace;
+          }
+        }
+      }
+
+      if (workspaceId) {
+        await TestSchedule.updateOne({ _id: sched._id }, { $set: { workspace: workspaceId } });
+        console.log(`Updated schedule ${sched._id} with workspace ${workspaceId}`);
+      } else {
+        console.log(`Could not determine workspace for schedule ${sched._id}`);
+      }
+    } catch (err) {
+      console.error('Error migrating schedule', sched._id, err);
+    }
+  }
+
+  console.log('TestSchedule migration completed');
+}
+
 async function runMigrations() {
   try {
     await connectDB();
@@ -555,6 +613,7 @@ async function runMigrations() {
     await migrateBatchTestsWithWorkspace();
     await migrateIssuesWithWorkspace();
     await migrateNotificationsWithWorkspace();
+    await migrateTestSchedulesWithWorkspace();
 
     console.log('All migrations completed successfully');
   } catch (error) {
@@ -569,7 +628,7 @@ if (require.main === module) {
   runMigrations();
 }
 
-export { runMigrations, migrateProjectsWithWorkspace, migratePersonasWithWorkspace, migrateBatchPersonasWithWorkspace, migrateBatchTestsWithWorkspace, migrateIssuesWithWorkspace, migrateNotificationsWithWorkspace };
+export { runMigrations, migrateProjectsWithWorkspace, migratePersonasWithWorkspace, migrateBatchPersonasWithWorkspace, migrateBatchTestsWithWorkspace, migrateIssuesWithWorkspace, migrateNotificationsWithWorkspace, migrateTestSchedulesWithWorkspace };
 
 // Run the script
 main(); 
