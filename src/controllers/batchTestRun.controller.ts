@@ -25,6 +25,12 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     if (!batchTest) {
       return res.status(404).json({ error: 'BatchTest not found' });
     }
+    
+    // Workspace check first
+    if ((batchTest as any).workspace && (batchTest as any).workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
     const project = batchTest.project as any;
     const batchPersona = batchTest.batchPersona as any;
     if (!project || !batchPersona || !Array.isArray(batchPersona.personas)) {
@@ -58,7 +64,7 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     // Real-time notify clients that batch started
     const ioTop = req.app.get('io');
     if (ioTop) {
-      ioTop.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'running' });
+      ioTop.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'running', workspace: req.workspaceId });
     }
 
     const io = req.app.get('io');
@@ -81,7 +87,7 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
         testRuns: runIds,
         testruns: runIds, // backward-compat alias
       };
-      io.emit('batchTest:updated', payload);
+      io.emit('batchTest:updated', { ...payload, workspace: req.workspaceId });
     }
 
     // Optionally, populate testRuns for response
@@ -140,8 +146,8 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
 
               const ioGlobal = (global as any).io || null;
               if (ioGlobal) {
-                ioGlobal.emit('batchTest:analysisUpdated', { _id: fresh._id, latestAnalysis });
-                ioGlobal.emit('batchTest:statusUpdated', { _id: fresh._id, status: 'completed' });
+                ioGlobal.emit('batchTest:analysisUpdated', { _id: fresh._id, latestAnalysis, workspace: req.workspaceId });
+                ioGlobal.emit('batchTest:statusUpdated', { _id: fresh._id, status: 'completed', workspace: req.workspaceId });
               }
               break;
             }
@@ -171,6 +177,10 @@ export const pauseBatchTestRuns = async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'BatchTest not found' });
     }
     
+    if ((batchTest as any).workspace && (batchTest as any).workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
     // Check if project creator is in the user's workspace
     const project = batchTest.project as any;
     const creator = project.createdBy as any;
@@ -190,13 +200,13 @@ export const pauseBatchTestRuns = async (req: Request, res: Response) => {
         testRun.status = 'paused';
         await testRun.save();
         affectedTestRuns.push(testRun);
-        if (io) io.emit('testRun:paused', { testRunId: testRun._id });
+        if (io) io.emit('testRun:paused', { testRunId: testRun._id, workspace: req.workspaceId });
       }
     }
     // Update batch test status
     batchTest.status = 'paused';
     await batchTest.save();
-    if (io) io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'paused' });
+    if (io) io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'paused', workspace: req.workspaceId });
     await batchTest.populate('testRuns');
     res.json({ success: true, testRuns: affectedTestRuns, batchTest });
   } catch (err) {
@@ -218,6 +228,10 @@ export const resumeBatchTestRuns = async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'BatchTest not found' });
     }
     
+    if ((batchTest as any).workspace && (batchTest as any).workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
     // Check if project creator is in the user's workspace
     const project = batchTest.project as any;
     const creator = project.createdBy as any;
@@ -237,13 +251,13 @@ export const resumeBatchTestRuns = async (req: Request, res: Response) => {
         testRun.status = 'running';
         await testRun.save();
         affectedTestRuns.push(testRun);
-        if (io) io.emit('testRun:resumed', { testRunId: testRun._id });
+        if (io) io.emit('testRun:resumed', { testRunId: testRun._id, workspace: req.workspaceId });
       }
     }
     // Update batch test status
     batchTest.status = 'running';
     await batchTest.save();
-    if (io) io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'running' });
+    if (io) io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'running', workspace: req.workspaceId });
     await batchTest.populate('testRuns');
     res.json({ success: true, testRuns: affectedTestRuns, batchTest });
   } catch (err) {
@@ -265,6 +279,10 @@ export const stopBatchTestRuns = async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'BatchTest not found' });
     }
     
+    if ((batchTest as any).workspace && (batchTest as any).workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
     // Check if project creator is in the user's workspace
     const project = batchTest.project as any;
     const creator = project.createdBy as any;
@@ -285,13 +303,13 @@ export const stopBatchTestRuns = async (req: Request, res: Response) => {
         testRun.finishedAt = new Date();
         await testRun.save();
         affectedTestRuns.push(testRun);
-        if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
+        if (io) io.emit('testRun:stopped', { testRunId: testRun._id, workspace: req.workspaceId });
       }
     }
     // Update batch test status
     batchTest.status = 'stopped';
     await batchTest.save();
-    if (io) io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'stopped' });
+    if (io) io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'stopped', workspace: req.workspaceId });
     await batchTest.populate('testRuns');
     res.json({ success: true, testRuns: affectedTestRuns, batchTest });
   } catch (err) {

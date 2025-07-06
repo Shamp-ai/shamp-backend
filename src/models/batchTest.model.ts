@@ -6,6 +6,7 @@ export interface IBatchTest extends Document {
   test: mongoose.Types.ObjectId;
   testRuns: mongoose.Types.ObjectId[];
   createdBy: mongoose.Types.ObjectId;
+  workspace: mongoose.Types.ObjectId;
   trashed?: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -24,6 +25,7 @@ const BatchTestSchema: Schema = new Schema(
     test: { type: Schema.Types.ObjectId, ref: "Test", required: true },
     testRuns: [{ type: Schema.Types.ObjectId, ref: "TestRun" }],
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    workspace: { type: Schema.Types.ObjectId, ref: "Workspace", required: true },
     trashed: { type: Boolean, default: false },
     status: {
       type: String,

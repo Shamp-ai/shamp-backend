@@ -43,11 +43,12 @@ export const createBatchTest = async (req: Request, res: Response) => {
       test,
       testRuns: [],
       createdBy: req.user._id,
+      workspace: req.workspaceId,
     });
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('batchTest:created', batchTest);
+      io.emit('batchTest:created', { ...batchTest.toObject(), workspace: req.workspaceId });
     }
     res.status(201).json(batchTest);
   } catch (err) {
@@ -128,6 +129,11 @@ export const getBatchTestById = async (req: Request, res: Response) => {
       });
     if (!batchTest) return res.status(404).json({ error: 'BatchTest not found' });
     
+    // Workspace check first
+    if (batchTest.workspace && batchTest.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    
     // Check if project creator is in the user's workspace
     const project = batchTest.project as any;
     const creator = project.createdBy as any;
@@ -187,6 +193,11 @@ export const updateBatchTest = async (req: Request, res: Response) => {
     const batchTest = await BatchTest.findById(id).populate('project');
     if (!batchTest) return res.status(404).json({ error: 'BatchTest not found' });
     
+    // Workspace check first when workspace field exists
+    if (batchTest.workspace && batchTest.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    
     // Check if project creator is in the user's workspace
     const project = batchTest.project as any;
     const creator = project.createdBy as any;
@@ -204,7 +215,7 @@ export const updateBatchTest = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('batchTest:updated', batchTest);
+      io.emit('batchTest:updated', { ...batchTest.toObject(), workspace: req.workspaceId });
     }
     res.json(batchTest);
   } catch (err) {
@@ -222,6 +233,10 @@ export const moveBatchTestToTrash = async (req: Request, res: Response) => {
     const batchTest = await BatchTest.findById(id).populate('project');
     if (!batchTest) return res.status(404).json({ error: 'BatchTest not found' });
     
+    if (batchTest.workspace && batchTest.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    
     // Check if project creator is in the user's workspace
     const project = batchTest.project as any;
     const creator = project.createdBy as any;
@@ -235,7 +250,7 @@ export const moveBatchTestToTrash = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('batchTest:trashed', batchTest);
+      io.emit('batchTest:trashed', { ...batchTest.toObject(), workspace: req.workspaceId });
     }
     res.json({ message: 'BatchTest moved to trash', batchTest });
   } catch (err) {
@@ -253,6 +268,10 @@ export const restoreBatchTestFromTrash = async (req: Request, res: Response) => 
     const batchTest = await BatchTest.findById(id).populate('project');
     if (!batchTest) return res.status(404).json({ error: 'BatchTest not found' });
     
+    if (batchTest.workspace && batchTest.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    
     // Check if project creator is in the user's workspace
     const project = batchTest.project as any;
     const creator = project.createdBy as any;
@@ -265,7 +284,7 @@ export const restoreBatchTestFromTrash = async (req: Request, res: Response) => 
     await batchTest.save();
     // Emit real-time update
     const io = req.app.get('io');
-    if (io) io.emit('batchTest:updated', batchTest);
+    if (io) io.emit('batchTest:updated', { ...batchTest.toObject(), workspace: req.workspaceId });
     res.json({ message: 'BatchTest restored', batchTest });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -281,6 +300,10 @@ export const deleteBatchTest = async (req: Request, res: Response) => {
     
     const batchTest = await BatchTest.findById(id).populate('project');
     if (!batchTest) return res.status(404).json({ error: 'BatchTest not found' });
+    
+    if (batchTest.workspace && batchTest.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     
     // Check if project creator is in the user's workspace
     const project = batchTest.project as any;
@@ -305,7 +328,7 @@ export const deleteBatchTest = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('batchTest:deleted', { _id: id });
+      io.emit('batchTest:deleted', { _id: id, workspace: req.workspaceId });
     }
     res.json({ success: true });
   } catch (err) {
@@ -364,10 +387,11 @@ export const duplicateBatchTest = async (req: Request, res: Response) => {
       test: original.test,
       testRuns: [],
       createdBy: req.user._id,
+      workspace: req.workspaceId,
     });
     // Emit realtime event
     const io = req.app.get('io');
-    if (io) io.emit('batchTest:created', duplicated);
+    if (io) io.emit('batchTest:created', { ...duplicated.toObject(), workspace: req.workspaceId });
     res.status(201).json(duplicated);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -392,6 +416,11 @@ export const getTestRunsForBatchTest = async (req: Request, res: Response) => {
       ] });
 
     if (!batchTest) return res.status(404).json({ error: 'BatchTest not found' });
+
+    // Workspace check first
+    if (batchTest.workspace && batchTest.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
 
     // Check if project creator is in the user's workspace
     const project: any = batchTest.project;
@@ -510,7 +539,7 @@ export const emptyBatchTestTrash = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('batchTest:trashEmptied', { deletedCount });
+      io.emit('batchTest:trashEmptied', { deletedCount, workspace: req.workspaceId });
     }
 
     res.json({ message: `${deletedCount} batch tests permanently deleted from trash`, deletedCount });

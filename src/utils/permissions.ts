@@ -214,17 +214,30 @@ export async function getWorkspaceBatchPersonas(workspaceId: string): Promise<an
  * Get all batch tests that belong to a workspace
  */
 export async function getWorkspaceBatchTests(workspaceId: string): Promise<any[]> {
-  const workspaceProjects = await getWorkspaceProjects(workspaceId);
-  const projectIds = workspaceProjects.map(p => p._id);
-  
   const BatchTest = (await import('../models/batchTest.model')).default;
-  const batchTests = await BatchTest.find({ project: { $in: projectIds } })
+
+  // New method: prefer direct workspace linkage
+  const direct = await BatchTest.find({ workspace: workspaceId })
     .populate('project')
     .populate('test')
     .populate('batchPersona')
     .sort({ updatedAt: -1, createdAt: -1 });
-  
-  return batchTests;
+
+  // If every doc now has workspace field, return early
+  const legacyNeeded = await BatchTest.countDocuments({ workspace: { $exists: false } });
+  if (!legacyNeeded) return direct;
+
+  // Legacy fallback – determine via project.workspace or project creator membership
+  const workspaceProjects = await getWorkspaceProjects(workspaceId);
+  const projectIds = workspaceProjects.map((p) => p._id);
+
+  const legacy = await BatchTest.find({ workspace: { $exists: false }, project: { $in: projectIds } })
+    .populate('project')
+    .populate('test')
+    .populate('batchPersona')
+    .sort({ updatedAt: -1, createdAt: -1 });
+
+  return [...direct, ...legacy];
 }
 
 /**
