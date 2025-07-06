@@ -436,7 +436,7 @@ async function finalizeTestRun(
           });
           // Emit socket event for newly created issues document
           if (io && createdIssue) {
-            io.emit('issue:created', createdIssue);
+            io.emit('issue:created', { ...createdIssue.toObject(), workspace: String(testRun.workspace) });
             }
           }
         } catch (dupErr: any) {

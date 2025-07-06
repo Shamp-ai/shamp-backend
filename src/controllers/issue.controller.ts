@@ -150,6 +150,11 @@ export const markIssueResolved = async (req: Request, res: Response) => {
       issue.resolved = true;
       await issue.save();
     }
+    // Emit socket event
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('issue:updated', { ...(issue.toObject ? issue.toObject() : issue), workspace: req.workspaceId });
+    }
     res.json({ success: true, resolved: true });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -164,6 +169,11 @@ export const markIssueUnresolved = async (req: Request, res: Response) => {
     if (issue.resolved) {
       issue.resolved = false;
       await issue.save();
+    }
+    // Emit socket event
+    const io2 = req.app.get('io');
+    if (io2) {
+      io2.emit('issue:updated', { ...(issue.toObject ? issue.toObject() : issue), workspace: req.workspaceId });
     }
     res.json({ success: true, resolved: false });
   } catch (err) {
