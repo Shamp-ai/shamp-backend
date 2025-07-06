@@ -592,18 +592,43 @@ export const getTrashedSchedules = async (req: Request, res: Response) => {
       .populate('persona')
       .sort({ createdAt: -1 });
 
-    const friendlyCron = (rule: string | undefined): string | undefined => {
+    const friendlyCron = (rule?: string): string | undefined => {
       if (!rule) return undefined;
-      const parts = rule.split(' ');
+      const parts = rule.trim().split(/\s+/);
+      // Helper for ordinal suffix
+      const ordinal = (n: number) => {
+        const s = ["th","st","nd","rd"], v = n % 100;
+        return n + (s[(v-20)%10] || s[v] || s[0]);
+      };
+
+      if (parts.length === 5) {
+        // min hr dom mon dow
+        const [minStr, hrStr, domStr, , dowStr] = parts;
+        const min = parseInt(minStr, 10);
+        const hr = parseInt(hrStr, 10);
+        const time = `${String(hr).padStart(2, "0")}:${String(min).padStart(2, "0")} UTC`;
+        if (domStr === '*' && dowStr === '*') return `Daily at ${time}`;
+        if (domStr === '*' && dowStr !== '*') {
+          const dayNames = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+          const dow = parseInt(dowStr, 10);
+          return `Weekly on ${dayNames[dow] ?? 'day '+dow} at ${time}`;
+        }
+        if (domStr !== '*' && dowStr === '*') {
+          const dom = parseInt(domStr, 10);
+          return `Monthly on the ${ordinal(dom)} at ${time}`;
+        }
+        return rule;
+      }
       if (parts.length === 6) {
-        const [sec, min, hour, day, month, dow] = parts;
-      const ordinal = (n: number) => { const s = ["th","st","nd","rd"], v = n % 100; return n + (s[(v-20)%10] || s[v] || s[0]); };
-        if (min === '0' && hour === '0' && day === '*' && month === '*' && dow === '*') return 'Daily at midnight';
-        if (min === '0' && hour === '0' && day === '*' && month === '*' && dow !== '*') return `Weekly on ${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][parseInt(dow)] || 'Unknown'}`;
-        if (min === '0' && hour === '0' && day !== '*' && month === '*' && dow === '*') return `Monthly on the ${ordinal(parseInt(day))}`;
-        if (min !== '*' && hour !== '*' && day === '*' && month === '*' && dow === '*') return `Daily at ${hour}:${min.padStart(2, '0')}`;
-        if (min !== '*' && hour !== '*' && day !== '*' && month !== '*' && dow === '*') return `On ${month}/${day} at ${hour}:${min.padStart(2, '0')}`;
-        return `Custom: ${rule}`;
+        // sec min hr dom mon dow
+        const [, minStr, hrStr, domStr, , dowStr] = parts;
+        const min = parseInt(minStr, 10);
+        const hr = parseInt(hrStr, 10);
+        const time = `${String(hr).padStart(2, "0")}:${String(min).padStart(2, "0")} UTC`;
+        if (domStr === '*' && dowStr === '*') return `Daily at ${time}`;
+        if (domStr === '*' && dowStr !== '*') return `Weekly on ${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][parseInt(dowStr,10)] || 'day '+dowStr} at ${time}`;
+        if (domStr !== '*' && dowStr === '*') return `Monthly on the ${ordinal(parseInt(domStr,10))} at ${time}`;
+        return rule;
       }
       return rule;
     };
