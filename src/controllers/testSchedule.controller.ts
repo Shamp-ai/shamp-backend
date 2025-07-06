@@ -672,6 +672,7 @@ export const getTrashedSchedules = async (req: Request, res: Response) => {
       nextRun: schedule.nextRun,
       recurrenceRule: friendlyCron(schedule.recurrenceRule),
       trashed: true,
+      createdBy: (schedule as any).createdBy?.toString(),
     }));
 
     res.json(result);
