@@ -14,7 +14,8 @@
     "migrate": "ts-node src/scripts/migrate.ts",
     "migrate:personas": "npm run migrate personas",
     "migrate:batchpersonas": "npm run migrate batchpersonas",
-    "migrate:batchtests": "npm run migrate batchtests"
+    "migrate:batchtests": "npm run migrate batchtests",
+    "migrate:issues": "npm run migrate issues"
   },
   "dependencies": {
     "@dicebear/collection": "^9.2.2",

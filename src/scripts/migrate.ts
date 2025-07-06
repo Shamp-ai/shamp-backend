@@ -21,6 +21,7 @@ import BatchTest from '../models/batchTest.model';
 import Workspace from '../models/workspace.model';
 import WorkspaceMembership from '../models/workspaceMembership.model';
 import WorkspaceSettings from '../models/workspaceSettings.model';
+import RunIssues from '../models/issue.model';
 
 async function main() {
   const command = process.argv[2];
@@ -37,6 +38,7 @@ Commands:
   personas   - Migrate personas
   batchpersonas - Migrate batch personas
   batchtests - Migrate batch tests
+  issues     - Migrate issues
   
 Examples:
   npm run migrate preview
@@ -46,6 +48,7 @@ Examples:
   npm run migrate personas
   npm run migrate batchpersonas
   npm run migrate batchtests
+  npm run migrate issues
     `);
     process.exit(1);
   }
@@ -84,6 +87,11 @@ Examples:
       case 'batchtests':
         await connectDB();
         await migrateBatchTestsWithWorkspace();
+        break;
+      
+      case 'issues':
+        await connectDB();
+        await migrateIssuesWithWorkspace();
         break;
       
       default:
@@ -419,6 +427,51 @@ async function migrateBatchTestsWithWorkspace() {
   console.log('BatchTest migration completed');
 }
 
+async function migrateIssuesWithWorkspace() {
+  console.log('Starting migration to add workspace field to existing issues...');
+  const issuesWithout = await RunIssues.find({ workspace: { $exists: false } });
+  console.log(`Found ${issuesWithout.length} issues without workspace field`);
+  for (const iss of issuesWithout) {
+    try {
+      let workspaceId: any = null;
+
+      // 1. Try workspace from linked test if available
+      if (iss.test) {
+        const testDoc: any = await Test.findById(iss.test);
+        if (testDoc && testDoc.workspace) workspaceId = testDoc.workspace;
+      }
+
+      // 2. Try workspace from linked testRun if available
+      if (!workspaceId && iss.testRun) {
+        const runDoc: any = await TestRun.findById(iss.testRun);
+        if (runDoc && runDoc.workspace) workspaceId = runDoc.workspace;
+
+        // Fallback: if testRun has test, get its test's workspace
+        if (!workspaceId && runDoc && runDoc.test) {
+          const testDoc: any = await Test.findById(runDoc.test);
+          if (testDoc && testDoc.workspace) workspaceId = testDoc.workspace;
+        }
+      }
+
+      // 3. If still null, attempt via persona -> createdBy membership (unlikely)
+      if (!workspaceId && iss.persona) {
+        const personaDoc: any = await import('../models/persona.model').then(m=>m.default.findById(iss.persona));
+        if (personaDoc && personaDoc.workspace) workspaceId = personaDoc.workspace;
+      }
+
+      if (workspaceId) {
+        await RunIssues.updateOne({ _id: iss._id }, { $set: { workspace: workspaceId } });
+        console.log(`Updated issue ${iss._id} with workspace ${workspaceId}`);
+      } else {
+        console.log(`Could not determine workspace for issue ${iss._id}`);
+      }
+    } catch (err) {
+      console.error('Error migrating issue', iss._id, err);
+    }
+  }
+  console.log('Issues migration completed');
+}
+
 async function runMigrations() {
   try {
     await connectDB();
@@ -428,6 +481,7 @@ async function runMigrations() {
     await migratePersonasWithWorkspace();
     await migrateBatchPersonasWithWorkspace();
     await migrateBatchTestsWithWorkspace();
+    await migrateIssuesWithWorkspace();
 
     console.log('All migrations completed successfully');
   } catch (error) {
@@ -442,7 +496,7 @@ if (require.main === module) {
   runMigrations();
 }
 
-export { runMigrations, migrateProjectsWithWorkspace, migratePersonasWithWorkspace, migrateBatchPersonasWithWorkspace, migrateBatchTestsWithWorkspace };
+export { runMigrations, migrateProjectsWithWorkspace, migratePersonasWithWorkspace, migrateBatchPersonasWithWorkspace, migrateBatchTestsWithWorkspace, migrateIssuesWithWorkspace };
 
 // Run the script
 main(); 
