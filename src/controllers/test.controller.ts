@@ -778,14 +778,16 @@ export const getTestRunsForTest = async (req: Request, res: Response) => {
     // Both admins and members can view test runs for any test in the workspace
     // Find all non-trashed testruns for this test
     const testruns = await TestRun.find({ test: id, trashed: { $ne: true } })
-      .populate({ path: 'persona', select: 'name' })
+      .populate({ path: 'persona', select: 'name avatarUrl' })
       .populate('artifacts');
     const result = testruns.map(tr => {
       const personaName = tr.persona && typeof tr.persona === 'object' && 'name' in tr.persona ? (tr.persona as any).name : undefined;
+      const personaAvatarUrl = tr.persona && typeof tr.persona === 'object' && 'avatarUrl' in tr.persona ? (tr.persona as any).avatarUrl : undefined;
       const recordings = (tr.artifacts || []).filter((a: any) => a.type === 'recording');
       return {
         _id: tr._id,
         personaName,
+        personaAvatarUrl,
         status: tr.status,
         browserUseStatus: tr.browserUseStatus,
         stepsWithScreenshots: tr.stepsWithScreenshots,

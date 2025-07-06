@@ -440,17 +440,18 @@ export const getTestRunsForBatchTest = async (req: Request, res: Response) => {
     // Fetch runs in one lightweight query instead of relying on populated docs
     const runDocs = await TestRun.find({ _id: { $in: batchTest.testRuns }, trashed: { $ne: true } })
       .select('_id status browserUseStatus scheduledFor persona analysis')
-      .populate({ path: 'persona', select: 'name' })
+      .populate({ path: 'persona', select: 'name avatarUrl' })
       .lean();
 
     const result = runDocs.map((tr: any) => ({
-        _id: tr._id,
+      _id: tr._id,
       personaName: tr.persona && typeof tr.persona === 'object' ? tr.persona.name : undefined,
-        status: tr.status,
-        browserUseStatus: tr.browserUseStatus,
-        analysis: tr.analysis,
+      personaAvatarUrl: tr.persona && typeof tr.persona === 'object' ? tr.persona.avatarUrl : undefined,
+      status: tr.status,
+      browserUseStatus: tr.browserUseStatus,
+      analysis: tr.analysis,
       scheduledFor: tr.scheduledFor,
-        test: String(batchTest.test),
+      test: String(batchTest.test),
     }));
 
     res.json(result);

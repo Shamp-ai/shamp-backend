@@ -707,13 +707,14 @@ export const getProjectTestruns = async (req: Request, res: Response) => {
     // Fetch runs in a lean, lightweight query
     const runDocs = await TestRun.find({ test: { $in: testIds }, trashed: { $ne: true } })
       .select('_id status browserUseStatus scheduledFor persona analysis test')
-      .populate({ path: 'persona', select: 'name' })
+      .populate({ path: 'persona', select: 'name avatarUrl' })
       .lean();
 
     // Transform response
     const result = runDocs.map((tr: any) => ({
       _id: tr._id,
       personaName: tr.persona && typeof tr.persona === 'object' ? tr.persona.name : undefined,
+      personaAvatarUrl: tr.persona && typeof tr.persona === 'object' ? tr.persona.avatarUrl : undefined,
       status: tr.status,
       browserUseStatus: tr.browserUseStatus,
       scheduledFor: tr.scheduledFor,
