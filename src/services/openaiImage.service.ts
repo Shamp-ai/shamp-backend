@@ -18,29 +18,21 @@ export class OpenAIImageService {
     const prompt = personaAvatarPrompt(persona);
 
     const response = await openai.images.generate({
-      model: 'gpt-image-1',
+      model: 'dall-e-3',
       prompt,
       size: '1024x1024',
-      output_format: 'jpeg',
-      quality: 'high',
+      n: 1,
     } as any);
 
     if (!response?.data?.length) {
       throw new Error('OpenAI image generation returned no data.');
     }
 
-    // Prefer base64 payload; fall back to fetching URL if provided.
+    // The DALL·E 3 API returns image URLs.
     // @ts-ignore – SDK fields are not typed yet
-    const base64 = response.data[0].b64_json as string | undefined;
-    if (base64) {
-      return Buffer.from(base64, 'base64');
-    }
-
-    // If only a URL is returned, fetch the image bytes.
-    // @ts-ignore
     const url = response.data[0].url as string | undefined;
     if (!url) {
-      throw new Error('OpenAI image generation response missing both b64_json and url fields.');
+      throw new Error('OpenAI image generation response missing url field.');
     }
 
     const imageRes = await axios.get<ArrayBuffer>(url, { responseType: 'arraybuffer' });

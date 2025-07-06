@@ -8,6 +8,7 @@ import {
   checkWorkspaceAccess,
   getWorkspacePersonas
 } from "../utils/permissions";
+import { OpenAIImageService } from '../services/openaiImage.service';
 
 // Create a new persona
 export const createPersona = async (req: Request, res: Response) => {
@@ -21,17 +22,27 @@ export const createPersona = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
 
-    // 1. Generate avatar SVG with DiceBear
+    // 1. Try OpenAI DALL·E 3 avatar; fall back to DiceBear SVG
     const personaData = { name: capitalizedName, gender, traits, background, description, goals, frustrations, preferredDevices };
-    const avatarSvg = await DicebearService.generateAvatarSvg(personaData);
-
-    // 2. Upload SVG to Cloudinary
     let avatarUrl = '';
     try {
-      avatarUrl = await CloudinaryService.uploadAvatarSvg(avatarSvg, capitalizedName.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now());
+      const avatarBuffer = await OpenAIImageService.generateAvatarBuffer(personaData);
+      avatarUrl = await CloudinaryService.uploadAvatarBuffer(
+        avatarBuffer,
+        capitalizedName.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now(),
+        'jpg'
+      );
     } catch (uploadErr) {
-      // If upload fails, continue without avatar
-      avatarUrl = '';
+      console.error('OpenAI avatar generation failed, falling back to DiceBear:', uploadErr);
+      try {
+        const avatarSvg = await DicebearService.generateAvatarSvg(personaData);
+        avatarUrl = await CloudinaryService.uploadAvatarSvg(
+          avatarSvg,
+          capitalizedName.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
+        );
+      } catch (svgErr) {
+        avatarUrl = '';
+      }
     }
 
     // 3. Create persona with avatarUrl
@@ -126,7 +137,7 @@ export const updatePersona = async (req: Request, res: Response) => {
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
-    const { name, description, goals, frustrations, traits, background, preferredDevices, gender } = req.body;
+    const { name, description, goals, frustrations, traits, background, preferredDevices, gender, regenerateAvatar } = req.body;
     if (name !== undefined) persona.name = name;
     if (description !== undefined) persona.description = description;
     if (goals !== undefined) persona.goals = goals;
@@ -140,6 +151,51 @@ export const updatePersona = async (req: Request, res: Response) => {
     if (!persona.workspace) {
       (persona as any).workspace = req.workspaceId;
     }
+
+    // Optionally regenerate avatar if requested or if avatar missing
+    if (regenerateAvatar) {
+      const personaDataForAvatar = {
+        name: persona.name,
+        gender: persona.gender,
+        traits: persona.traits,
+        background: persona.background,
+        description: persona.description,
+        goals: persona.goals,
+        frustrations: persona.frustrations,
+        preferredDevices: persona.preferredDevices,
+      } as any;
+
+      try {
+        const buffer = await OpenAIImageService.generateAvatarBuffer(personaDataForAvatar);
+        // delete old avatar
+        if (persona.avatarUrl) {
+          const matches = persona.avatarUrl.match(/\/personas\/([^\.\/]+)\./);
+          if (matches && matches[1]) {
+            await CloudinaryService.deleteAvatar(`personas/${matches[1]}`);
+          }
+        }
+        persona.avatarUrl = await CloudinaryService.uploadAvatarBuffer(
+          buffer,
+          persona.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now(),
+          'jpg'
+        );
+      } catch (avatarErr) {
+        try {
+          const svg = await DicebearService.generateAvatarSvg(personaDataForAvatar);
+          if (persona.avatarUrl) {
+            const matches = persona.avatarUrl.match(/\/personas\/([^\.\/]+)\./);
+            if (matches && matches[1]) {
+              await CloudinaryService.deleteAvatar(`personas/${matches[1]}`);
+            }
+          }
+          persona.avatarUrl = await CloudinaryService.uploadAvatarSvg(
+            svg,
+            persona.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
+          );
+        } catch {}
+      }
+    }
+
     await persona.save();
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
