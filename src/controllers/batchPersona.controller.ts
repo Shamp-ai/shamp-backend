@@ -29,6 +29,7 @@ export const createBatchPersona = async (req: Request, res: Response) => {
       requiredFields,
       additionalContext,
       createdBy: new mongoose.Types.ObjectId(req.user._id),
+      workspace: new mongoose.Types.ObjectId(req.workspaceId),
     });
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');

@@ -152,21 +152,28 @@ export async function getWorkspaceProjects(workspaceId: string): Promise<any[]> 
  */
 export async function getWorkspacePersonas(workspaceId: string): Promise<any[]> {
   const Persona = (await import('../models/persona.model')).default;
-  
+
+  // --- New approach: prefer direct workspace linkage ---
+  const direct = await Persona.find({ workspace: workspaceId }).populate('createdBy');
+
+  // For legacy personas without workspace field, fall back to creator membership
+  const legacyNeeded = await Persona.countDocuments({ workspace: { $exists: false } });
+  if (!legacyNeeded) return direct;
+
   // Get all users who are members of this workspace
   const memberships = await WorkspaceMembership.find({
     workspace: workspaceId,
-    isActive: true
+    isActive: true,
   }).populate('user');
-  
-  const userIds = memberships.map(m => (m.user as any)._id);
-  
-  // Get all personas created by users in this workspace
-  const personas = await Persona.find({
-    createdBy: { $in: userIds }
+
+  const userIds = memberships.map((m) => (m.user as any)._id);
+
+  const legacy = await Persona.find({
+    workspace: { $exists: false },
+    createdBy: { $in: userIds },
   }).populate('createdBy');
-  
-  return personas;
+
+  return [...direct, ...legacy];
 }
 
 /**

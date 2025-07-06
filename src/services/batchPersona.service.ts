@@ -17,6 +17,7 @@ export async function generateBatchPersona({
   name,
   description,
   createdBy,
+  workspace,
 }: {
   count: number;
   targetAudience?: string;
@@ -26,6 +27,7 @@ export async function generateBatchPersona({
   name: string;
   description?: string;
   createdBy: mongoose.Types.ObjectId;
+  workspace: mongoose.Types.ObjectId;
 }) {
   try {
     // 1. Build the prompt
@@ -87,6 +89,7 @@ export async function generateBatchPersona({
       const personaDoc = await Persona.create({
         ...persona,
         createdBy,
+        workspace,
         avatarUrl,
       });
       personaDocs.push(personaDoc);

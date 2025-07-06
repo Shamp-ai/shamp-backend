@@ -14,6 +14,7 @@ export interface IPersona extends Document {
   gender?: Gender;
   createdBy: mongoose.Types.ObjectId;
   avatarUrl?: string;
+  workspace: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -30,6 +31,7 @@ const PersonaSchema: Schema = new Schema(
     gender: { type: String, enum: ["Male", "Female", "Prefer not to say"], required: false },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     avatarUrl: { type: String },
+    workspace: { type: Schema.Types.ObjectId, ref: "Workspace", required: true },
   },
   { timestamps: true }
 );

@@ -45,12 +45,13 @@ export const createPersona = async (req: Request, res: Response) => {
       preferredDevices,
       gender,
       createdBy: req.user._id,
+      workspace: req.workspaceId,
       avatarUrl,
     });
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('persona:created', persona);
+      io.emit('persona:created', { ...persona.toObject(), workspace: req.workspaceId });
     }
     res.status(201).json(persona);
   } catch (err) {
@@ -87,7 +88,11 @@ export const getPersona = async (req: Request, res: Response) => {
     const persona = await Persona.findById(req.params.id).populate('createdBy');
     if (!persona) return res.status(404).json({ error: "Persona not found" });
     
-    // Check if persona creator is in the user's workspace
+    // Prefer direct workspace linkage when available
+    if (persona.workspace && persona.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    // Legacy fallback using creator membership
     const creator = persona.createdBy as any;
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
@@ -111,7 +116,10 @@ export const updatePersona = async (req: Request, res: Response) => {
     const persona = await Persona.findById(req.params.id).populate('createdBy');
     if (!persona) return res.status(404).json({ error: "Persona not found" });
     
-    // Check if persona creator is in the user's workspace
+    // Workspace check first
+    if (persona.workspace && persona.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     const creator = persona.createdBy as any;
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
@@ -127,11 +135,16 @@ export const updatePersona = async (req: Request, res: Response) => {
     if (background !== undefined) persona.background = background;
     if (preferredDevices !== undefined) persona.preferredDevices = preferredDevices;
     if (gender !== undefined) persona.gender = gender;
+
+    // Backfill workspace for legacy personas
+    if (!persona.workspace) {
+      (persona as any).workspace = req.workspaceId;
+    }
     await persona.save();
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('persona:updated', persona);
+      io.emit('persona:updated', { ...persona.toObject(), workspace: req.workspaceId });
     }
     res.json(persona);
   } catch (err) {
@@ -149,7 +162,10 @@ export const deletePersona = async (req: Request, res: Response) => {
     const persona = await Persona.findById(req.params.id).populate('createdBy');
     if (!persona) return res.status(404).json({ error: "Persona not found" });
     
-    // Check if persona creator is in the user's workspace
+    // Workspace check first
+    if (persona.workspace && persona.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     const creator = persona.createdBy as any;
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
     
@@ -174,7 +190,7 @@ export const deletePersona = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('persona:deleted', { _id: req.params.id });
+      io.emit('persona:deleted', { _id: req.params.id, workspace: req.workspaceId });
     }
     res.json({ message: "Persona deleted" });
   } catch (err) {
@@ -214,11 +230,12 @@ export const uploadPersonaDocument = async (req: Request, res: Response) => {
           preferredDevices: p.preferredDevices,
           gender: p.gender,
           createdBy: req.user._id,
+          workspace: req.workspaceId,
         });
         createdPersonas.push(persona);
         // Emit real-time event for each created persona
         if (io) {
-          io.emit('persona:created', persona);
+          io.emit('persona:created', { ...persona.toObject(), workspace: req.workspaceId });
         }
       } catch (err) {
         errors.push({ index: i, error: (err as Error).message, persona: p });
