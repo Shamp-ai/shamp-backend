@@ -22,6 +22,8 @@ import Workspace from '../models/workspace.model';
 import WorkspaceMembership from '../models/workspaceMembership.model';
 import WorkspaceSettings from '../models/workspaceSettings.model';
 import RunIssues from '../models/issue.model';
+import Notification from '../models/notification.model';
+import TestSchedule from '../models/testSchedule.model';
 
 async function main() {
   const command = process.argv[2];
@@ -39,6 +41,7 @@ Commands:
   batchpersonas - Migrate batch personas
   batchtests - Migrate batch tests
   issues     - Migrate issues
+  notifications - Migrate notifications
   
 Examples:
   npm run migrate preview
@@ -49,6 +52,7 @@ Examples:
   npm run migrate batchpersonas
   npm run migrate batchtests
   npm run migrate issues
+  npm run migrate notifications
     `);
     process.exit(1);
   }
@@ -92,6 +96,11 @@ Examples:
       case 'issues':
         await connectDB();
         await migrateIssuesWithWorkspace();
+        break;
+      
+      case 'notifications':
+        await connectDB();
+        await migrateNotificationsWithWorkspace();
         break;
       
       default:
@@ -472,6 +481,69 @@ async function migrateIssuesWithWorkspace() {
   console.log('Issues migration completed');
 }
 
+async function migrateNotificationsWithWorkspace() {
+  console.log('Starting migration to add workspace field to existing notifications...');
+  const notifsWithout = await Notification.find({ workspace: { $exists: false } });
+  console.log(`Found ${notifsWithout.length} notifications without workspace field`);
+
+  for (const notif of notifsWithout) {
+    try {
+      let workspaceId: any = null;
+
+      const data: any = notif.data || {};
+
+      // 1. If data contains testRun -> get its workspace via TestRun
+      if (!workspaceId && data.testRun) {
+        const runDoc: any = await TestRun.findById(data.testRun);
+        if (runDoc && runDoc.workspace) workspaceId = runDoc.workspace;
+      }
+
+      // 2. batchTest -> BatchTest.workspace
+      if (!workspaceId && data.batchTest) {
+        const btDoc: any = await BatchTest.findById(data.batchTest);
+        if (btDoc && btDoc.workspace) workspaceId = btDoc.workspace;
+      }
+
+      // 3. test -> Test.workspace
+      if (!workspaceId && data.test) {
+        const testDoc: any = await Test.findById(data.test);
+        if (testDoc && testDoc.workspace) workspaceId = testDoc.workspace;
+      }
+
+      // 4. testSchedule -> TestSchedule (if model exists)
+      if (!workspaceId && data.testSchedule) {
+        try {
+          const schedDoc: any = await TestSchedule.findById(data.testSchedule);
+          if (schedDoc && schedDoc.workspace) workspaceId = schedDoc.workspace;
+        } catch {}
+      }
+
+      // 5. Fallback: recipient user's default / membership workspace
+      if (!workspaceId && notif.user) {
+        const recipient = await User.findById(notif.user);
+        if (recipient) {
+          workspaceId = recipient.defaultWorkspace;
+          if (!workspaceId) {
+            const membership = await WorkspaceMembership.findOne({ user: recipient._id, isActive: true });
+            if (membership) workspaceId = membership.workspace;
+          }
+        }
+      }
+
+      if (workspaceId) {
+        await Notification.updateOne({ _id: notif._id }, { $set: { workspace: workspaceId } });
+        console.log(`Updated notification ${notif._id} with workspace ${workspaceId}`);
+      } else {
+        console.log(`Could not determine workspace for notification ${notif._id}`);
+      }
+    } catch (err) {
+      console.error('Error migrating notification', notif._id, err);
+    }
+  }
+
+  console.log('Notifications migration completed');
+}
+
 async function runMigrations() {
   try {
     await connectDB();
@@ -482,6 +554,7 @@ async function runMigrations() {
     await migrateBatchPersonasWithWorkspace();
     await migrateBatchTestsWithWorkspace();
     await migrateIssuesWithWorkspace();
+    await migrateNotificationsWithWorkspace();
 
     console.log('All migrations completed successfully');
   } catch (error) {
@@ -496,7 +569,7 @@ if (require.main === module) {
   runMigrations();
 }
 
-export { runMigrations, migrateProjectsWithWorkspace, migratePersonasWithWorkspace, migrateBatchPersonasWithWorkspace, migrateBatchTestsWithWorkspace, migrateIssuesWithWorkspace };
+export { runMigrations, migrateProjectsWithWorkspace, migratePersonasWithWorkspace, migrateBatchPersonasWithWorkspace, migrateBatchTestsWithWorkspace, migrateIssuesWithWorkspace, migrateNotificationsWithWorkspace };
 
 // Run the script
 main(); 
