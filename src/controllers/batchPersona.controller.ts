@@ -34,13 +34,13 @@ export const createBatchPersona = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('batchPersona:created', batchPersona);
+      io.emit('batchPersona:created', { ...batchPersona.toObject(), workspace: req.workspaceId });
       // Emit persona:created for each persona in the batch
       if (Array.isArray(batchPersona.personas)) {
         // Populate personas if not already
         const personaDocs = await Persona.find({ _id: { $in: batchPersona.personas } });
         personaDocs.forEach(persona => {
-          io.emit('persona:created', persona);
+          io.emit('persona:created', { ...persona.toObject(), workspace: req.workspaceId });
         });
       }
     }
@@ -87,10 +87,13 @@ export const getBatchPersonaById = async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'BatchPersona not found' });
     }
     
-    // Check if batch persona creator is in the user's workspace
+    // Workspace check first
+    if (batchPersona.workspace && batchPersona.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    // Legacy fallback
     const creator = batchPersona.createdBy as any;
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
-    
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -113,10 +116,12 @@ export const deleteBatchPersona = async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'BatchPersona not found' });
     }
     
-    // Check if batch persona creator is in the user's workspace
+    // Workspace check first
+    if (batchPersona.workspace && batchPersona.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     const creator = batchPersona.createdBy as any;
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
-    
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -155,10 +160,10 @@ export const deleteBatchPersona = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('batchPersona:deleted', { _id: id });
+      io.emit('batchPersona:deleted', { _id: id, workspace: req.workspaceId });
       // Emit persona:deleted for each deleted persona
       deletedPersonaIds.forEach(personaId => {
-        io.emit('persona:deleted', { _id: personaId });
+        io.emit('persona:deleted', { _id: personaId, workspace: req.workspaceId });
       });
     }
     res.json({ success: true });
@@ -185,10 +190,12 @@ export const updateBatchPersonaName = async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'BatchPersona not found' });
     }
     
-    // Check if batch persona creator is in the user's workspace
+    // Workspace check first
+    if (batchPersona.workspace && batchPersona.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     const creator = batchPersona.createdBy as any;
     const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
-    
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -201,7 +208,7 @@ export const updateBatchPersonaName = async (req: Request, res: Response) => {
 
     const io = req.app.get('io');
     if (io) {
-      io.emit('batchPersona:updated', batchPersona);
+      io.emit('batchPersona:updated', { ...batchPersona.toObject(), workspace: req.workspaceId });
     }
 
     res.json(batchPersona);

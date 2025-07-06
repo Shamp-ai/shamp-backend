@@ -102,6 +102,7 @@ export async function generateBatchPersona({
       personas: personaDocs.map(p => p._id),
       generationParams: { count, targetAudience, diversity, requiredFields, additionalContext },
       createdBy,
+      workspace,
     });
 
     return batchPersona;

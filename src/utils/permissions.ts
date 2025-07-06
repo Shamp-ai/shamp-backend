@@ -195,21 +195,19 @@ export async function getWorkspaceTests(workspaceId: string): Promise<any[]> {
  */
 export async function getWorkspaceBatchPersonas(workspaceId: string): Promise<any[]> {
   const BatchPersona = (await import('../models/batchPersona.model')).default;
-  
-  // Get all users who are members of this workspace
-  const memberships = await WorkspaceMembership.find({
-    workspace: workspaceId,
-    isActive: true
-  }).populate('user');
-  
-  const userIds = memberships.map(m => (m.user as any)._id);
-  
-  // Get all batch personas created by users in this workspace
-  const batchPersonas = await BatchPersona.find({
-    createdBy: { $in: userIds }
-  }).populate('createdBy');
-  
-  return batchPersonas;
+
+  // Prefer documents that explicitly store workspace reference
+  const direct = await BatchPersona.find({ workspace: workspaceId }).populate('createdBy');
+
+  // Legacy fallback using creator membership
+  const legacyNeeded = await BatchPersona.countDocuments({ workspace: { $exists: false } });
+  if (!legacyNeeded) return direct;
+
+  const memberships = await WorkspaceMembership.find({ workspace: workspaceId, isActive: true }).populate('user');
+  const userIds = memberships.map((m) => (m.user as any)._id);
+  const legacy = await BatchPersona.find({ workspace: { $exists: false }, createdBy: { $in: userIds } }).populate('createdBy');
+
+  return [...direct, ...legacy];
 }
 
 /**
