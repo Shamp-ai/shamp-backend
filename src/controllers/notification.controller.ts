@@ -1,22 +1,46 @@
 import { Request, Response } from 'express';
 import Notification from '../models/notification.model';
-import { getWorkspaceMembers } from "../utils/permissions";
+import { getWorkspaceMembers, getUserWorkspaces, checkWorkspaceAccess } from "../utils/permissions";
 
-// Get all notifications for the requesting user's workspace
+// Helper to get user IDs for workspace(s)
+async function getUserIdsForWorkspaces(workspaceIds: string[]): Promise<string[]> {
+  const allMemberIds = new Set<string>();
+  for (const wsId of workspaceIds) {
+    const members = await getWorkspaceMembers(wsId);
+    members.forEach(m => allMemberIds.add(m.user.toString()));
+  }
+  return Array.from(allMemberIds);
+}
+
+// Get notifications (all workspaces or specific)
 export const getNotifications = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.workspaceId) {
-      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
+    if (!req.user) {
+      return res.status(401).json({ error: 'Not authenticated' });
     }
 
-    // Get all users in this workspace
-    const workspaceMembers = await getWorkspaceMembers(req.workspaceId);
-    const userIds = workspaceMembers.map(member => member.user);
+    // Determine target workspaces
+    const workspaceParam = (req.query.workspace as string) || req.headers['x-workspace-id'] as string | undefined;
 
-    // Get all notifications for users in this workspace
+    let workspaceIds: string[] = [];
+
+    if (workspaceParam && workspaceParam !== 'all') {
+      // Specific workspace requested – validate access
+      const hasAccess = await checkWorkspaceAccess(req.user._id.toString(), workspaceParam);
+      if (!hasAccess) return res.status(403).json({ error: 'Forbidden' });
+      workspaceIds = [workspaceParam];
+    } else {
+      // All workspaces the user belongs to
+      const memberships = await getUserWorkspaces(req.user._id.toString());
+      workspaceIds = memberships.map(m => m.workspace._id.toString());
+    }
+
+    // Gather member userIds across all relevant workspaces
+    const userIds = await getUserIdsForWorkspaces(workspaceIds);
+
     const notifications = await Notification.find({
       user: { $in: userIds }
-    }).sort({ createdAt: -1 }); // Sort by newest first
+    }).sort({ createdAt: -1 });
 
     res.json(notifications);
   } catch (err) {
@@ -24,64 +48,79 @@ export const getNotifications = async (req: Request, res: Response) => {
   }
 };
 
-// Mark all notifications as read for the requesting user's workspace
+// Mark all notifications as read (for workspace or all)
 export const markAllNotificationsAsRead = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.workspaceId) {
-      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
+    if (!req.user) {
+      return res.status(401).json({ error: 'Not authenticated' });
     }
 
-    // Get all users in this workspace
-    const workspaceMembers = await getWorkspaceMembers(req.workspaceId);
-    const userIds = workspaceMembers.map(member => member.user);
+    const workspaceParam = (req.query.workspace as string) || req.headers['x-workspace-id'] as string | undefined;
 
-    // Mark all notifications as read for users in this workspace
-    const result = await Notification.updateMany(
-      { user: { $in: userIds }, read: false },
-      { $set: { read: true } }
-    );
-
-    // Emit real-time event
-    const ioGlobal = (global as any).io || null;
-    if (ioGlobal) {
-      ioGlobal.emit('notifications:markAllRead', { workspace: req.workspaceId });
+    let workspaceIds: string[] = [];
+    if (workspaceParam && workspaceParam !== 'all') {
+      const hasAccess = await checkWorkspaceAccess(req.user._id.toString(), workspaceParam);
+      if (!hasAccess) return res.status(403).json({ error: 'Forbidden' });
+      workspaceIds = [workspaceParam];
+    } else {
+      const memberships = await getUserWorkspaces(req.user._id.toString());
+      workspaceIds = memberships.map(m => m.workspace._id.toString());
     }
 
-    res.json({ 
-      message: 'All notifications marked as read',
-      modifiedCount: result.modifiedCount 
-    });
+    // Update only notifications belonging to the current user within the selected workspace scope
+    const filter: any = { user: req.user._id, read: false };
+    if (workspaceParam && workspaceParam !== 'all') {
+      filter.workspace = workspaceParam;
+    } else {
+      filter.workspace = { $in: workspaceIds };
+    }
+
+    const result = await Notification.updateMany(filter, { $set: { read: true } });
+
+    const io = req.app.get('io');
+    if (io) {
+      workspaceIds.forEach(id => io.emit('notifications:markAllRead', { workspace: id }));
+    }
+
+    res.json({ message: 'All notifications marked as read', modifiedCount: result.modifiedCount });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
 };
 
-// Clear (delete) all notifications for the requesting user's workspace
+// Clear notifications
 export const clearAllNotifications = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.workspaceId) {
-      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
+    if (!req.user) {
+      return res.status(401).json({ error: 'Not authenticated' });
     }
 
-    // Get all users in this workspace
-    const workspaceMembers = await getWorkspaceMembers(req.workspaceId);
-    const userIds = workspaceMembers.map(member => member.user);
-
-    // Delete all notifications for users in this workspace
-    const result = await Notification.deleteMany({
-      user: { $in: userIds }
-    });
-
-    // Emit real-time event
-    const ioGlobal = (global as any).io || null;
-    if (ioGlobal) {
-      ioGlobal.emit('notifications:cleared', { workspace: req.workspaceId });
+    const workspaceParam = (req.query.workspace as string) || req.headers['x-workspace-id'] as string | undefined;
+    let workspaceIds: string[] = [];
+    if (workspaceParam && workspaceParam !== 'all') {
+      const hasAccess = await checkWorkspaceAccess(req.user._id.toString(), workspaceParam);
+      if (!hasAccess) return res.status(403).json({ error: 'Forbidden' });
+      workspaceIds = [workspaceParam];
+    } else {
+      const memberships = await getUserWorkspaces(req.user._id.toString());
+      workspaceIds = memberships.map(m => m.workspace._id.toString());
     }
 
-    res.json({ 
-      message: 'All notifications cleared',
-      deletedCount: result.deletedCount 
-    });
+    const delFilter: any = { user: req.user._id };
+    if (workspaceParam && workspaceParam !== 'all') {
+      delFilter.workspace = workspaceParam;
+    } else {
+      delFilter.workspace = { $in: workspaceIds };
+    }
+
+    const result = await Notification.deleteMany(delFilter);
+
+    const io = req.app.get('io');
+    if (io) {
+      workspaceIds.forEach(id => io.emit('notifications:cleared', { workspace: id }));
+    }
+
+    res.json({ message: 'All notifications cleared', deletedCount: result.deletedCount });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
