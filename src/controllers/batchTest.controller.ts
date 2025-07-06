@@ -2,7 +2,6 @@ import { Request, Response } from 'express';
 import BatchTest from '../models/batchTest.model';
 import Project from '../models/project.model';
 import BatchPersona from '../models/batchPersona.model';
-import User from '../models/user.model';
 import TestRun from '../models/testrun.model';
 import { 
   checkWorkspaceAccess,

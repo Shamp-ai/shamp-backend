@@ -13,7 +13,8 @@
     "postinstall": "npm run build",
     "migrate": "ts-node src/scripts/migrate.ts",
     "migrate:personas": "npm run migrate personas",
-    "migrate:batchpersonas": "npm run migrate batchpersonas"
+    "migrate:batchpersonas": "npm run migrate batchpersonas",
+    "migrate:batchtests": "npm run migrate batchtests"
   },
   "dependencies": {
     "@dicebear/collection": "^9.2.2",

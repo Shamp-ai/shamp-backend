@@ -36,6 +36,7 @@ Commands:
   rollback   - Undo the migration (WARNING: destructive!)
   personas   - Migrate personas
   batchpersonas - Migrate batch personas
+  batchtests - Migrate batch tests
   
 Examples:
   npm run migrate preview
@@ -44,6 +45,7 @@ Examples:
   npm run migrate rollback
   npm run migrate personas
   npm run migrate batchpersonas
+  npm run migrate batchtests
     `);
     process.exit(1);
   }
@@ -77,6 +79,11 @@ Examples:
       case 'batchpersonas':
         await connectDB();
         await migrateBatchPersonasWithWorkspace();
+        break;
+      
+      case 'batchtests':
+        await connectDB();
+        await migrateBatchTestsWithWorkspace();
         break;
       
       default:
@@ -353,6 +360,65 @@ async function migrateBatchPersonasWithWorkspace() {
   console.log('BatchPersona migration completed');
 }
 
+async function migrateBatchTestsWithWorkspace() {
+  console.log('Starting migration to add workspace field to existing batch tests...');
+  const batchTestsWithout = await BatchTest.find({ workspace: { $exists: false } });
+  console.log(`Found ${batchTestsWithout.length} batch tests without workspace field`);
+  for (const bt of batchTestsWithout) {
+    try {
+      let workspaceId: any = null;
+
+      // 1. Prefer workspace from project if available
+      const project: any = await Project.findById(bt.project);
+      if (project && project.workspace) {
+        workspaceId = project.workspace;
+      }
+
+      // 2. Fallback to project creator's default / membership / owner workspace
+      if (!workspaceId && project && project.createdBy) {
+        const creator = await User.findById(project.createdBy);
+        if (creator) {
+          workspaceId = creator.defaultWorkspace;
+          if (!workspaceId) {
+            const membership = await WorkspaceMembership.findOne({ user: creator._id, isActive: true });
+            if (membership) workspaceId = membership.workspace;
+          }
+          if (!workspaceId) {
+            const ws = await Workspace.findOne({ ownerId: creator._id });
+            if (ws) workspaceId = ws._id;
+          }
+        }
+      }
+
+      // 3. Final fallback: batch test creator's workspaces
+      if (!workspaceId) {
+        const creator = await User.findById(bt.createdBy);
+        if (creator) {
+          workspaceId = creator.defaultWorkspace;
+          if (!workspaceId) {
+            const membership = await WorkspaceMembership.findOne({ user: creator._id, isActive: true });
+            if (membership) workspaceId = membership.workspace;
+          }
+          if (!workspaceId) {
+            const ws = await Workspace.findOne({ ownerId: creator._id });
+            if (ws) workspaceId = ws._id;
+          }
+        }
+      }
+
+      if (workspaceId) {
+        await BatchTest.updateOne({ _id: bt._id }, { $set: { workspace: workspaceId } });
+        console.log(`Updated batch test ${bt._id} with workspace ${workspaceId}`);
+      } else {
+        console.log(`Could not determine workspace for batch test ${bt._id}`);
+      }
+    } catch (err) {
+      console.error('Error migrating batch test', bt._id, err);
+    }
+  }
+  console.log('BatchTest migration completed');
+}
+
 async function runMigrations() {
   try {
     await connectDB();
@@ -361,6 +427,7 @@ async function runMigrations() {
     await migrateProjectsWithWorkspace();
     await migratePersonasWithWorkspace();
     await migrateBatchPersonasWithWorkspace();
+    await migrateBatchTestsWithWorkspace();
 
     console.log('All migrations completed successfully');
   } catch (error) {
@@ -375,7 +442,7 @@ if (require.main === module) {
   runMigrations();
 }
 
-export { runMigrations, migrateProjectsWithWorkspace, migratePersonasWithWorkspace, migrateBatchPersonasWithWorkspace };
+export { runMigrations, migrateProjectsWithWorkspace, migratePersonasWithWorkspace, migrateBatchPersonasWithWorkspace, migrateBatchTestsWithWorkspace };
 
 // Run the script
 main(); 

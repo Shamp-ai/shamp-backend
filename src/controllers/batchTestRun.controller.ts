@@ -1,6 +1,5 @@
 import { Request, Response } from 'express';
 import BatchTest from '../models/batchTest.model';
-import User from '../models/user.model';
 import { runBrowserUseTestRunCore } from './testrun.controller';
 import TestRun from '../models/testrun.model';
 import { pauseBrowserUseTask, resumeBrowserUseTask, stopBrowserUseTask } from '../services/browseruse.service';
