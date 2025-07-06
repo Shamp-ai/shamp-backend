@@ -78,17 +78,15 @@ export const searchTests = async (req: Request, res: Response) => {
     // Access-control filtering: include only tests that belong to the workspace
     const accessibleTests = [];
     for (const test of tests) {
-      // Workspace-aware filtering: prefer direct field, fallback to legacy creator membership
-      if (test.workspace && String(test.workspace) === req.workspaceId) {
+      if (test.workspace) {
+        if (String(test.workspace) !== req.workspaceId) continue; // mismatch, skip
         accessibleTests.push(test);
         continue;
       }
 
       const creator = test.createdBy as any;
-      if (!creator) continue; // orphaned tests – skip
-      
-      const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId as string);
-      if (hasAccess) {
+      if (!creator) continue;
+      if (await checkWorkspaceAccess(creator._id.toString(), req.workspaceId as string)) {
         accessibleTests.push(test);
       }
     }
@@ -194,14 +192,16 @@ export const searchNames = async (req: Request, res: Response) => {
 
     // Helper function to filter by workspace access
     const belongsToWorkspace = async (docCreator: any, docWorkspace?: any): Promise<boolean> => {
-      if (docWorkspace && String(docWorkspace) === workspaceId) return true;
+      if (docWorkspace) {
+        return String(docWorkspace) === workspaceId;
+      }
       if (!docCreator) return false;
       return await checkWorkspaceAccess(docCreator._id.toString(), workspaceId);
     };
 
     // --- Tests ---
     const testsRaw = await Test.find({ name: regex, trashed: { $ne: true } })
-      .select("_id name createdBy")
+      .select("_id name createdBy workspace")
       .populate({ path: "createdBy", select: "_id" })
       .limit(limit * 2) // fetch extra for filtering
       .lean();
@@ -217,7 +217,7 @@ export const searchNames = async (req: Request, res: Response) => {
     // --- Projects ---
     const Project = (await import("../models/project.model")).default;
     const projectsRaw = await Project.find({ name: regex, trashed: { $ne: true } })
-      .select("_id name createdBy")
+      .select("_id name createdBy workspace")
       .populate({ path: "createdBy", select: "_id" })
       .limit(limit * 2)
       .lean();
@@ -233,7 +233,7 @@ export const searchNames = async (req: Request, res: Response) => {
     // --- Personas ---
     const Persona = (await import("../models/persona.model")).default;
     const personasRaw = await Persona.find({ name: regex })
-      .select("_id name createdBy")
+      .select("_id name createdBy workspace")
       .populate({ path: "createdBy", select: "_id" })
       .limit(limit * 2)
       .lean();
@@ -249,7 +249,7 @@ export const searchNames = async (req: Request, res: Response) => {
     // --- BatchPersonas ---
     const BatchPersona = (await import("../models/batchPersona.model")).default;
     const batchRaw = await BatchPersona.find({ name: regex })
-      .select("_id name createdBy")
+      .select("_id name createdBy workspace")
       .populate({ path: "createdBy", select: "_id" })
       .limit(limit * 2)
       .lean();
