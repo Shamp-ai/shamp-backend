@@ -505,49 +505,7 @@ async function finalizeTestRun(
 
     // --- If status is 'stopped', save recordings and break ---
     if (status === 'stopped') {
-      let media = [];
-      try {
-        const mediaData = await getBrowserUseTaskMedia(testRun.browserUseTaskId ?? '');
-        if (Array.isArray(mediaData)) {
-          media = mediaData;
-        } else if (mediaData && Array.isArray(mediaData.media)) {
-          media = mediaData.media;
-        } else if (mediaData && Array.isArray(mediaData.recordings)) {
-          media = mediaData.recordings;
-        }
-      } catch (err) {
-        media = [];
-      }
-      for (const url of media) {
-        try {
-          const artifact = await Artifact.create({
-            testRun: testRun._id,
-            type: "recording",
-            url: url ?? '',
-            createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
-            source: "browseruse",
-          });
-          testRun.artifacts.push(artifact._id);
-          if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
-        } catch (err) {}
-      }
-      // Check if there are any screenshots, steps, or analysis
-      const hasScreenshots = await Artifact.exists({ testRun: testRun._id, type: 'screenshot' });
-      const hasSteps = await Artifact.exists({ testRun: testRun._id, type: 'step' });
-      const hasAnalysis = !!testRun.analysis;
-
-      // Only set status to 'cancelled' if no analysis was done and status is still 'running'
-      // If analysis was already done, preserve the existing status (succeeded/failed)
-      if (testRun.status === 'running' && !hasAnalysis) {
-        testRun.status = 'cancelled';
-      }
-
-      if (!hasScreenshots && !hasSteps && !hasAnalysis) {
-        if (!testRun.finishedAt) {
-          testRun.finishedAt = new Date();
-        }
-        if(!(await safeSave(testRun))) return;
-      }
+      // Recording saving has been deprecated – we no longer persist or emit recording artifacts
       testRun.browserUseStatus = 'stopped';
       if(!(await safeSave(testRun))) return;
 
