@@ -346,8 +346,15 @@ export const stopBatchTestRuns = async (req: Request, res: Response) => {
     // Update batch test status
     batchTest.status = 'stopped';
     await batchTest.save();
-    if (io) io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'stopped', workspace: req.workspaceId });
-    await batchTest.populate('testRuns');
+
+    // Re-populate rich refs so clients retain names after stop
+    await batchTest.populate(['test', 'project', 'batchPersona', 'testRuns']);
+
+    if (io) {
+      io.emit('batchTest:updated', { ...batchTest.toObject(), workspace: req.workspaceId });
+      io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'stopped', workspace: req.workspaceId });
+    }
+
     res.json({ success: true, testRuns: affectedTestRuns, batchTest });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
