@@ -42,35 +42,39 @@ export async function processScheduledTestRuns() {
   });
   for (const run of pendingRuns) {
     try {
-      // Mark as running
+      // Mark as running *first* (so duplicate checks consider it active),
+      // but delay the real-time "started" emit until after Browser-Use task
+      // is created – this guarantees `browserUseTaskId` is present when the
+      // UI subsequently calls stop/pause/resume.
       run.status = 'running';
       run.browserUseStatus = 'running';
       run.startedAt = new Date();
       await run.save();
 
-      // Emit real-time update so the frontend swaps the badge instantly
-      try {
-        const persona = await Persona.findById(run.persona, 'name');
-        emit('testRun:started', { testRun: { ...run.toObject(), personaName: persona?.name } });
-      } catch {/* non-fatal */}
-
-      // Fetch test, project, persona
+      // Fetch related docs and launch Browser-Use task. This also writes the
+      // new `browserUseTaskId` into the same TestRun row via
+      // runBrowserUseTestRunCore(existingRun).
       const test = await Test.findById(run.test);
       if (!test) throw new Error('Test not found');
       const project = await Project.findById(test.project);
       if (!project) throw new Error('Project not found');
-      // Prefer persona from run, fallback to test
+      // Decide which persona to use (explicit on run, else test default)
       let personaId = run.persona || test.persona;
       const persona = await Persona.findById(personaId);
       if (!persona) throw new Error('Persona not found');
-      // Only use Browser Use for all tests
-      await runBrowserUseTestRunCore({
+
+      const updatedRun = await runBrowserUseTestRunCore({
         testId: String(run.test),
         userId: String(run.createdBy),
         personaId: personaId ? String(personaId) : undefined,
         io: ioInstance,
         existingRun: run,
       });
+
+      // Emit real-time update *after* task creation so controls work
+      try {
+        emit('testRun:started', { testRun: { ...updatedRun.toObject(), personaName: persona.name } });
+      } catch {/* non-fatal */}
     } catch (err) {
       run.status = 'failed';
       run.error = (err as Error).message;
