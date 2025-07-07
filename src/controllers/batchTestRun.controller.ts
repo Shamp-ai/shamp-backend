@@ -72,15 +72,32 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     );
     const testRuns = await Promise.all(testRunPromises);
     const newRunIds = testRuns.map(tr => tr._id.toString());
-    // Update BatchTest with new testRuns (append duplicates allowed)
-    const combined = [...(batchTest.testRuns || []), ...testRuns.map(tr => tr._id)];
-    // Deduplicate (string compare) so the array doesn't grow with duplicates across re-runs
-    const uniqueStrIds = Array.from(new Set(combined.map(id => id.toString())));
-    // Convert back to ObjectIds to preserve type
+    // Combine existing run IDs (objects may be populated docs) with new run IDs
+    const normalizeId = (val: any) => {
+      if (!val) return null;
+      // If value is already a string (ObjectId hex), use as is
+      if (typeof val === 'string') return val;
+      // If it's a Mongoose ObjectId, convert to hex string
+      if (val.toHexString && typeof val.toHexString === 'function') return val.toHexString();
+      // If it's a populated document, use its _id field
+      if (typeof val === 'object' && '_id' in val) {
+        const inner = (val as any)._id;
+        if (typeof inner === 'string') return inner;
+        if (inner && inner.toHexString) return inner.toHexString();
+      }
+      // Fallback – stringify
+      return String(val);
+    };
+
+    const combined = [
+      ...((batchTest.testRuns || []).map(normalizeId).filter(Boolean) as string[]),
+      ...testRuns.map(tr => tr._id.toString()),
+    ];
+
+    const uniqueStrIds = Array.from(new Set(combined));
+
     const { default: mongoose } = await import('mongoose');
-    batchTest.testRuns = uniqueStrIds.map(id => {
-      return mongoose.Types.ObjectId.isValid(id) ? new mongoose.Types.ObjectId(id) : undefined;
-    }).filter(Boolean) as any;
+    batchTest.testRuns = uniqueStrIds.map(id => new mongoose.Types.ObjectId(id)) as any;
     await batchTest.save();
 
     // Re-populate related refs (test, project, batchPersona) after save so
