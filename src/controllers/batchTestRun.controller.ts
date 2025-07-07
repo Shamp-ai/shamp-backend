@@ -78,7 +78,9 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     const uniqueStrIds = Array.from(new Set(combined.map(id => id.toString())));
     // Convert back to ObjectIds to preserve type
     const { default: mongoose } = await import('mongoose');
-    batchTest.testRuns = uniqueStrIds.map(id => new mongoose.Types.ObjectId(id));
+    batchTest.testRuns = uniqueStrIds.map(id => {
+      return mongoose.Types.ObjectId.isValid(id) ? new mongoose.Types.ObjectId(id) : undefined;
+    }).filter(Boolean) as any;
     await batchTest.save();
 
     // Emit real-time update so clients receive the new testRuns list (IDs only)
