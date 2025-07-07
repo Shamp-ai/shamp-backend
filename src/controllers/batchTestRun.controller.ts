@@ -83,7 +83,11 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     }).filter(Boolean) as any;
     await batchTest.save();
 
-    // Emit real-time update so clients receive the new testRuns list (IDs only)
+    // Re-populate related refs (test, project, batchPersona) after save so
+    // the document we emit includes rich objects, not just ids.
+    await batchTest.populate(['test', 'project', 'batchPersona', 'testRuns']);
+
+    // Emit real-time update so clients receive the new testRuns list and rich refs
     if (io) {
       const runIds = (batchTest.testRuns || []).map((id: any) =>
         typeof id === 'string' ? id : id.toString()
@@ -95,9 +99,6 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
       };
       io.emit('batchTest:updated', { ...payload, workspace: req.workspaceId });
     }
-
-    // Optionally, populate testRuns for response
-    await batchTest.populate('testRuns');
 
     // If new runs were spawned, kick off background aggregate analysis once they all finish
     if (testRuns.length > 0) {
@@ -212,8 +213,15 @@ export const pauseBatchTestRuns = async (req: Request, res: Response) => {
     // Update batch test status
     batchTest.status = 'paused';
     await batchTest.save();
-    if (io) io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'paused', workspace: req.workspaceId });
-    await batchTest.populate('testRuns');
+
+    // Re-populate rich refs so clients receive names without a refresh
+    await batchTest.populate(['test', 'project', 'batchPersona', 'testRuns']);
+
+    if (io) {
+      io.emit('batchTest:updated', { ...batchTest.toObject(), workspace: req.workspaceId });
+      io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'paused', workspace: req.workspaceId });
+    }
+
     res.json({ success: true, testRuns: affectedTestRuns, batchTest });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -263,8 +271,14 @@ export const resumeBatchTestRuns = async (req: Request, res: Response) => {
     // Update batch test status
     batchTest.status = 'running';
     await batchTest.save();
-    if (io) io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'running', workspace: req.workspaceId });
-    await batchTest.populate('testRuns');
+
+    await batchTest.populate(['test', 'project', 'batchPersona', 'testRuns']);
+
+    if (io) {
+      io.emit('batchTest:updated', { ...batchTest.toObject(), workspace: req.workspaceId });
+      io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'running', workspace: req.workspaceId });
+    }
+
     res.json({ success: true, testRuns: affectedTestRuns, batchTest });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
