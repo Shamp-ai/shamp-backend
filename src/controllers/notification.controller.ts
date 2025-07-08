@@ -7,7 +7,12 @@ async function getUserIdsForWorkspaces(workspaceIds: string[]): Promise<string[]
   const allMemberIds = new Set<string>();
   for (const wsId of workspaceIds) {
     const members = await getWorkspaceMembers(wsId);
-    members.forEach(m => allMemberIds.add(m.user.toString()));
+    members.forEach(m => {
+      const userField = m.user as any;
+      // If populated, extract _id; otherwise use value directly
+      const uid = typeof userField === 'object' ? userField._id?.toString() : userField.toString();
+      if (uid) allMemberIds.add(uid);
+    });
   }
   return Array.from(allMemberIds);
 }
