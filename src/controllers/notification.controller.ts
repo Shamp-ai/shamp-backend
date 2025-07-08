@@ -1,21 +1,6 @@
 import { Request, Response } from 'express';
 import Notification from '../models/notification.model';
-import { getWorkspaceMembers, getUserWorkspaces, checkWorkspaceAccess } from "../utils/permissions";
-
-// Helper to get user IDs for workspace(s)
-async function getUserIdsForWorkspaces(workspaceIds: string[]): Promise<string[]> {
-  const allMemberIds = new Set<string>();
-  for (const wsId of workspaceIds) {
-    const members = await getWorkspaceMembers(wsId);
-    members.forEach(m => {
-      const userField = m.user as any;
-      // If populated, extract _id; otherwise use value directly
-      const uid = typeof userField === 'object' ? userField._id?.toString() : userField.toString();
-      if (uid) allMemberIds.add(uid);
-    });
-  }
-  return Array.from(allMemberIds);
-}
+import { getUserWorkspaces, checkWorkspaceAccess } from "../utils/permissions";
 
 // Get notifications (all workspaces or specific)
 export const getNotifications = async (req: Request, res: Response) => {
@@ -35,18 +20,18 @@ export const getNotifications = async (req: Request, res: Response) => {
       if (!hasAccess) return res.status(403).json({ error: 'Forbidden' });
       workspaceIds = [workspaceParam];
     } else {
-      // All workspaces the user belongs to
-      const memberships = await getUserWorkspaces(req.user._id.toString());
-      workspaceIds = memberships.map(m => m.workspace._id.toString());
+      // No explicit param – use current workspace context (req.workspaceId)
+      if (req.workspaceId) {
+        workspaceIds = [req.workspaceId];
+      } else {
+        // Fallback to all memberships (shouldn’t normally happen)
+        const memberships = await getUserWorkspaces(req.user._id.toString());
+        workspaceIds = memberships.map(m => m.workspace._id.toString());
+      }
     }
 
-    // Return all notifications for the selected workspace scope (regardless of creator)
-    const filter: any = {};
-    if (workspaceParam && workspaceParam !== 'all') {
-      filter.workspace = workspaceParam;
-    } else {
-      filter.workspace = { $in: workspaceIds };
-    }
+    // Return notifications for the resolved workspace set (creator-agnostic)
+    const filter: any = { workspace: { $in: workspaceIds } };
 
     const notifications = await Notification.find(filter).sort({ createdAt: -1 });
 
