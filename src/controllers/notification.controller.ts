@@ -40,8 +40,8 @@ export const getNotifications = async (req: Request, res: Response) => {
       workspaceIds = memberships.map(m => m.workspace._id.toString());
     }
 
-    // Fetch only notifications belonging to the current user
-    const filter: any = { user: req.user._id };
+    // Return all notifications for the selected workspace scope (regardless of creator)
+    const filter: any = {};
     if (workspaceParam && workspaceParam !== 'all') {
       filter.workspace = workspaceParam;
     } else {
