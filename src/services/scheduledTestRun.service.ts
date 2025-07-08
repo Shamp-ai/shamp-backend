@@ -89,7 +89,7 @@ export async function processRecurringSchedules() {
 
   // Send upcoming notifications (30-minute window)
   const upcomingWindow = new Date(now.getTime() + 30 * 60 * 1000);
-  const upcomingSchedules = await TestSchedule.find({ active: true, nextRun: { $gt: now, $lte: upcomingWindow } });
+  const upcomingSchedules = await TestSchedule.find({ active: true, upcomingNotified: false, nextRun: { $gt: now, $lte: upcomingWindow } });
   for (const schedule of upcomingSchedules) {
     try {
       const { createScheduleRunUpcomingNotification } = await import('../utils/notifications');
@@ -158,6 +158,7 @@ export async function processRecurringSchedules() {
         nextRun = interval.next().toDate();
       }
       schedule.nextRun = nextRun;
+      schedule.upcomingNotified = false;
       await schedule.save();
     } catch (err) {
       // Log error but continue with other schedules
