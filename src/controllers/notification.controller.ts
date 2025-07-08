@@ -40,12 +40,15 @@ export const getNotifications = async (req: Request, res: Response) => {
       workspaceIds = memberships.map(m => m.workspace._id.toString());
     }
 
-    // Gather member userIds across all relevant workspaces
-    const userIds = await getUserIdsForWorkspaces(workspaceIds);
+    // Fetch only notifications belonging to the current user
+    const filter: any = { user: req.user._id };
+    if (workspaceParam && workspaceParam !== 'all') {
+      filter.workspace = workspaceParam;
+    } else {
+      filter.workspace = { $in: workspaceIds };
+    }
 
-    const notifications = await Notification.find({
-      user: { $in: userIds }
-    }).sort({ createdAt: -1 });
+    const notifications = await Notification.find(filter).sort({ createdAt: -1 });
 
     res.json(notifications);
   } catch (err) {
