@@ -21,6 +21,7 @@ export async function createTestRunStoppedNotification(testRunId: string) {
   const created = await Notification.create({
     user: recipient,
     type: "testRunStopped",
+    workspace: run.workspace,
     data: {
       testRunId: run._id,
       testName,
@@ -56,6 +57,7 @@ export async function createBatchTestCompletedNotification(batchTestId: string) 
   const created = await Notification.create({
     user: recipient,
     type: "batchTestCompleted",
+    workspace: batch.workspace,
     data: {
       batchTestId: batch._id,
       testName,
@@ -92,6 +94,7 @@ export async function createScheduleRunUpcomingNotification(scheduleId: string, 
   const created = await Notification.create({
     user: recipient,
     type: "scheduleRunUpcoming",
+    workspace: sched.workspace,
     data: {
       scheduleId: sched._id,
       runTime,
