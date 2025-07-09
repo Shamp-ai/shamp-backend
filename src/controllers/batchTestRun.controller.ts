@@ -1,10 +1,10 @@
 import { Request, Response } from 'express';
 import BatchTest from '../models/batchTest.model';
-import User from '../models/user.model';
 import { runBrowserUseTestRunCore } from './testrun.controller';
 import TestRun from '../models/testrun.model';
 import { pauseBrowserUseTask, resumeBrowserUseTask, stopBrowserUseTask } from '../services/browseruse.service';
 import { analyzeBatchTestOutputs as analyzeBatchTestOutputsService } from '../services/analysis.service';
+import { checkWorkspaceAccess } from '../utils/permissions';
 
 export const startBatchTestRuns = async (req: Request, res: Response) => {
   try {
@@ -12,45 +12,38 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     if (!batchTestId) {
       return res.status(400).json({ error: 'batchTestId is required.' });
     }
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
+    
     // Fetch BatchTest, project, batchPersona (with personas)
     const batchTest = await BatchTest.findById(batchTestId)
-      .populate('project')
+      .populate({ path: 'project', populate: { path: 'createdBy' } })
       .populate({ path: 'batchPersona', populate: { path: 'personas' } })
       .populate('testRuns');
     if (!batchTest) {
       return res.status(404).json({ error: 'BatchTest not found' });
     }
+    
+    // Workspace check first
+    if ((batchTest as any).workspace && (batchTest as any).workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
     const project = batchTest.project as any;
     const batchPersona = batchTest.batchPersona as any;
     if (!project || !batchPersona || !Array.isArray(batchPersona.personas)) {
       return res.status(400).json({ error: 'Invalid BatchTest: missing project or batchPersona.personas.' });
     }
-    // Access control: only admin group can start
+    
+    // Check if project creator is in the user's workspace
     const creator = project.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
-    }
-    if (!requestingUser.invitedBy) {
-      // Requester is admin
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      // Requester is member
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    }
+
     // For each persona, start a test run
     const testId = batchTest.test;
     if (!testId) {
@@ -70,7 +63,7 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     // Real-time notify clients that batch started
     const ioTop = req.app.get('io');
     if (ioTop) {
-      ioTop.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'running' });
+      ioTop.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'running', workspace: req.workspaceId });
     }
 
     const io = req.app.get('io');
@@ -79,11 +72,39 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
     );
     const testRuns = await Promise.all(testRunPromises);
     const newRunIds = testRuns.map(tr => tr._id.toString());
-    // Update BatchTest with new testRuns (append duplicates allowed)
-    batchTest.testRuns = [...(batchTest.testRuns || []), ...testRuns.map(tr => tr._id)];
+    // Combine existing run IDs (objects may be populated docs) with new run IDs
+    const normalizeId = (val: any) => {
+      if (!val) return null;
+      // If value is already a string (ObjectId hex), use as is
+      if (typeof val === 'string') return val;
+      // If it's a Mongoose ObjectId, convert to hex string
+      if (val.toHexString && typeof val.toHexString === 'function') return val.toHexString();
+      // If it's a populated document, use its _id field
+      if (typeof val === 'object' && '_id' in val) {
+        const inner = (val as any)._id;
+        if (typeof inner === 'string') return inner;
+        if (inner && inner.toHexString) return inner.toHexString();
+      }
+      // Fallback – stringify
+      return String(val);
+    };
+
+    const combined = [
+      ...((batchTest.testRuns || []).map(normalizeId).filter(Boolean) as string[]),
+      ...testRuns.map(tr => tr._id.toString()),
+    ];
+
+    const uniqueStrIds = Array.from(new Set(combined));
+
+    const { default: mongoose } = await import('mongoose');
+    batchTest.testRuns = uniqueStrIds.map(id => new mongoose.Types.ObjectId(id)) as any;
     await batchTest.save();
 
-    // Emit real-time update so clients receive the new testRuns list (IDs only)
+    // Re-populate related refs (test, project, batchPersona) after save so
+    // the document we emit includes rich objects, not just ids.
+    await batchTest.populate(['test', 'project', 'batchPersona', 'testRuns']);
+
+    // Emit real-time update so clients receive the new testRuns list and rich refs
     if (io) {
       const runIds = (batchTest.testRuns || []).map((id: any) =>
         typeof id === 'string' ? id : id.toString()
@@ -93,11 +114,8 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
         testRuns: runIds,
         testruns: runIds, // backward-compat alias
       };
-      io.emit('batchTest:updated', payload);
+      io.emit('batchTest:updated', { ...payload, workspace: req.workspaceId });
     }
-
-    // Optionally, populate testRuns for response
-    await batchTest.populate('testRuns');
 
     // If new runs were spawned, kick off background aggregate analysis once they all finish
     if (testRuns.length > 0) {
@@ -152,8 +170,8 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
 
               const ioGlobal = (global as any).io || null;
               if (ioGlobal) {
-                ioGlobal.emit('batchTest:analysisUpdated', { _id: fresh._id, latestAnalysis });
-                ioGlobal.emit('batchTest:statusUpdated', { _id: fresh._id, status: 'completed' });
+                ioGlobal.emit('batchTest:analysisUpdated', { _id: fresh._id, latestAnalysis, workspace: req.workspaceId });
+                ioGlobal.emit('batchTest:statusUpdated', { _id: fresh._id, status: 'completed', workspace: req.workspaceId });
               }
               break;
             }
@@ -172,37 +190,30 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
 export const pauseBatchTestRuns = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
+    
     const batchTest = await BatchTest.findById(id)
-      .populate('project')
+      .populate({ path: 'project', populate: { path: 'createdBy' } })
       .populate('testRuns');
     if (!batchTest) {
       return res.status(404).json({ error: 'BatchTest not found' });
     }
-    // Access control: only admin group can pause
+    
+    if ((batchTest as any).workspace && (batchTest as any).workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    // Check if project creator is in the user's workspace
     const project = batchTest.project as any;
     const creator = project.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    }
+
     // Pause all running testRuns
     const io = req.app.get('io');
     const affectedTestRuns = [];
@@ -213,14 +224,21 @@ export const pauseBatchTestRuns = async (req: Request, res: Response) => {
         testRun.status = 'paused';
         await testRun.save();
         affectedTestRuns.push(testRun);
-        if (io) io.emit('testRun:paused', { testRunId: testRun._id });
+        if (io) io.emit('testRun:paused', { testRunId: testRun._id, workspace: req.workspaceId });
       }
     }
     // Update batch test status
     batchTest.status = 'paused';
     await batchTest.save();
-    if (io) io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'paused' });
-    await batchTest.populate('testRuns');
+
+    // Re-populate rich refs so clients receive names without a refresh
+    await batchTest.populate(['test', 'project', 'batchPersona', 'testRuns']);
+
+    if (io) {
+      io.emit('batchTest:updated', { ...batchTest.toObject(), workspace: req.workspaceId });
+      io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'paused', workspace: req.workspaceId });
+    }
+
     res.json({ success: true, testRuns: affectedTestRuns, batchTest });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -230,37 +248,30 @@ export const pauseBatchTestRuns = async (req: Request, res: Response) => {
 export const resumeBatchTestRuns = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
+    
     const batchTest = await BatchTest.findById(id)
-      .populate('project')
+      .populate({ path: 'project', populate: { path: 'createdBy' } })
       .populate('testRuns');
     if (!batchTest) {
       return res.status(404).json({ error: 'BatchTest not found' });
     }
-    // Access control: only admin group can resume
+    
+    if ((batchTest as any).workspace && (batchTest as any).workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    // Check if project creator is in the user's workspace
     const project = batchTest.project as any;
     const creator = project.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    }
+
     // Resume all cancelled testRuns
     const io = req.app.get('io');
     const affectedTestRuns = [];
@@ -271,14 +282,20 @@ export const resumeBatchTestRuns = async (req: Request, res: Response) => {
         testRun.status = 'running';
         await testRun.save();
         affectedTestRuns.push(testRun);
-        if (io) io.emit('testRun:resumed', { testRunId: testRun._id });
+        if (io) io.emit('testRun:resumed', { testRunId: testRun._id, workspace: req.workspaceId });
       }
     }
     // Update batch test status
     batchTest.status = 'running';
     await batchTest.save();
-    if (io) io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'running' });
-    await batchTest.populate('testRuns');
+
+    await batchTest.populate(['test', 'project', 'batchPersona', 'testRuns']);
+
+    if (io) {
+      io.emit('batchTest:updated', { ...batchTest.toObject(), workspace: req.workspaceId });
+      io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'running', workspace: req.workspaceId });
+    }
+
     res.json({ success: true, testRuns: affectedTestRuns, batchTest });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -288,37 +305,30 @@ export const resumeBatchTestRuns = async (req: Request, res: Response) => {
 export const stopBatchTestRuns = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
+    
     const batchTest = await BatchTest.findById(id)
-      .populate('project')
+      .populate({ path: 'project', populate: { path: 'createdBy' } })
       .populate('testRuns');
     if (!batchTest) {
       return res.status(404).json({ error: 'BatchTest not found' });
     }
-    // Access control: only admin group can stop
+    
+    if ((batchTest as any).workspace && (batchTest as any).workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    // Check if project creator is in the user's workspace
     const project = batchTest.project as any;
     const creator = project.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    }
+
     // Stop all running or cancelled testRuns
     const io = req.app.get('io');
     const affectedTestRuns = [];
@@ -330,14 +340,21 @@ export const stopBatchTestRuns = async (req: Request, res: Response) => {
         testRun.finishedAt = new Date();
         await testRun.save();
         affectedTestRuns.push(testRun);
-        if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
+        if (io) io.emit('testRun:stopped', { testRunId: testRun._id, workspace: req.workspaceId });
       }
     }
     // Update batch test status
     batchTest.status = 'stopped';
     await batchTest.save();
-    if (io) io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'stopped' });
-    await batchTest.populate('testRuns');
+
+    // Re-populate rich refs so clients retain names after stop
+    await batchTest.populate(['test', 'project', 'batchPersona', 'testRuns']);
+
+    if (io) {
+      io.emit('batchTest:updated', { ...batchTest.toObject(), workspace: req.workspaceId });
+      io.emit('batchTest:statusUpdated', { _id: batchTest._id, status: 'stopped', workspace: req.workspaceId });
+    }
+
     res.json({ success: true, testRuns: affectedTestRuns, batchTest });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

@@ -10,6 +10,7 @@ export interface INotification extends Document {
   type: NotificationType;                   // Kind of notification
   data?: Record<string, unknown>;           // Arbitrary payload (e.g. ids, message)
   read: boolean;                            // Whether recipient has opened/dismissed
+  workspace?: mongoose.Types.ObjectId;      // Workspace related to notification (optional for legacy)
   createdAt: Date;
   updatedAt: Date;
 }
@@ -24,6 +25,7 @@ const NotificationSchema: Schema = new Schema(
     },
     data: { type: Schema.Types.Mixed },
     read: { type: Boolean, default: false },
+    workspace: { type: Schema.Types.ObjectId, ref: 'Workspace', index: true },
   },
   { timestamps: true }
 );

@@ -3,9 +3,12 @@ import { generateBatchPersona } from '../services/batchPersona.service';
 import { capitalizeName } from "../utils/validation";
 import mongoose from 'mongoose';
 import BatchPersona from '../models/batchPersona.model';
-import User from '../models/user.model';
 import { CloudinaryService } from '../services/cloudinary.service';
 import Persona from '../models/persona.model';
+import { 
+  checkWorkspaceAccess,
+  getWorkspaceBatchPersonas
+} from "../utils/permissions";
 
 export const createBatchPersona = async (req: Request, res: Response) => {
   try {
@@ -14,10 +17,9 @@ export const createBatchPersona = async (req: Request, res: Response) => {
     if (!count || !capitalizedName || !description) {
       return res.status(400).json({ error: 'count, name, and description are required.' });
     }
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
-    const requestingUser = await User.findById(req.user._id);
     const batchPersona = await generateBatchPersona({
       count,
       name: capitalizedName,
@@ -27,17 +29,18 @@ export const createBatchPersona = async (req: Request, res: Response) => {
       requiredFields,
       additionalContext,
       createdBy: new mongoose.Types.ObjectId(req.user._id),
+      workspace: new mongoose.Types.ObjectId(req.workspaceId),
     });
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('batchPersona:created', batchPersona);
+      io.emit('batchPersona:created', { ...batchPersona.toObject(), workspace: req.workspaceId });
       // Emit persona:created for each persona in the batch
       if (Array.isArray(batchPersona.personas)) {
         // Populate personas if not already
         const personaDocs = await Persona.find({ _id: { $in: batchPersona.personas } });
         personaDocs.forEach(persona => {
-          io.emit('persona:created', persona);
+          io.emit('persona:created', { ...persona.toObject(), workspace: req.workspaceId });
         });
       }
     }
@@ -49,40 +52,24 @@ export const createBatchPersona = async (req: Request, res: Response) => {
 
 export const getAllBatchPersonas = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
-    }
-    const allBatchPersonas = await BatchPersona.find()
-      .sort({ createdAt: -1 })
-      .populate('personas')
-      .populate('createdBy');
-    // Filter by admin group access
-    const accessibleBatchPersonas = [];
-    for (const batch of allBatchPersonas) {
-      const creator = batch.createdBy as any;
-      let owningAdminId;
-      if (!creator.invitedBy) {
-        owningAdminId = creator._id.toString();
-      } else {
-        owningAdminId = creator.invitedBy.toString();
-      }
-      if (!requestingUser.invitedBy) {
-        // Requester is admin
-        if (requestingUser._id.toString() === owningAdminId) {
-          accessibleBatchPersonas.push(batch);
-        }
-      } else {
-        // Requester is member
-        if (requestingUser.invitedBy.toString() === owningAdminId) {
-          accessibleBatchPersonas.push(batch);
-        }
-      }
-    }
-    res.json(accessibleBatchPersonas);
+    
+    // Get all batch personas for this workspace
+    const workspaceBatchPersonas = await getWorkspaceBatchPersonas(req.workspaceId);
+    
+    // Populate and sort
+    await BatchPersona.populate(workspaceBatchPersonas, [
+      { path: 'personas' },
+      { path: 'createdBy' }
+    ]);
+    
+    const sortedBatchPersonas = workspaceBatchPersonas.sort((a, b) => 
+      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    
+    res.json(sortedBatchPersonas);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -90,36 +77,27 @@ export const getAllBatchPersonas = async (req: Request, res: Response) => {
 
 export const getBatchPersonaById = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
+    
     const { id } = req.params;
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
-    }
     const batchPersona = await BatchPersona.findById(id).populate('personas').populate('createdBy');
     if (!batchPersona) {
       return res.status(404).json({ error: 'BatchPersona not found' });
     }
+    
+    // Workspace check first
+    if (batchPersona.workspace && batchPersona.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    // Legacy fallback
     const creator = batchPersona.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
-    if (!requestingUser.invitedBy) {
-      // Requester is admin
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      // Requester is member
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    }
+    
     res.json(batchPersona);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -128,33 +106,24 @@ export const getBatchPersonaById = async (req: Request, res: Response) => {
 
 export const deleteBatchPersona = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
+    
     const { id } = req.params;
     const batchPersona = await BatchPersona.findById(id).populate({ path: 'personas' }).populate('createdBy');
     if (!batchPersona) {
       return res.status(404).json({ error: 'BatchPersona not found' });
     }
+    
+    // Workspace check first
+    if (batchPersona.workspace && batchPersona.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     const creator = batchPersona.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     // Delete avatars from Cloudinary for all personas in the batch and delete persona documents
     const deletedPersonaIds: string[] = [];
@@ -191,10 +160,10 @@ export const deleteBatchPersona = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('batchPersona:deleted', { _id: id });
+      io.emit('batchPersona:deleted', { _id: id, workspace: req.workspaceId });
       // Emit persona:deleted for each deleted persona
       deletedPersonaIds.forEach(personaId => {
-        io.emit('persona:deleted', { _id: personaId });
+        io.emit('persona:deleted', { _id: personaId, workspace: req.workspaceId });
       });
     }
     res.json({ success: true });
@@ -205,36 +174,30 @@ export const deleteBatchPersona = async (req: Request, res: Response) => {
 
 export const updateBatchPersonaName = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
+    
     const { id } = req.params;
     const { name } = req.body;
     if (!name) {
       return res.status(400).json({ error: 'name is required.' });
     }
+    
     const capitalizedName = capitalizeName(name);
     const batchPersona = await BatchPersona.findById(id).populate('createdBy');
     if (!batchPersona) {
       return res.status(404).json({ error: 'BatchPersona not found' });
     }
-    const creator = batchPersona.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
+    
+    // Workspace check first
+    if (batchPersona.workspace && batchPersona.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) return res.status(401).json({ error: 'User not found' });
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
+    const creator = batchPersona.createdBy as any;
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
 
     batchPersona.name = capitalizedName;
@@ -245,7 +208,7 @@ export const updateBatchPersonaName = async (req: Request, res: Response) => {
 
     const io = req.app.get('io');
     if (io) {
-      io.emit('batchPersona:updated', batchPersona);
+      io.emit('batchPersona:updated', { ...batchPersona.toObject(), workspace: req.workspaceId });
     }
 
     res.json(batchPersona);

@@ -1,36 +1,39 @@
 import { Request, Response } from 'express';
-import User from '../models/user.model';
 import Notification from '../models/notification.model';
+import { getUserWorkspaces, checkWorkspaceAccess } from "../utils/permissions";
 
-// Get all notifications for the requesting user's admin group
+// Get notifications (all workspaces or specific)
 export const getNotifications = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
+    if (!req.user) {
       return res.status(401).json({ error: 'Not authenticated' });
     }
 
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
+    // Determine target workspaces
+    const workspaceParam = (req.query.workspace as string) || req.headers['x-workspace-id'] as string | undefined;
+
+    let workspaceIds: string[] = [];
+
+    if (workspaceParam && workspaceParam !== 'all') {
+      // Specific workspace requested – validate access
+      const hasAccess = await checkWorkspaceAccess(req.user._id.toString(), workspaceParam);
+      if (!hasAccess) return res.status(403).json({ error: 'Forbidden' });
+      workspaceIds = [workspaceParam];
+    } else {
+      // No explicit param – use current workspace context (req.workspaceId)
+      if (req.workspaceId) {
+        workspaceIds = [req.workspaceId];
+      } else {
+        // Fallback to all memberships (shouldn’t normally happen)
+        const memberships = await getUserWorkspaces(req.user._id.toString());
+        workspaceIds = memberships.map(m => m.workspace._id.toString());
+      }
     }
 
-    // Determine the admin (owner) id for the requesting user
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+    // Return notifications for the resolved workspace set (creator-agnostic)
+    const filter: any = { workspace: { $in: workspaceIds } };
 
-    // Find all users in the same admin group
-    const adminGroupUsers = await User.find({
-      $or: [
-        { _id: adminId }, // The admin themselves
-        { invitedBy: adminId } // Members invited by the admin
-      ]
-    }).select('_id');
-
-    const userIds = adminGroupUsers.map(user => user._id);
-
-    // Get all notifications for users in this admin group
-    const notifications = await Notification.find({
-      user: { $in: userIds }
-    }).sort({ createdAt: -1 }); // Sort by newest first
+    const notifications = await Notification.find(filter).sort({ createdAt: -1 });
 
     res.json(notifications);
   } catch (err) {
@@ -38,92 +41,79 @@ export const getNotifications = async (req: Request, res: Response) => {
   }
 };
 
-// Mark all notifications as read for the requesting user's admin group
+// Mark all notifications as read (for workspace or all)
 export const markAllNotificationsAsRead = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
+    if (!req.user) {
       return res.status(401).json({ error: 'Not authenticated' });
     }
 
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
+    const workspaceParam = (req.query.workspace as string) || req.headers['x-workspace-id'] as string | undefined;
+
+    let workspaceIds: string[] = [];
+    if (workspaceParam && workspaceParam !== 'all') {
+      const hasAccess = await checkWorkspaceAccess(req.user._id.toString(), workspaceParam);
+      if (!hasAccess) return res.status(403).json({ error: 'Forbidden' });
+      workspaceIds = [workspaceParam];
+    } else {
+      const memberships = await getUserWorkspaces(req.user._id.toString());
+      workspaceIds = memberships.map(m => m.workspace._id.toString());
     }
 
-    // Determine the admin (owner) id for the requesting user
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-
-    // Find all users in the same admin group
-    const adminGroupUsers = await User.find({
-      $or: [
-        { _id: adminId }, // The admin themselves
-        { invitedBy: adminId } // Members invited by the admin
-      ]
-    }).select('_id');
-
-    const userIds = adminGroupUsers.map(user => user._id);
-
-    // Mark all notifications as read for users in this admin group
-    const result = await Notification.updateMany(
-      { user: { $in: userIds }, read: false },
-      { $set: { read: true } }
-    );
-
-    // Emit real-time event
-    const ioGlobal = (global as any).io || null;
-    if (ioGlobal) {
-      ioGlobal.emit('notifications:markAllRead', { adminGroup: adminId });
+    // Update only notifications belonging to the current user within the selected workspace scope
+    const filter: any = { user: req.user._id, read: false };
+    if (workspaceParam && workspaceParam !== 'all') {
+      filter.workspace = workspaceParam;
+    } else {
+      filter.workspace = { $in: workspaceIds };
     }
 
-    res.json({ 
-      message: 'All notifications marked as read',
-      modifiedCount: result.modifiedCount 
-    });
+    const result = await Notification.updateMany(filter, { $set: { read: true } });
+
+    const io = req.app.get('io');
+    if (io) {
+      workspaceIds.forEach(id => io.emit('notifications:markAllRead', { workspace: id }));
+    }
+
+    res.json({ message: 'All notifications marked as read', modifiedCount: result.modifiedCount });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
 };
 
-// Clear (delete) all notifications for the requesting user's admin group
+// Clear notifications
 export const clearAllNotifications = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
+    if (!req.user) {
       return res.status(401).json({ error: 'Not authenticated' });
     }
 
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
+    const workspaceParam = (req.query.workspace as string) || req.headers['x-workspace-id'] as string | undefined;
+    let workspaceIds: string[] = [];
+    if (workspaceParam && workspaceParam !== 'all') {
+      const hasAccess = await checkWorkspaceAccess(req.user._id.toString(), workspaceParam);
+      if (!hasAccess) return res.status(403).json({ error: 'Forbidden' });
+      workspaceIds = [workspaceParam];
+    } else {
+      const memberships = await getUserWorkspaces(req.user._id.toString());
+      workspaceIds = memberships.map(m => m.workspace._id.toString());
     }
 
-    // Determine the admin (owner) id for the requesting user
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-
-    // Find all users in the same admin group
-    const adminGroupUsers = await User.find({
-      $or: [
-        { _id: adminId }, // The admin themselves
-        { invitedBy: adminId } // Members invited by the admin
-      ]
-    }).select('_id');
-
-    const userIds = adminGroupUsers.map(user => user._id);
-
-    // Delete all notifications for users in this admin group
-    const result = await Notification.deleteMany({
-      user: { $in: userIds }
-    });
-
-    // Emit real-time event
-    const ioGlobal = (global as any).io || null;
-    if (ioGlobal) {
-      ioGlobal.emit('notifications:cleared', { adminGroup: adminId });
+    const delFilter: any = { user: req.user._id };
+    if (workspaceParam && workspaceParam !== 'all') {
+      delFilter.workspace = workspaceParam;
+    } else {
+      delFilter.workspace = { $in: workspaceIds };
     }
 
-    res.json({ 
-      message: 'All notifications cleared',
-      deletedCount: result.deletedCount 
-    });
+    const result = await Notification.deleteMany(delFilter);
+
+    const io = req.app.get('io');
+    if (io) {
+      workspaceIds.forEach(id => io.emit('notifications:cleared', { workspace: id }));
+    }
+
+    res.json({ message: 'All notifications cleared', deletedCount: result.deletedCount });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

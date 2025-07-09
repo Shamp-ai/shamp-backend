@@ -1,37 +1,34 @@
 import { Request, Response } from 'express';
 import RunIssues from '../models/issue.model';
-import User from '../models/user.model';
-import { Server as Socket } from 'socket.io';
+import { checkWorkspaceAccess, getWorkspaceTests } from '../utils/permissions';
 
-// GET /api/issues - list all issues for the caller's admin group
+// Helper to convert any ObjectId-like to string
+const toStr = (id: any) => (typeof id === 'string' ? id : id?.toString());
+
+// GET /api/issues - list all issues for the caller's workspace
 export const getAllIssues = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
 
-    // Determine admin group id for the requesting user
-    const requestingUser = await User.findById(req.user._id).lean();
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
-    }
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
+    // Legacy support: fetch tests for docs without workspace field
+    const workspaceTests = await getWorkspaceTests(req.workspaceId);
+    const testIds = workspaceTests.map(t => t._id);
 
-    // Fetch all RunIssues with linked Test & Persona (for names) and createdBy for admin filtering
-    const issues = await RunIssues.find()
-      .populate({ path: 'test', select: 'createdBy name' })
+    // Fetch issues belonging to this workspace (new docs) OR legacy docs whose test is in workspace
+    const issues = await RunIssues.find({
+      $or: [
+        { workspace: req.workspaceId },
+        { workspace: { $exists: false }, test: { $in: testIds } },
+      ],
+    })
+      .populate({ path: 'test', select: 'name' })
       .populate({ path: 'persona', select: 'name avatarUrl' })
       .lean();
 
-    const filtered = issues.filter((iss: any) => {
-      if (!iss.test || !(iss.test as any).createdBy) return false;
-      const creator: any = (iss.test as any).createdBy;
-      const owningAdminId = creator.invitedBy ? creator.invitedBy.toString() : creator._id.toString();
-      return owningAdminId === adminId;
-    });
-
     // Map to response shape
-    const result = filtered.map((iss: any) => ({
+    const result = issues.map((iss: any) => ({
       _id: iss._id,
       testRunId: iss.testRun?.toString(),
       testName: iss.testName || (iss.test && (iss.test as any).name) || '',
@@ -55,32 +52,37 @@ export const getAllIssues = async (req: Request, res: Response) => {
   }
 };
 
-// DELETE /api/issues/:id - delete a single issue document (admin-group scoped)
+// DELETE /api/issues/:id - delete a single issue document (workspace scoped)
 export const deleteIssue = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: 'Not authenticated' });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
     }
 
     const { id } = req.params;
     if (!id) return res.status(400).json({ error: 'id param is required' });
 
-    const issue = await RunIssues.findById(id).populate({ path: 'test', select: 'createdBy invitedBy' });
+    const issue = await RunIssues.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!issue) return res.status(404).json({ error: 'Issue not found' });
 
-    // Determine admin group of the requesting user
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: 'User not found' });
-    }
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-
-    // Determine admin group that owns the issue (via test.createdBy)
-    const testCreator: any = (issue.test as any)?.createdBy;
-    const owningAdminId = testCreator?.invitedBy ? testCreator.invitedBy.toString() : testCreator?._id?.toString();
-
-    if (!owningAdminId || owningAdminId !== adminId) {
-      return res.status(403).json({ error: 'Forbidden' });
+    // First, if issue has workspace field, enforce it directly
+    if (issue.workspace) {
+      if (toStr(issue.workspace) !== req.workspaceId) {
+        res.status(403).json({ error: 'Forbidden' });
+        return null;
+      }
+    } else {
+      // Legacy doc: fallback to test creator workspace membership check
+      const testCreator: any = (issue.test as any)?.createdBy;
+      if (!testCreator) {
+        res.status(500).json({ error: 'Issue test creator not found' });
+        return null;
+      }
+      const hasAccess = await checkWorkspaceAccess(testCreator._id.toString(), req.workspaceId);
+      if (!hasAccess) {
+        res.status(403).json({ error: 'Forbidden' });
+        return null;
+      }
     }
 
     await issue.deleteOne();
@@ -88,7 +90,7 @@ export const deleteIssue = async (req: Request, res: Response) => {
     // Emit socket event
     const io = req.app.get('io');
     if (io) {
-      io.emit('issue:deleted', { _id: id });
+      io.emit('issue:deleted', { _id: id, workspace: req.workspaceId });
     }
 
     res.json({ success: true });
@@ -97,30 +99,45 @@ export const deleteIssue = async (req: Request, res: Response) => {
   }
 };
 
-// Helper to fetch issue and verify admin group ownership
+// Helper to fetch issue and verify workspace ownership
 async function fetchIssueIfAuthorized(req: Request, res: Response) {
   const { id } = req.params;
   if (!id) {
     res.status(400).json({ error: 'id param is required' });
     return null;
   }
-  const issue = await RunIssues.findById(id).populate({ path: 'test', select: 'createdBy invitedBy' });
+  
+  if (!req.user || !req.workspaceId) {
+    res.status(401).json({ error: 'Not authenticated or workspace context missing' });
+    return null;
+  }
+  
+  const issue = await RunIssues.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
   if (!issue) {
     res.status(404).json({ error: 'Issue not found' });
     return null;
   }
-  const requestingUser = await User.findById(req.user!._id);
-  if (!requestingUser) {
-    res.status(401).json({ error: 'User not found' });
-    return null;
+  
+  // First, if issue has workspace field, enforce it directly
+  if (issue.workspace) {
+    if (toStr(issue.workspace) !== req.workspaceId) {
+      res.status(403).json({ error: 'Forbidden' });
+      return null;
+    }
+  } else {
+    // Legacy doc: fallback to test creator workspace membership check
+    const testCreator: any = (issue.test as any)?.createdBy;
+    if (!testCreator) {
+      res.status(500).json({ error: 'Issue test creator not found' });
+      return null;
+    }
+    const hasAccess = await checkWorkspaceAccess(testCreator._id.toString(), req.workspaceId);
+    if (!hasAccess) {
+      res.status(403).json({ error: 'Forbidden' });
+      return null;
+    }
   }
-  const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-  const testCreator: any = (issue.test as any)?.createdBy;
-  const owningAdminId = testCreator?.invitedBy ? testCreator.invitedBy.toString() : testCreator?._id?.toString();
-  if (!owningAdminId || owningAdminId !== adminId) {
-    res.status(403).json({ error: 'Forbidden' });
-    return null;
-  }
+  
   return issue;
 }
 
@@ -132,6 +149,11 @@ export const markIssueResolved = async (req: Request, res: Response) => {
     if (!issue.resolved) {
       issue.resolved = true;
       await issue.save();
+    }
+    // Emit socket event
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('issue:updated', { ...(issue.toObject ? issue.toObject() : issue), workspace: req.workspaceId });
     }
     res.json({ success: true, resolved: true });
   } catch (err) {
@@ -147,6 +169,11 @@ export const markIssueUnresolved = async (req: Request, res: Response) => {
     if (issue.resolved) {
       issue.resolved = false;
       await issue.save();
+    }
+    // Emit socket event
+    const io2 = req.app.get('io');
+    if (io2) {
+      io2.emit('issue:updated', { ...(issue.toObject ? issue.toObject() : issue), workspace: req.workspaceId });
     }
     res.json({ success: true, resolved: false });
   } catch (err) {

@@ -10,7 +10,10 @@ import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBr
 import { personaTaskPrompt, overrideSystemMessagePrompt } from '../prompts/testrun.prompts';
 import { chatAgentPrompt } from '../prompts/chat.prompts';
 import { decrypt } from '../utils/crypto';
-import User from '../models/user.model';
+import { 
+  checkWorkspaceAccess,
+  checkTestRunWorkspaceAccess,
+} from "../utils/permissions";
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
@@ -152,6 +155,9 @@ export async function runBrowserUseTestRunCore({
     testRun.browserUseTaskId = browserUseTaskId;
     testRun.browserUseStatus = browserUseStatus;
     testRun.status = browserUseStatus === 'finished' ? 'succeeded' : 'running';
+    if (!testRun.workspace && (test as any).workspace) {
+      testRun.workspace = (test as any).workspace;
+    }
     if (!testRun.startedAt) testRun.startedAt = new Date();
     await testRun.save();
   } else {
@@ -166,6 +172,7 @@ export async function runBrowserUseTestRunCore({
       browserUseTaskId,
       browserUseStatus,
       browserUseCreatedAt: new Date(),
+      workspace: (test as any).workspace || undefined,
     });
   }
 
@@ -188,44 +195,36 @@ export async function runBrowserUseTestRunCore({
 // HTTP controller for starting a test
 export const startTestRun = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const { testId } = req.body;
     if (!testId) return res.status(400).json({ error: "testId is required" });
+    
     const test = await Test.findById(testId).populate('createdBy');
     if (!test) return res.status(404).json({ error: "Test not found" });
+    
+    // Check if test creator is in the user's workspace
     const creator = test.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    if (!requestingUser.invitedBy) {
-      // Requester is admin
-      if (requestingUser._id.toString() !== owningAdminId) {
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
         return res.status(403).json({ error: 'Forbidden' });
       }
-    } else {
-      // Requester is member
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    }
+    
     const io = req.app.get('io');
     const testRun = await runBrowserUseTestRunCore({ testId, userId: req.user._id, io });
+    
     // Attach personaName for immediate UI display
     const personaDoc = await Persona.findById(testRun.persona, 'name');
     const testRunPayload = { ...testRun.toObject(), personaName: personaDoc?.name || undefined };
+    
     // Emit Socket.IO event for real-time updates
     if (io) {
-      io.emit('testRun:started', { testRun: testRunPayload });
+      io.emit('testRun:started', { testRun: testRunPayload, workspace: String(testRun.workspace) });
     }
+    
     return res.status(201).json({ testRun: testRunPayload, message: 'Test started. Results will be available when the task is finished.' });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -308,7 +307,7 @@ async function finalizeTestRun(
               source: "browseruse",
             });
             testRun.artifacts.push(artifact._id);
-            if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
+            if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
             lastScreenshotUrls.add(url);
           } catch (err) {}
         }
@@ -342,7 +341,7 @@ async function finalizeTestRun(
               source: 'browseruse',
             });
             testRun.artifacts.push(artifact._id);
-            if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
+            if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
             lastStepHashes.add(stepHash);
             // Memory
             const stepText = step && step.evaluation_previous_goal ? step.evaluation_previous_goal : '';
@@ -423,21 +422,21 @@ async function finalizeTestRun(
                               contextConfusion.length > 0;
           
           if (hasAnyIssues) {
-            const createdIssue = await RunIssues.create({
-              testRun: testRun._id,
-              test: testRun.test,
-              testName: test && typeof test === 'object' && 'name' in test ? (test as any).name : undefined,
-              persona: testRun.persona,
-              personaName: persona && persona.name ? persona.name : undefined,
+          const createdIssue = await RunIssues.create({
+            testRun: testRun._id,
+            test: testRun.test,
+            testName: test && typeof test === 'object' && 'name' in test ? (test as any).name : undefined,
+            persona: testRun.persona,
+            personaName: persona && persona.name ? persona.name : undefined,
               uiIssues,
               accessibilityIssues,
               copyIssues,
               interactionIssues,
               contextConfusion,
-            });
-            // Emit socket event for newly created issues document
-            if (io && createdIssue) {
-              io.emit('issue:created', createdIssue);
+          });
+          // Emit socket event for newly created issues document
+          if (io && createdIssue) {
+            io.emit('issue:created', { ...createdIssue.toObject(), workspace: String(testRun.workspace) });
             }
           }
         } catch (dupErr: any) {
@@ -455,7 +454,7 @@ async function finalizeTestRun(
             testRun.status = 'failed';
           }
           testRun.finishedAt = new Date();
-          if (io) io.emit('testRun:finished', { testRunId: testRun._id });
+          if (io) io.emit('testRun:finished', { testRunId: testRun._id, workspace: String(testRun.workspace) });
         }
         if(!(await safeSave(testRun))) return;
 
@@ -498,7 +497,7 @@ async function finalizeTestRun(
         testRun.status = 'cancelled';
         testRun.finishedAt = new Date();
         if(!(await safeSave(testRun))) return;
-        if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
+        if (io) io.emit('testRun:stopped', { testRunId: testRun._id, workspace: String(testRun.workspace) });
         polling = false;
         break;
       }
@@ -506,53 +505,11 @@ async function finalizeTestRun(
 
     // --- If status is 'stopped', save recordings and break ---
     if (status === 'stopped') {
-      let media = [];
-      try {
-        const mediaData = await getBrowserUseTaskMedia(testRun.browserUseTaskId ?? '');
-        if (Array.isArray(mediaData)) {
-          media = mediaData;
-        } else if (mediaData && Array.isArray(mediaData.media)) {
-          media = mediaData.media;
-        } else if (mediaData && Array.isArray(mediaData.recordings)) {
-          media = mediaData.recordings;
-        }
-      } catch (err) {
-        media = [];
-      }
-      for (const url of media) {
-        try {
-          const artifact = await Artifact.create({
-            testRun: testRun._id,
-            type: "recording",
-            url: url ?? '',
-            createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
-            source: "browseruse",
-          });
-          testRun.artifacts.push(artifact._id);
-          if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
-        } catch (err) {}
-      }
-      // Check if there are any screenshots, steps, or analysis
-      const hasScreenshots = await Artifact.exists({ testRun: testRun._id, type: 'screenshot' });
-      const hasSteps = await Artifact.exists({ testRun: testRun._id, type: 'step' });
-      const hasAnalysis = !!testRun.analysis;
-
-      // Only set status to 'cancelled' if no analysis was done and status is still 'running'
-      // If analysis was already done, preserve the existing status (succeeded/failed)
-      if (testRun.status === 'running' && !hasAnalysis) {
-        testRun.status = 'cancelled';
-      }
-
-      if (!hasScreenshots && !hasSteps && !hasAnalysis) {
-        if (!testRun.finishedAt) {
-          testRun.finishedAt = new Date();
-        }
-        if(!(await safeSave(testRun))) return;
-      }
+      // Recording saving has been deprecated – we no longer persist or emit recording artifacts
       testRun.browserUseStatus = 'stopped';
       if(!(await safeSave(testRun))) return;
 
-      if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
+      if (io) io.emit('testRun:stopped', { testRunId: testRun._id, workspace: String(testRun.workspace) });
       polling = false;
       break;
     }
@@ -570,6 +527,10 @@ async function safeSave(run:any){
 
 export const chatWithAgent = async (req: Request, res: Response) => {
   try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
+    }
+
     const { testId, testRunId, message } = req.body;
     if (!message || (!testId && !testRunId)) {
       return res.status(400).json({ error: "testId or testRunId and message are required." });
@@ -577,6 +538,7 @@ export const chatWithAgent = async (req: Request, res: Response) => {
 
     let test, persona, personaId, personaName, personaTraits, testDescription;
     let effectiveTestId = testId;
+    
     if (testRunId) {
       // Chat about a specific run
       const testRun = await TestRun.findById(testRunId).populate({
@@ -598,26 +560,13 @@ export const chatWithAgent = async (req: Request, res: Response) => {
       testDescription = typeof test.description === 'string' ? test.description : '';
       personaId = personaAny._id ? personaAny._id.toString() : '';
       effectiveTestId = test._id.toString();
-      // Admin group check
+      
+      // Workspace access check
       const creator = (test as any).createdBy;
-      let owningAdminId;
-      if (!creator.invitedBy) {
-        owningAdminId = creator._id.toString();
-      } else {
-        owningAdminId = creator.invitedBy.toString();
-      }
-      const requestingUser = await User.findById(req.user._id);
-      if (!requestingUser) {
-        return res.status(401).json({ error: "User not found" });
-      }
-      if (!requestingUser.invitedBy) {
-        if (requestingUser._id.toString() !== owningAdminId) {
+      const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+      
+      if (!hasAccess) {
           return res.status(403).json({ error: 'Forbidden' });
-        }
-      } else {
-        if (requestingUser.invitedBy.toString() !== owningAdminId) {
-          return res.status(403).json({ error: 'Forbidden' });
-        }
       }
     } else {
       // Chat about the whole test (aggregate)
@@ -632,26 +581,13 @@ export const chatWithAgent = async (req: Request, res: Response) => {
       personaTraits = personaAny.traits ? (typeof personaAny.traits === 'string' ? personaAny.traits : JSON.stringify(personaAny.traits)) : '';
       testDescription = typeof test.description === 'string' ? test.description : '';
       personaId = personaAny._id ? personaAny._id.toString() : '';
-      // Admin group check
+      
+      // Workspace access check
       const creator = (test as any).createdBy;
-      let owningAdminId;
-      if (!creator.invitedBy) {
-        owningAdminId = creator._id.toString();
-      } else {
-        owningAdminId = creator.invitedBy.toString();
-      }
-      const requestingUser = await User.findById(req.user._id);
-      if (!requestingUser) {
-        return res.status(401).json({ error: "User not found" });
-      }
-      if (!requestingUser.invitedBy) {
-        if (requestingUser._id.toString() !== owningAdminId) {
+      const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+      
+      if (!hasAccess) {
           return res.status(403).json({ error: 'Forbidden' });
-        }
-      } else {
-        if (requestingUser.invitedBy.toString() !== owningAdminId) {
-          return res.status(403).json({ error: 'Forbidden' });
-        }
       }
     }
 
@@ -716,37 +652,21 @@ export const chatWithAgent = async (req: Request, res: Response) => {
   }
 };
 
-const checkTestRunAdminGroup = async (testRunId: string, userId: string) => {
-  const testRun = await TestRun.findById(testRunId).populate({ path: 'test', populate: { path: 'createdBy' } });
-  if (!testRun || !testRun.test) return false;
-  const creator = (testRun.test as any).createdBy;
-  let owningAdminId;
-  if (!creator.invitedBy) {
-    owningAdminId = creator._id.toString();
-  } else {
-    owningAdminId = creator.invitedBy.toString();
-  }
-  const requestingUser = await User.findById(userId);
-  if (!requestingUser) return false;
-  if (!requestingUser.invitedBy) {
-    return requestingUser._id.toString() === owningAdminId;
-  } else {
-    return requestingUser.invitedBy.toString() === owningAdminId;
-  }
-};
-
 // Move a test run to trash (soft delete)
 export const moveTestRunToTrash = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const testRun = await TestRun.findById(req.params.id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
-    if (!allowed) {
+    
+    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
     // If the run is still executing, stop the Browser-Use task first so it
     // doesn't keep running in the background while the row is hidden.
     if (testRun.browserUseTaskId) {
@@ -766,7 +686,7 @@ export const moveTestRunToTrash = async (req: Request, res: Response) => {
           testRun.browserUseStatus = 'stopped';
           testRun.finishedAt = new Date();
         }
-      } catch {/* swallow */}
+      } catch {}
     }
 
     // For runs that haven't started yet, simply cancel them so the worker
@@ -781,54 +701,9 @@ export const moveTestRunToTrash = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('testRun:trashed', { _id: testRun._id });
+      io.emit('testRun:trashed', { _id: testRun._id, workspace: String(testRun.workspace) });
     }
     res.json({ message: "Test run moved to trash", testRun });
-  } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
-  }
-};
-
-// Update deleteTestRun to enforce admin/creator only
-export const deleteTestRun = async (req: Request, res: Response) => {
-  try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
-    }
-    const { id } = req.params;
-    const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
-    if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
-    if (!allowed) {
-      return res.status(403).json({ error: 'Forbidden' });
-    }
-    // If task is still running, stop it first
-    if (testRun.browserUseTaskId) {
-      try {
-        let status = testRun.browserUseStatus;
-        if (!status || status === 'running') {
-          const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId);
-          if (statusData && typeof statusData === 'object' && 'status' in statusData) {
-            // @ts-ignore
-            status = statusData.status as string;
-          }
-        }
-        if (status === 'running') {
-          await stopBrowserUseTask(testRun.browserUseTaskId);
-        }
-      } catch {}
-    }
-
-    // Delete all artifacts associated with this test run
-    const Artifact = (await import('../models/artifact.model')).default;
-    await Artifact.deleteMany({ testRun: testRun._id });
-    await testRun.deleteOne();
-    // Emit Socket.IO event for real-time updates
-    const io = req.app.get('io');
-    if (io) {
-      io.emit('testRun:deleted', { testRunId: id });
-    }
-    res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -849,20 +724,19 @@ function buildPersonaContext(persona: any): string {
 // Polling endpoint to get the latest TestRun, artifacts, and analysis
 export const getTestRun = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const { id } = req.params;
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
     const testRun = await TestRun.findById(id).populate({ path: 'test persona artifacts', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "TestRun not found" });
-    const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
-    if (!allowed) {
+    
+    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
     // Only return the requested fields
     const personaName = testRun.persona && typeof testRun.persona === 'object' && 'name' in testRun.persona ? (testRun.persona as any).name : undefined;
     const personaAvatarUrl = testRun.persona && typeof testRun.persona === 'object' && 'avatarUrl' in testRun.persona ? (testRun.persona as any).avatarUrl : undefined;
@@ -888,19 +762,22 @@ export const getTestRun = async (req: Request, res: Response) => {
   }
 };
 
-// Update stopTestRun, pauseTestRun, resumeTestRun to enforce admin/creator only
+// Update stopTestRun, pauseTestRun, resumeTestRun to enforce workspace access
 export const stopTestRun = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const { id } = req.params;
     const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
-    if (!allowed) {
+    
+    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
     await stopBrowserUseTask(testRun.browserUseTaskId);
 
@@ -922,7 +799,7 @@ export const stopTestRun = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('testRun:stopped', { testRunId: testRun._id });
+      io.emit('testRun:stopped', { testRunId: testRun._id, workspace: String(testRun.workspace) });
     }
     res.json({
       status: testRun.status,
@@ -935,16 +812,19 @@ export const stopTestRun = async (req: Request, res: Response) => {
 
 export const pauseTestRun = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const { id } = req.params;
     const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
-    if (!allowed) {
+    
+    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
     await pauseBrowserUseTask(testRun.browserUseTaskId);
 
@@ -964,7 +844,7 @@ export const pauseTestRun = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('testRun:paused', { testRunId: testRun._id });
+      io.emit('testRun:paused', { testRunId: testRun._id, workspace: String(testRun.workspace) });
     }
     res.json({
       status: testRun.status,
@@ -977,16 +857,19 @@ export const pauseTestRun = async (req: Request, res: Response) => {
 
 export const resumeTestRun = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const { id } = req.params;
     const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
-    if (!allowed) {
+    
+    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
     await resumeBrowserUseTask(testRun.browserUseTaskId);
 
@@ -1006,7 +889,7 @@ export const resumeTestRun = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('testRun:resumed', { testRunId: testRun._id });
+      io.emit('testRun:resumed', { testRunId: testRun._id, workspace: String(testRun.workspace) });
     }
     res.json({
       status: testRun.status,
@@ -1019,14 +902,16 @@ export const resumeTestRun = async (req: Request, res: Response) => {
 
 export const getChatHistory = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const { testId, testRunId, personaId } = req.query;
     if (!testId) {
       return res.status(400).json({ error: "testId is required" });
     }
-    // Admin group access control (same as chatWithAgent)
+    
+    // Workspace access control (same as chatWithAgent)
     let test;
     if (testRunId) {
       const testRun = await TestRun.findById(testRunId).populate({
@@ -1039,26 +924,13 @@ export const getChatHistory = async (req: Request, res: Response) => {
       test = await Test.findById(testId).populate('createdBy');
       if (!test) return res.status(404).json({ error: "Test not found" });
     }
+    
     const creator = (test as any).createdBy;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    if (!hasAccess) {
         return res.status(403).json({ error: 'Forbidden' });
       }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    }
+    
     const messages = await getChatHistoryService({
       testId: testId as string,
       testRunId: testRunId as string | undefined,
@@ -1073,35 +945,16 @@ export const getChatHistory = async (req: Request, res: Response) => {
 // Get total successful test runs count (analytics)
 export const getSuccessfulTestRunsCount = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    // Find all test runs accessible to this user (not trashed)
-    const allTestRuns = await TestRun.find({ status: 'succeeded', trashed: false }).populate({ path: 'test', populate: { path: 'createdBy' } });
-    let count = 0;
-    for (const testRun of allTestRuns) {
-      const test = testRun.test as any;
-      if (!test || !test.createdBy) continue;
-      let owningAdminId;
-      if (!test.createdBy.invitedBy) {
-        owningAdminId = test.createdBy._id.toString();
-      } else {
-        owningAdminId = test.createdBy.invitedBy.toString();
-      }
-      if (!requestingUser.invitedBy) {
-        if (requestingUser._id.toString() === owningAdminId) {
-          count++;
-        }
-      } else {
-        if (requestingUser.invitedBy.toString() === owningAdminId) {
-          count++;
-        }
-      }
-    }
+    
+    const count = await TestRun.countDocuments({ 
+      workspace: req.workspaceId,
+      status: 'succeeded', 
+      trashed: { $ne: true } 
+    });
+    
     res.json({ count });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -1111,36 +964,39 @@ export const getSuccessfulTestRunsCount = async (req: Request, res: Response) =>
 // Get total failed test runs count (analytics)
 export const getFailedTestRunsCount = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    // Find all test runs accessible to this user (not trashed)
-    const allTestRuns = await TestRun.find({ status: 'failed', trashed: false }).populate({ path: 'test', populate: { path: 'createdBy' } });
-    let count = 0;
-    for (const testRun of allTestRuns) {
-      const test = testRun.test as any;
-      if (!test || !test.createdBy) continue;
-      let owningAdminId;
-      if (!test.createdBy.invitedBy) {
-        owningAdminId = test.createdBy._id.toString();
-      } else {
-        owningAdminId = test.createdBy.invitedBy.toString();
-      }
-      if (!requestingUser.invitedBy) {
-        if (requestingUser._id.toString() === owningAdminId) {
-          count++;
-        }
-      } else {
-        if (requestingUser.invitedBy.toString() === owningAdminId) {
-          count++;
-        }
-      }
-    }
+    
+    const count = await TestRun.countDocuments({ 
+      workspace: req.workspaceId,
+      status: 'failed', 
+      trashed: { $ne: true } 
+    });
+    
     res.json({ count });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Get combined test runs counts (analytics) - optimized single endpoint
+export const getTestRunsCounts = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
+    }
+    
+    const [successfulCount, failedCount] = await Promise.all([
+      TestRun.countDocuments({ workspace: req.workspaceId, status: 'succeeded', trashed: { $ne: true } }),
+      TestRun.countDocuments({ workspace: req.workspaceId, status: 'failed', trashed: { $ne: true } }),
+    ]);
+
+    res.json({ 
+      successful: successfulCount,
+      failed: failedCount,
+      total: successfulCount + failedCount,
+    });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -1148,20 +1004,19 @@ export const getFailedTestRunsCount = async (req: Request, res: Response) => {
 
 export const getTestRunMedia = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const { id } = req.params;
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
     const testRun = await TestRun.findById(id);
     if (!testRun) return res.status(404).json({ error: "TestRun not found" });
-    const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
-    if (!allowed) {
+    
+    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
     if (!testRun.browserUseTaskId) {
       return res.status(400).json({ error: 'No browserUseTaskId for this test run' });
     }
@@ -1194,7 +1049,7 @@ export const getTestRunMedia = async (req: Request, res: Response) => {
           source: 'browseruse',
         });
         testRun.artifacts.push(artifact._id);
-        if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact });
+        if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
       } catch {}
     }
 
@@ -1208,15 +1063,18 @@ export const getTestRunMedia = async (req: Request, res: Response) => {
 
 export const restoreTestRunFromTrash = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const testRun = await TestRun.findById(req.params.id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
-    const allowed = await checkTestRunAdminGroup(testRun._id.toString(), req.user._id.toString());
-    if (!allowed) {
+    
+    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    
     testRun.trashed = false;
     // If this run was previously cancelled before starting (no Browser-Use
     // task) ensure it becomes pending again so it can be executed.
@@ -1228,7 +1086,7 @@ export const restoreTestRunFromTrash = async (req: Request, res: Response) => {
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('testRun:restored', { testRun });
+      io.emit('testRun:restored', { testRun, workspace: String(testRun.workspace) });
     }
     res.json({ message: "Test run restored from trash", testRun });
   } catch (err) {
@@ -1236,46 +1094,24 @@ export const restoreTestRunFromTrash = async (req: Request, res: Response) => {
   }
 };
 
-// Get all test runs (non-trashed) accessible to the requesting user's admin group
+// Get all test runs (non-trashed) accessible to the requesting user's workspace
 export const getTestRuns = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
 
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-
-    // Determine the admin (owner) id for the requesting user
-    const adminId = requestingUser.invitedBy
-      ? requestingUser.invitedBy.toString()
-      : requestingUser._id.toString();
-
-    // Fetch all non-trashed test runs with their associated test & persona
-    const testRuns = await TestRun.find({ trashed: { $ne: true } })
+    // Fetch all non-trashed test runs for this workspace
+    const testRuns = await TestRun.find({ 
+      workspace: req.workspaceId,
+      trashed: { $ne: true } 
+    })
       .select('_id status browserUseStatus browserUseTaskId scheduledFor persona analysis test stepsWithScreenshots recordings')
-      .populate({
-        path: "test",
-        populate: { path: "createdBy", select: "_id invitedBy" },
-        select: '_id createdBy',
-      })
       .populate({ path: "persona", select: "name avatarUrl" })
       .lean();
 
-    // Filter to only runs that belong to the same admin group
-    const accessible: any[] = [];
-    for (const tr of testRuns) {
-      const testDoc: any = tr.test;
-      if (!testDoc || !testDoc.createdBy) continue;
-      const creator: any = testDoc.createdBy;
-      const owningAdminId = creator.invitedBy ? creator.invitedBy.toString() : creator._id.toString();
-      if (owningAdminId === adminId) accessible.push(tr);
-    }
-
     // Map to response schema (aligned with getTestRun)
-    const result = accessible.map((tr) => {
+    const result = testRuns.map((tr) => {
       const personaName = tr.persona && typeof tr.persona === "object" && "name" in tr.persona ? (tr.persona as any).name : undefined;
       const personaAvatarUrl = tr.persona && typeof tr.persona === "object" && "avatarUrl" in tr.persona ? (tr.persona as any).avatarUrl : undefined;
       return {
@@ -1301,42 +1137,24 @@ export const getTestRuns = async (req: Request, res: Response) => {
   }
 };
 
-// Get all trashed test runs accessible to the requesting user's admin group
+// Get all trashed test runs accessible to the requesting user's workspace
 export const getTrashedTestRuns = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
 
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-
-    // Determine the admin (owner) id for the requesting user
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-
-    // Fetch trashed test runs with their associated test & persona
-    const testRuns = await TestRun.find({ trashed: true })
-      .populate({
-        path: "test",
-        populate: { path: "createdBy", select: "_id invitedBy" },
-      })
-      .populate({ path: "persona", select: "name avatarUrl" })
-      .populate("artifacts");
-
-    // Filter to only runs that belong to the same admin group
-    const accessible: typeof testRuns = [];
-    for (const tr of testRuns) {
-      const testDoc: any = tr.test;
-      if (!testDoc || !testDoc.createdBy) continue;
-      const creator: any = testDoc.createdBy;
-      const owningAdminId = creator.invitedBy ? creator.invitedBy.toString() : creator._id.toString();
-      if (owningAdminId === adminId) accessible.push(tr);
-    }
+    // Fetch trashed test runs for this workspace and populate persona so
+    // clients can immediately display personaName without extra requests.
+    const testRuns = await TestRun.find({ 
+      workspace: req.workspaceId,
+      trashed: true 
+    })
+      .populate({ path: 'persona', select: 'name avatarUrl' })
+      .lean();
 
     // Map to lightweight response structure
-    const result = accessible.map((tr) => {
+    const result = testRuns.map((tr) => {
       const personaName = tr.persona && typeof tr.persona === "object" && "name" in tr.persona ? (tr.persona as any).name : undefined;
       const personaAvatarUrl = tr.persona && typeof tr.persona === "object" && "avatarUrl" in tr.persona ? (tr.persona as any).avatarUrl : undefined;
       const recordings = (tr.artifacts || []).filter((a: any) => a.type === "recording");
@@ -1367,42 +1185,23 @@ export const getTrashedTestRuns = async (req: Request, res: Response) => {
   }
 };
 
-// Empty trash - permanently delete all trashed test runs for the user's admin group
+// Empty trash - permanently delete all trashed test runs for the user's workspace
 export const emptyTestRunTrash = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
 
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-
-    // Determine the admin (owner) id for the requesting user
-    const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-
-    // Fetch trashed test runs with their associated test
-    const testRuns = await TestRun.find({ trashed: true })
-      .populate({
-        path: "test",
-        populate: { path: "createdBy", select: "_id invitedBy" },
-      });
-
-    // Filter to only runs that belong to the same admin group
-    const accessible: typeof testRuns = [];
-    for (const tr of testRuns) {
-      const testDoc: any = tr.test;
-      if (!testDoc || !testDoc.createdBy) continue;
-      const creator: any = testDoc.createdBy;
-      const owningAdminId = creator.invitedBy ? creator.invitedBy.toString() : creator._id.toString();
-      if (owningAdminId === adminId) accessible.push(tr);
-    }
+    // Fetch trashed test runs for this workspace
+    const testRuns = await TestRun.find({ 
+      workspace: req.workspaceId,
+      trashed: true 
+    });
 
     let deletedCount = 0;
     const io = req.app.get('io');
 
-    for (const testRun of accessible) {
+    for (const testRun of testRuns) {
       // If task is still running, stop it first
       if (testRun.browserUseTaskId) {
         try {
@@ -1427,13 +1226,13 @@ export const emptyTestRunTrash = async (req: Request, res: Response) => {
       deletedCount++;
       
       if (io) {
-        io.emit('testRun:deleted', { testRunId: testRun._id });
+        io.emit('testRun:deleted', { testRunId: testRun._id, workspace: String(testRun.workspace) });
       }
     }
 
     // Emit Socket.IO event for real-time updates
     if (io) {
-      io.emit('testRun:trashEmptied', { deletedCount });
+      io.emit('testRun:trashEmptied', { deletedCount, workspace: String(req.workspaceId) });
     }
 
     res.json({ message: `${deletedCount} test runs permanently deleted from trash`, deletedCount });
@@ -1512,9 +1311,57 @@ async function cleanupBrowserUseTask(testRunId: string, io: any) {
     // }
 
     // Emit stopped event after cleanup
-    if (io) io.emit('testRun:stopped', { testRunId: testRun._id });
+    if (io) io.emit('testRun:stopped', { testRunId: testRun._id, workspace: String(testRun.workspace) });
     
   } catch (err) {
     console.error('Error in cleanupBrowserUseTask:', err);
   }
 }
+
+// Update deleteTestRun to enforce workspace access
+export const deleteTestRun = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
+    }
+    
+    const { id } = req.params;
+    const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
+    if (!testRun) return res.status(404).json({ error: "Test run not found" });
+    
+    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    
+    // If task is still running, stop it first
+    if (testRun.browserUseTaskId) {
+      try {
+        let status = testRun.browserUseStatus;
+        if (!status || status === 'running') {
+          const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId);
+          if (statusData && typeof statusData === 'object' && 'status' in statusData) {
+            // @ts-ignore
+            status = statusData.status as string;
+          }
+        }
+        if (status === 'running') {
+          await stopBrowserUseTask(testRun.browserUseTaskId);
+        }
+      } catch {}
+    }
+
+    // Delete all artifacts associated with this test run
+    const Artifact = (await import('../models/artifact.model')).default;
+    await Artifact.deleteMany({ testRun: testRun._id });
+    await testRun.deleteOne();
+    // Emit Socket.IO event for real-time updates
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('testRun:deleted', { testRunId: id, workspace: String(testRun.workspace) });
+    }
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};

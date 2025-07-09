@@ -53,4 +53,25 @@ export class CloudinaryService {
       streamifier.createReadStream(buffer).pipe(uploadStream);
     });
   }
+
+  static uploadAvatarBuffer(buffer: Buffer, filename: string, format: 'jpg' | 'png' = 'jpg'): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const uploadStream = cloudinary.uploader.upload_stream(
+        {
+          resource_type: 'image',
+          folder: 'personas',
+          public_id: filename,
+          format,
+        },
+        (error, result) => {
+          if (error) return reject(error);
+          if (!result || !result.secure_url) {
+            return reject(new Error('Cloudinary upload failed: No result or secure_url.'));
+          }
+          resolve(result.secure_url);
+        }
+      );
+      streamifier.createReadStream(buffer).pipe(uploadStream);
+    });
+  }
 } 

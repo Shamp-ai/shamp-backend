@@ -1,17 +1,22 @@
 import { Request, Response } from "express";
 import User from "../models/user.model";
+import Workspace from "../models/workspace.model";
+import WorkspaceMembership from "../models/workspaceMembership.model";
 import { validatePassword, capitalizeName } from "../utils/validation";
 import jwt from 'jsonwebtoken';
 import * as googleAuthService from '../services/googleAuth.service';
 import bcrypt from 'bcryptjs';
 import { sendEmail } from '../services/resend.service';
-import WorkspaceSettings from "../models/workspaceSettings.model";
+import { 
+  getUserWorkspaceRole, 
+  getWorkspaceMembers
+} from "../utils/permissions";
 
 const INVITE_SECRET = process.env.INVITE_SECRET || 'supersecret';
 
 export const createUserAccount = async (req: Request, res: Response) => {
   try {
-    let { firstName, lastName, email, password, profilePicture, invitedBy } = req.body;
+    let { firstName, lastName, email, password, profilePicture } = req.body;
     // Input validation
     if (!firstName || !lastName || !email || !password) {
       return res.status(400).json({ error: "firstName, lastName, email, and password are required." });
@@ -41,7 +46,7 @@ export const createUserAccount = async (req: Request, res: Response) => {
       process.env.JWT_SECRET!,
       { expiresIn: '1d' }
     );
-    // Create user in MongoDB (unverified by default)
+    // Create user in MongoDB (verified by default for direct signups)
     const user = await User.create({
       firstName,
       lastName,
@@ -49,22 +54,31 @@ export const createUserAccount = async (req: Request, res: Response) => {
       password: hashedPassword,
       profilePicture,
       provider: 'email',
-      role: invitedBy ? 'member' : 'admin',
-      invitedBy: invitedBy || null,
+      role: 'admin', // Every user is admin of their own workspace
       emailVerified: false,
       verificationToken,
     });
-    // If this is a root admin, create default workspace settings row (if not exists)
-    if (!invitedBy) {
-      try {
-        const existingWs = await WorkspaceSettings.findOne({ adminId: user._id });
-        if (!existingWs) {
-          await WorkspaceSettings.create({ adminId: user._id }); // uses default 50
-        }
-      } catch (e) {
-        console.warn('Failed to create workspace settings for new admin:', (e as Error).message);
-      }
-    }
+
+    // Create default workspace for the new user
+    const workspace = await Workspace.create({
+      name: `${firstName}'s Workspace`,
+      ownerId: user._id,
+      maxAgentStepsDefault: 50 // Default value
+    });
+
+    // Create workspace membership (user is admin of their own workspace)
+    await WorkspaceMembership.create({
+      workspace: workspace._id,
+      user: user._id,
+      role: 'admin',
+      isActive: true,
+      joinedAt: new Date()
+    });
+
+    // Set the user's default workspace
+    user.defaultWorkspace = workspace._id;
+    await user.save();
+
     // Issue JWT for login
     const token = jwt.sign(
       { userId: user._id, email: user.email, role: user.role },
@@ -88,27 +102,25 @@ export const createUserAccount = async (req: Request, res: Response) => {
 
 export const getUsers = async (req: Request, res: Response) => {
   try {
-    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
-    // Fetch the user from DB to check role and admin group
-    const currentUser = await User.findById(req.user._id);
-    if (!currentUser || currentUser.role !== "admin" || currentUser.invitedBy) {
-      // Only root admin (admin with no invitedBy) can access
-      return res.status(403).json({ error: "Forbidden: Only the admin of an admin group can access this." });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    // Return the admin and all their members (no caching)
-    const users = await User.find({
-      $or: [
-        { _id: currentUser._id },
-        { invitedBy: currentUser._id }
-      ]
-    }).select('firstName lastName email role profilePicture').lean();
+    
+    // Check if user has admin role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (userRole !== 'admin') {
+      return res.status(403).json({ error: "Forbidden: Only workspace admins can access user list" });
+    }
 
-    const formatted = users.map(u => ({
-      _id: u._id,
-      fullName: `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim(),
-      email: u.email,
-      role: u.role,
-      profilePicture: (u as any).profilePicture ?? '',
+    // Get all members of this workspace
+    const workspaceMembers = await getWorkspaceMembers(req.workspaceId);
+    
+    const formatted = workspaceMembers.map(member => ({
+      _id: member.user._id,
+      fullName: `${member.user.firstName ?? ''} ${member.user.lastName ?? ''}`.trim(),
+      email: member.user.email,
+      role: member.role, // workspace role, not user.role
+      profilePicture: member.user.profilePicture ?? '',
     }));
 
     res.json(formatted);
@@ -142,25 +154,42 @@ export const updateUser = async (req: Request, res: Response) => {
 
 export const deleteUser = async (req: Request, res: Response) => {
   try {
-    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
-    // Fetch the requesting user and ensure they are a root admin
-    const currentUser = await User.findById(req.user._id);
-    if (!currentUser || currentUser.role !== "admin" || currentUser.invitedBy) {
-      return res.status(403).json({ error: "Forbidden: Only the admin of an admin group can delete users in their group." });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    // Fetch the user to be deleted
-    const userToDelete = await User.findById(req.params.id);
-    if (!userToDelete) return res.status(404).json({ error: "User not found" });
+    
+    // Check if user has admin role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (userRole !== 'admin') {
+      return res.status(403).json({ error: "Forbidden: Only workspace admins can delete users" });
+    }
+    
+    // Check if target user exists and is in this workspace
+    const targetMembership = await WorkspaceMembership.findOne({
+      workspace: req.workspaceId,
+      user: req.params.id,
+      isActive: true
+    }).populate('user');
+    
+    if (!targetMembership) {
+      return res.status(404).json({ error: "User not found in this workspace" });
+    }
+    
     // Prevent admin from deleting themselves
-    if (userToDelete._id.toString() === currentUser._id.toString()) {
-      return res.status(403).json({ error: "Forbidden: Admin cannot delete themselves." });
+    if (req.params.id === req.user._id) {
+      return res.status(403).json({ error: "Forbidden: You cannot delete yourself" });
     }
-    // Allow deletion only if the user is a direct member
-    if (!userToDelete.invitedBy || userToDelete.invitedBy.toString() !== currentUser._id.toString()) {
-      return res.status(403).json({ error: "Forbidden: You can only delete your direct members." });
+    
+    // Check if target user is the workspace owner
+    const workspace = await Workspace.findById(req.workspaceId);
+    if (workspace && workspace.ownerId.toString() === req.params.id) {
+      return res.status(403).json({ error: "Forbidden: Cannot delete workspace owner" });
     }
-    await userToDelete.deleteOne();
-    res.json({ message: "User deleted" });
+    
+    // Remove workspace membership (hard delete)
+    await WorkspaceMembership.findByIdAndDelete(targetMembership._id);
+    
+    res.json({ message: "User removed from workspace" });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -169,11 +198,56 @@ export const deleteUser = async (req: Request, res: Response) => {
 export const getCurrentUser = async (req: Request, res: Response) => {
   try {
     if (!req.user) return res.status(401).json({ error: "Not authenticated" });
-    const user = await User.findById(req.user._id);
+    const user = await User.findById(req.user._id).populate('defaultWorkspace', 'name');
     if (!user) return res.status(404).json({ error: "User not found" });
+    
     const userObj = user.toObject();
     delete userObj.password;
-    res.json(userObj);
+    
+    // Add workspace context information
+    let currentWorkspace = null;
+    let currentWorkspaceRole = null;
+    
+    // If there's a current workspace context, get workspace info and user's role
+    if (req.workspaceId) {
+      try {
+        const workspace = await Workspace.findById(req.workspaceId);
+        const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+        
+        if (workspace && userRole) {
+          currentWorkspace = {
+            _id: workspace._id,
+            name: workspace.name,
+            ownerId: workspace.ownerId
+          };
+          currentWorkspaceRole = userRole;
+        }
+      } catch (err) {
+        console.warn('Error fetching current workspace info:', err);
+      }
+    }
+    
+    // Get all workspaces the user belongs to for workspace switching
+    const userWorkspaces = await WorkspaceMembership.find({
+      user: req.user._id,
+      isActive: true
+    }).populate('workspace', 'name ownerId').sort({ joinedAt: 1 });
+    
+    const workspaces = userWorkspaces.map(membership => ({
+      _id: membership.workspace._id,
+      name: (membership.workspace as any).name,
+      role: membership.role,
+      isOwner: (membership.workspace as any).ownerId.toString() === req.user._id,
+      joinedAt: membership.joinedAt
+    }));
+    
+    res.json({
+      ...userObj,
+      currentWorkspace,
+      currentWorkspaceRole,
+      workspaces,
+      defaultWorkspace: user.defaultWorkspace
+    });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -210,9 +284,16 @@ export const emailLogin = async (req: Request, res: Response) => {
 
 export const inviteUser = async (req: Request, res: Response) => {
   try {
-    if (!req.user || req.user.role !== 'admin') {
-      return res.status(403).json({ error: "Only admins can invite users." });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
+    // Check if user has admin role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (userRole !== 'admin') {
+      return res.status(403).json({ error: "Only workspace admins can invite users" });
+    }
+    
     const { email } = req.body;
     if (!email) {
       return res.status(400).json({ error: "Email is required." });
@@ -222,25 +303,71 @@ export const inviteUser = async (req: Request, res: Response) => {
     if (!emailRegex.test(email)) {
       return res.status(400).json({ error: "A valid email is required." });
     }
+    
+    // Check if user already exists and if they're already a member of this workspace
+    const existingUser = await User.findOne({ email });
+    if (existingUser) {
+      const existingMembership = await WorkspaceMembership.findOne({
+        workspace: req.workspaceId,
+        user: existingUser._id,
+        isActive: true
+      });
+      if (existingMembership) {
+        return res.status(409).json({ error: "User is already a member of this workspace" });
+      }
+    }
+    
     // Look up inviter info to personalise email
     const inviter = await User.findById(req.user._id);
     const inviterName = inviter ? `${inviter.firstName || ''} ${inviter.lastName || ''}`.trim() || inviter.email : 'A teammate';
 
-    // Generate invite token (valid for 2 days)
+    // Generate invite token (valid for 2 days) - includes workspaceId
     const token = jwt.sign(
-      { inviterId: req.user._id, email },
+      { inviterId: req.user._id, workspaceId: req.workspaceId, email },
       INVITE_SECRET,
       { expiresIn: '2d' }
     );
-    // Send invite email using sendEmail helper
+    
+    // Get workspace name for email
+    const workspace = await Workspace.findById(req.workspaceId);
+    const workspaceName = workspace?.name || 'a Shamp workspace';
+    
+    // Send different emails based on whether user already exists
+    if (existingUser) {
+      // Existing user - send join workspace email
+      const joinUrl = `${process.env.FRONTEND_URL}/join-workspace?token=${token}`;
+      await sendEmail({
+        to: email,
+        subject: `${inviterName} invited you to join ${workspaceName}!`,
+        html: `
+          <p><strong>${inviterName}</strong> has invited you to join <strong>${workspaceName}</strong>.</p>
+          <p>Since you already have a Shamp account, you can join the workspace directly:</p>
+          <p><a href="${joinUrl}" style="background-color: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Join ${workspaceName}</a></p>
+          <p>This link will expire in 2 days.</p>
+        `,
+        text: `${inviterName} has invited you to join ${workspaceName}. Since you already have a Shamp account, you can join directly: ${joinUrl} (expires in 2 days)`
+      });
+    } else {
+      // New user - send account creation email
     const inviteUrl = `${process.env.FRONTEND_URL}/accept-invite?token=${token}`;
     await sendEmail({
       to: email,
-      subject: `${inviterName} invited you to join Shamp!`,
-      html: `<p><strong>${inviterName}</strong> has invited you to join their Shamp workspace.</p><p><a href="${inviteUrl}">Click here to accept your invite</a>. This link will expire in 2 days.</p>`,
-      text: `${inviterName} has invited you to join their Shamp workspace. Accept the invite within 2 days: ${inviteUrl}`
+        subject: `${inviterName} invited you to join ${workspaceName}!`,
+        html: `
+          <p><strong>${inviterName}</strong> has invited you to join <strong>${workspaceName}</strong>.</p>
+          <p>Create your account to get started:</p>
+          <p><a href="${inviteUrl}" style="background-color: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Accept Invitation</a></p>
+          <p>This link will expire in 2 days.</p>
+        `,
+        text: `${inviterName} has invited you to join ${workspaceName}. Create your account to get started: ${inviteUrl} (expires in 2 days)`
+      });
+    }
+    
+    const userType = existingUser ? 'existing user' : 'new user';
+    res.json({ 
+      message: "Invite sent.",
+      userType // Optional: let frontend know what type of invite was sent
     });
-    res.json({ message: "Invite sent." });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -249,13 +376,10 @@ export const inviteUser = async (req: Request, res: Response) => {
 export const acceptInvite = async (req: Request, res: Response) => {
   try {
     const { token, password, firstName, lastName, profilePicture } = req.body;
-    if (!token || !password || !firstName || !lastName) {
-      return res.status(400).json({ error: "token, firstName, lastName and password are required." });
+    if (!token) {
+      return res.status(400).json({ error: "token is required." });
     }
-    // Validate names
-    if (!firstName.trim() || !lastName.trim()) {
-      return res.status(400).json({ error: "First and last name cannot be empty." });
-    }
+    
     // Verify token
     let payload: any;
     try {
@@ -264,32 +388,103 @@ export const acceptInvite = async (req: Request, res: Response) => {
       return res.status(400).json({ error: "Invalid or expired invite token." });
     }
 
-    // Check if user already exists
-    const existingUser = await User.findOne({ email: payload.email });
-    if (existingUser) {
-      return res.status(409).json({ error: "User already exists." });
+    // Extract workspaceId from token
+    const { workspaceId, inviterId, email } = payload;
+    if (!workspaceId || !inviterId || !email) {
+      return res.status(400).json({ error: "Invalid invite token format." });
     }
+
+    // Check if workspace exists
+    const workspace = await Workspace.findById(workspaceId);
+    if (!workspace) {
+      return res.status(400).json({ error: "Workspace not found." });
+    }
+
+    // Check if user already exists
+    const existingUser = await User.findOne({ email });
+    
+    if (existingUser) {
+      // Case B: User with existing account
+      // Check if they're already a member of this workspace
+      const existingMembership = await WorkspaceMembership.findOne({
+        workspace: workspaceId,
+        user: existingUser._id,
+        isActive: true
+      });
+      
+      if (existingMembership) {
+        return res.status(409).json({ error: "You are already a member of this workspace." });
+      }
+      
+      // Create workspace membership for existing user
+      await WorkspaceMembership.create({
+        workspace: workspaceId,
+        user: existingUser._id,
+        role: 'member',
+        isActive: true,
+        joinedAt: new Date()
+      });
+      
+      // Issue JWT for login
+      const jwtToken = jwt.sign(
+        { userId: existingUser._id, email: existingUser.email, role: existingUser.role },
+        process.env.JWT_SECRET!,
+        { expiresIn: '1d' }
+      );
+      
+      return res.status(200).json({ 
+        user: existingUser, 
+        token: jwtToken,
+        message: "Successfully joined workspace!"
+      });
+    } else {
+      // Case A: New user account
+      if (!password || !firstName || !lastName) {
+        return res.status(400).json({ error: "password, firstName, and lastName are required for new accounts." });
+      }
+      
+      // Validate names
+      if (!firstName.trim() || !lastName.trim()) {
+        return res.status(400).json({ error: "First and last name cannot be empty." });
+      }
+      
     // Hash the password
     const hashedPassword = await bcrypt.hash(password, 10);
-    // Create user as member, with invitedBy, and set emailVerified true
+      
+      // Create new user (without deprecated invitedBy field)
     const user = await User.create({
       firstName,
       lastName,
-      email: payload.email,
+        email,
       password: hashedPassword,
       profilePicture,
       provider: 'email',
-      role: 'member',
-      invitedBy: payload.inviterId,
+        role: 'admin', // Their default role for their own workspace
       emailVerified: true,
     });
-    // Issue JWT (optional: log in immediately)
+      
+      // Create workspace membership for the new user
+      await WorkspaceMembership.create({
+        workspace: workspaceId,
+        user: user._id,
+        role: 'member',
+        isActive: true,
+        joinedAt: new Date()
+      });
+      
+      // Issue JWT for login
     const jwtToken = jwt.sign(
       { userId: user._id, email: user.email, role: user.role },
       process.env.JWT_SECRET!,
       { expiresIn: '1d' }
     );
-    res.status(201).json({ user, token: jwtToken });
+      
+      return res.status(201).json({ 
+        user, 
+        token: jwtToken,
+        message: "Account created and joined workspace!"
+      });
+    }
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -297,9 +492,9 @@ export const acceptInvite = async (req: Request, res: Response) => {
 
 // Start Google OAuth (redirect to Google)
 export const startGoogleAuth = (req: Request, res: Response) => {
-  const { invitedBy, inviteToken } = req.query;
-  // Pass invite info as JSON string in state
-  const state = JSON.stringify({ invitedBy, inviteToken });
+  const { inviteToken } = req.query;
+  // Pass invite token directly in state (if present)
+  const state = inviteToken ? JSON.stringify({ inviteToken }) : JSON.stringify({});
   const url = googleAuthService.getGoogleAuthUrl(state);
   res.redirect(url);
 };
@@ -308,31 +503,41 @@ export const startGoogleAuth = (req: Request, res: Response) => {
 export const handleGoogleCallback = async (req: Request, res: Response) => {
   try {
     const { code, state } = req.query;
-    const inviteInfo = state ? JSON.parse(state as string) : {};
+    const stateInfo = state ? JSON.parse(state as string) : {};
     const googleUser = await googleAuthService.getGoogleUser(code as string);
 
     if (!googleUser.email) {
       return res.status(400).send('Google account has no email.');
     }
 
+    let invitePayload: any = null;
+    // If there's an invite token, verify it
+    if (stateInfo.inviteToken) {
+      try {
+        invitePayload = jwt.verify(stateInfo.inviteToken, INVITE_SECRET);
+      } catch (err) {
+        console.warn('Invalid invite token in Google OAuth:', err);
+        // Continue without invite - user can still sign up normally
+      }
+    }
+
     // Find or create user
     let user = await User.findOne({ email: googleUser.email });
+    let isNewUser = false;
+    
     if (!user) {
+      isNewUser = true;
       user = await User.create({
         email: googleUser.email,
         provider: 'google',
         firstName: googleUser.name?.split(' ')[0] || '',
         lastName: googleUser.name?.split(' ').slice(1).join(' ') || '',
         profilePicture: googleUser.picture,
-        role: inviteInfo.invitedBy ? 'member' : 'admin',
-        invitedBy: inviteInfo.invitedBy || null,
+        role: 'admin', // Default role for their own workspace
         emailVerified: true,
       });
     } else {
-      if (inviteInfo.invitedBy && user.role !== 'member') {
-        user.role = 'member';
-        user.invitedBy = inviteInfo.invitedBy;
-      }
+      // Update existing user info
       if (!user.emailVerified) {
         user.emailVerified = true;
       }
@@ -349,15 +554,55 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
       await user.save();
     }
 
-    // Ensure workspace settings for root admin
-    if (!inviteInfo.invitedBy) {
-      try {
-        const existingWs = await WorkspaceSettings.findOne({ adminId: user._id });
-        if (!existingWs) {
-          await WorkspaceSettings.create({ adminId: user._id });
+    // Handle invite if present
+    if (invitePayload && invitePayload.workspaceId && invitePayload.email === googleUser.email) {
+      // Check if workspace exists
+      const workspace = await Workspace.findById(invitePayload.workspaceId);
+      if (workspace) {
+        // Check if user is already a member
+        const existingMembership = await WorkspaceMembership.findOne({
+          workspace: invitePayload.workspaceId,
+          user: user._id,
+          isActive: true
+        });
+        
+        if (!existingMembership) {
+          // Create workspace membership
+          await WorkspaceMembership.create({
+            workspace: invitePayload.workspaceId,
+            user: user._id,
+            role: 'member',
+            isActive: true,
+            joinedAt: new Date()
+          });
         }
+      }
+    }
+
+    // Create default workspace for new users
+    if (isNewUser) {
+      try {
+        // Create default workspace for the new user
+        const workspace = await Workspace.create({
+          name: `${user.firstName}'s Workspace`,
+          ownerId: user._id,
+          maxAgentStepsDefault: 50 // Default value
+        });
+
+        // Create workspace membership (user is admin of their own workspace)
+        await WorkspaceMembership.create({
+          workspace: workspace._id,
+          user: user._id,
+          role: 'admin',
+          isActive: true,
+          joinedAt: new Date()
+        });
+
+        // Set the user's default workspace
+        user.defaultWorkspace = workspace._id;
+        await user.save();
       } catch (e) {
-        console.warn('Failed to create workspace settings for Google admin:', (e as Error).message);
+        console.warn('Failed to create workspace for Google user:', (e as Error).message);
       }
     }
 
@@ -368,8 +613,12 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
       { expiresIn: '1d' }
     );
 
-    // Redirect to frontend with token (or set cookie)
-    res.redirect(`${process.env.FRONTEND_URL}/home?token=${token}`);
+    // Redirect to frontend with token
+    const redirectUrl = invitePayload 
+      ? `${process.env.FRONTEND_URL}/home?token=${token}&invited=true`
+      : `${process.env.FRONTEND_URL}/home?token=${token}`;
+    
+    res.redirect(redirectUrl);
   } catch (err) {
     console.error('Google OAuth error:', err);
     res.status(500).send('Google authentication failed');
@@ -515,64 +764,319 @@ export const changePassword = async (req: Request, res: Response) => {
   }
 };
 
-// Helper to determine root admin id for a user
-function getRootAdminId(user: any): string {
-  return (user as any).invitedBy ? (user as any).invitedBy.toString() : user._id.toString();
-}
-
 // Get workspace maxAgentStepsDefault
 export const getWorkspaceMaxAgentSteps = async (req: Request, res: Response) => {
   try {
-    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
-    const rootAdminId = getRootAdminId(req.user);
-    let ws = await WorkspaceSettings.findOne({ adminId: rootAdminId });
-    if (!ws) {
-      ws = await WorkspaceSettings.create({ adminId: rootAdminId }); // default 50
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    res.json({ maxAgentStepsDefault: ws.maxAgentStepsDefault });
+    
+    const workspace = await Workspace.findById(req.workspaceId);
+    if (!workspace) {
+      return res.status(404).json({ error: "Workspace not found" });
+    }
+    
+    res.json({ maxAgentStepsDefault: workspace.maxAgentStepsDefault });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
 };
 
-// Update workspace maxAgentStepsDefault (admin only)
-export const updateWorkspaceMaxAgentSteps = async (req: Request, res: Response) => {
+// Update workspace settings (admin only)
+export const updateWorkspace = async (req: Request, res: Response) => {
   try {
-    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
-    // Only root admin (no invitedBy) can update
-    if ((req.user as any).invitedBy) {
-      return res.status(403).json({ error: "Only workspace admin can update settings" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const { maxAgentStepsDefault } = req.body;
+    
+    // Check if user has admin role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    
+    if (userRole !== 'admin') {
+      // Check if user is the workspace owner but doesn't have admin membership
+      const workspaceForOwnerCheck = await Workspace.findById(req.workspaceId);
+      if (workspaceForOwnerCheck && workspaceForOwnerCheck.ownerId.toString() === req.user._id) {
+        // Create or update workspace membership for owner
+        await WorkspaceMembership.findOneAndUpdate(
+          { workspace: req.workspaceId, user: req.user._id },
+          {
+            workspace: req.workspaceId,
+            user: req.user._id,
+            role: 'admin',
+            isActive: true,
+            joinedAt: new Date()
+          },
+          { upsert: true, new: true }
+        );
+      } else {
+        return res.status(403).json({ error: "Only workspace admins can update workspace settings" });
+      }
+    }
+    
+    const { name, description, maxAgentStepsDefault } = req.body;
+    
+    // Validation
+    const updateData: any = {};
+    
+    if (name !== undefined) {
+      if (typeof name !== 'string' || name.trim().length === 0) {
+        return res.status(400).json({ error: "Workspace name must be a non-empty string" });
+      }
+      if (name.trim().length > 100) {
+        return res.status(400).json({ error: "Workspace name must be less than 100 characters" });
+      }
+      updateData.name = name.trim();
+    }
+    
+    if (description !== undefined) {
+      if (typeof description !== 'string') {
+        return res.status(400).json({ error: "Description must be a string" });
+      }
+      if (description.length > 500) {
+        return res.status(400).json({ error: "Description must be less than 500 characters" });
+      }
+      updateData.description = description.trim();
+    }
+    
+    if (maxAgentStepsDefault !== undefined) {
     if (typeof maxAgentStepsDefault !== 'number' || maxAgentStepsDefault < 50 || maxAgentStepsDefault > 150) {
-      return res.status(400).json({ error: "maxAgentStepsDefault must be a number between 50 and 150." });
+        return res.status(400).json({ error: "maxAgentStepsDefault must be a number between 50 and 150" });
+      }
+      updateData.maxAgentStepsDefault = maxAgentStepsDefault;
     }
-    const rootAdminId = req.user._id.toString();
-    const ws = await WorkspaceSettings.findOneAndUpdate(
-      { adminId: rootAdminId },
-      { maxAgentStepsDefault },
-      { new: true, upsert: true }
+    
+    // Check if there's anything to update
+    if (Object.keys(updateData).length === 0) {
+      return res.status(400).json({ error: "At least one field (name, description, maxAgentStepsDefault) must be provided" });
+    }
+    
+    const workspace = await Workspace.findByIdAndUpdate(
+      req.workspaceId,
+      updateData,
+      { new: true, runValidators: true }
     );
-    res.json({ maxAgentStepsDefault: ws.maxAgentStepsDefault });
+    
+    if (!workspace) {
+      return res.status(404).json({ error: "Workspace not found" });
+    }
+    
+    res.json({
+      _id: workspace._id,
+      name: workspace.name,
+      description: workspace.description,
+      maxAgentStepsDefault: workspace.maxAgentStepsDefault,
+      ownerId: workspace.ownerId
+    });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
 };
 
-// Get workspace admin info
+// Get workspace owner info
 export const getWorkspaceAdmin = async (req: Request, res: Response) => {
   try {
-    if (!req.user) return res.status(401).json({ error: "Not authenticated" });
-    const rootAdminId = getRootAdminId(req.user);
-    const admin = await User.findById(rootAdminId).select('firstName lastName email profilePicture').lean();
-    if (!admin) {
-      return res.status(404).json({ error: "Workspace admin not found" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
+    const workspace = await Workspace.findById(req.workspaceId).populate('ownerId', 'firstName lastName email profilePicture');
+    if (!workspace) {
+      return res.status(404).json({ error: "Workspace not found" });
+    }
+    
+    const owner = workspace.ownerId as any;
+    if (!owner) {
+      return res.status(404).json({ error: "Workspace owner not found" });
+    }
+    
     res.json({
-      firstName: admin.firstName,
-      lastName: admin.lastName,
-      email: admin.email,
-      profilePicture: admin.profilePicture
+      firstName: owner.firstName,
+      lastName: owner.lastName,
+      email: owner.email,
+      profilePicture: owner.profilePicture
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+export const joinWorkspaceViaInvite = async (req: Request, res: Response) => {
+  try {
+    const { token } = req.body;
+    if (!token) {
+      return res.status(400).json({ error: "Invite token is required." });
+    }
+    
+    if (!req.user) {
+      return res.status(401).json({ error: "Not authenticated. Please log in first." });
+    }
+    
+    // Verify invite token
+    let payload: any;
+    try {
+      payload = jwt.verify(token, INVITE_SECRET);
+    } catch {
+      return res.status(400).json({ error: "Invalid or expired invite token." });
+    }
+
+    // Extract workspaceId from token
+    const { workspaceId, inviterId, email } = payload;
+    if (!workspaceId || !inviterId || !email) {
+      return res.status(400).json({ error: "Invalid invite token format." });
+    }
+    
+    // Verify the invite is for the current user's email
+    const currentUser = await User.findById(req.user._id).select('email');
+    if (!currentUser) {
+      return res.status(404).json({ error: "User not found." });
+    }
+    
+    if (email !== currentUser.email) {
+      return res.status(400).json({ error: "This invite is for a different email address." });
+    }
+
+    // Check if workspace exists
+    const workspace = await Workspace.findById(workspaceId);
+    if (!workspace) {
+      return res.status(400).json({ error: "Workspace not found." });
+    }
+    
+    // Check if user is already a member of this workspace
+    const existingMembership = await WorkspaceMembership.findOne({
+      workspace: workspaceId,
+      user: req.user._id,
+      isActive: true
+    });
+    
+    if (existingMembership) {
+      return res.status(409).json({ error: "You are already a member of this workspace." });
+    }
+    
+    // Create workspace membership
+    await WorkspaceMembership.create({
+      workspace: workspaceId,
+      user: req.user._id,
+      role: 'member',
+      isActive: true,
+      joinedAt: new Date()
+    });
+
+    // Fetch inviter to include their name in the response
+    const inviter = await User.findById(inviterId).select('firstName lastName email');
+    const inviterName = inviter ? `${inviter.firstName || ''} ${inviter.lastName || ''}`.trim() || inviter.email : undefined;
+    
+    res.json({ 
+      message: "Successfully joined workspace!",
+      workspaceName: workspace.name,
+      inviterName
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+};
+
+// Seamless join workspace - handles authentication automatically
+export const seamlessJoinWorkspace = async (req: Request, res: Response) => {
+  try {
+    const { token } = req.body;
+    if (!token) {
+      return res.status(400).json({ error: "Invite token is required." });
+    }
+    
+    // Verify invite token
+    let payload: any;
+    try {
+      payload = jwt.verify(token, INVITE_SECRET);
+    } catch {
+      return res.status(400).json({ error: "Invalid or expired invite token." });
+    }
+
+    // Extract data from token
+    const { workspaceId, inviterId, email } = payload;
+    if (!workspaceId || !inviterId || !email) {
+      return res.status(400).json({ error: "Invalid invite token format." });
+    }
+    
+    // Find user by email from the invite token
+    let user = await User.findOne({ email });
+    if (!user) {
+      return res.status(404).json({ error: "User not found. Please create an account first." });
+    }
+
+    // Check if workspace exists
+    const workspace = await Workspace.findById(workspaceId);
+    if (!workspace) {
+      return res.status(400).json({ error: "Workspace not found." });
+    }
+    
+    // Check if user is already a member of this workspace
+    const existingMembership = await WorkspaceMembership.findOne({
+      workspace: workspaceId,
+      user: user._id,
+      isActive: true
+    });
+    
+    if (existingMembership) {
+      // User is already a member, just return auth token and workspace info
+      const authToken = jwt.sign(
+        { userId: user._id, email: user.email, role: user.role },
+        process.env.JWT_SECRET!,
+        { expiresIn: '1d' }
+      );
+      
+      // Get inviter info
+      const inviter = await User.findById(inviterId).select('firstName lastName email');
+      const inviterName = inviter ? `${inviter.firstName || ''} ${inviter.lastName || ''}`.trim() || inviter.email : undefined;
+      
+      return res.json({ 
+        message: "You are already a member of this workspace!",
+        workspaceName: workspace.name,
+        inviterName,
+        token: authToken,
+        user: {
+          _id: user._id,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          email: user.email,
+          profilePicture: user.profilePicture,
+          role: user.role
+        }
+      });
+    }
+    
+    // Create workspace membership
+    await WorkspaceMembership.create({
+      workspace: workspaceId,
+      user: user._id,
+      role: 'member',
+      isActive: true,
+      joinedAt: new Date()
+    });
+
+    // Generate auth token for the user
+    const authToken = jwt.sign(
+      { userId: user._id, email: user.email, role: user.role },
+      process.env.JWT_SECRET!,
+      { expiresIn: '1d' }
+    );
+
+    // Fetch inviter to include their name in the response
+    const inviter = await User.findById(inviterId).select('firstName lastName email');
+    const inviterName = inviter ? `${inviter.firstName || ''} ${inviter.lastName || ''}`.trim() || inviter.email : undefined;
+    
+    res.json({ 
+      message: "Successfully joined workspace!",
+      workspaceName: workspace.name,
+      inviterName,
+      token: authToken,
+      user: {
+        _id: user._id,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        email: user.email,
+        profilePicture: user.profilePicture,
+        role: user.role
+      }
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

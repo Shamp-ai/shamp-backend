@@ -1,10 +1,14 @@
 import { Request, Response } from "express";
 import Persona from "../models/persona.model";
-import User from '../models/user.model';
 import { extractPersonasFromFile } from '../services/persona.service';
 import { DicebearService } from '../services/dicebear.service';
 import { CloudinaryService } from '../services/cloudinary.service';
 import { capitalizeName } from "../utils/validation";
+import { 
+  checkWorkspaceAccess,
+  getWorkspacePersonas
+} from "../utils/permissions";
+import { OpenAIImageService } from '../services/openaiImage.service';
 
 // Create a new persona
 export const createPersona = async (req: Request, res: Response) => {
@@ -14,27 +18,31 @@ export const createPersona = async (req: Request, res: Response) => {
     if (!capitalizedName || !description) {
       return res.status(400).json({ error: "Persona name and description are required." });
     }
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    // Invalidate cache for this admin group (REMOVED)
-    // const requestingUser = await User.findById(req.user._id);
-    // if (requestingUser) {
-    //   const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    //   cache.del(`personas:${adminId}`);
-    // }
 
-    // 1. Generate avatar SVG with DiceBear
+    // 1. Try OpenAI DALL·E 3 avatar; fall back to DiceBear SVG
     const personaData = { name: capitalizedName, gender, traits, background, description, goals, frustrations, preferredDevices };
-    const avatarSvg = await DicebearService.generateAvatarSvg(personaData);
-
-    // 2. Upload SVG to Cloudinary
     let avatarUrl = '';
     try {
-      avatarUrl = await CloudinaryService.uploadAvatarSvg(avatarSvg, capitalizedName.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now());
+      const avatarBuffer = await OpenAIImageService.generateAvatarBuffer(personaData);
+      avatarUrl = await CloudinaryService.uploadAvatarBuffer(
+        avatarBuffer,
+        capitalizedName.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now(),
+        'jpg'
+      );
     } catch (uploadErr) {
-      // If upload fails, continue without avatar
-      avatarUrl = '';
+      console.error('OpenAI avatar generation failed, falling back to DiceBear:', uploadErr);
+      try {
+        const avatarSvg = await DicebearService.generateAvatarSvg(personaData);
+        avatarUrl = await CloudinaryService.uploadAvatarSvg(
+          avatarSvg,
+          capitalizedName.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
+        );
+      } catch (svgErr) {
+        avatarUrl = '';
+      }
     }
 
     // 3. Create persona with avatarUrl
@@ -48,12 +56,13 @@ export const createPersona = async (req: Request, res: Response) => {
       preferredDevices,
       gender,
       createdBy: req.user._id,
+      workspace: req.workspaceId,
       avatarUrl,
     });
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('persona:created', persona);
+      io.emit('persona:created', { ...persona.toObject(), workspace: req.workspaceId });
     }
     res.status(201).json(persona);
   } catch (err) {
@@ -64,43 +73,17 @@ export const createPersona = async (req: Request, res: Response) => {
 // Get all personas (admin and members: all)
 export const getPersonas = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    // const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    // const cacheKey = `personas:${adminId}`;
-    // const cached = cache.get(cacheKey);
-    // if (cached) {
-    //   return res.json(cached);
-    // }
-    const allPersonas = await Persona.find().sort({ createdAt: -1 }).populate('createdBy');
-    const accessiblePersonas = [];
-    for (const persona of allPersonas) {
-      const creator = persona.createdBy as any;
-      let owningAdminId;
-      if (!creator.invitedBy) {
-        owningAdminId = creator._id.toString();
-      } else {
-        owningAdminId = creator.invitedBy.toString();
-      }
-      if (!requestingUser.invitedBy) {
-        // Requester is admin
-        if (requestingUser._id.toString() === owningAdminId) {
-          accessiblePersonas.push(persona);
-        }
-      } else {
-        // Requester is member
-        if (requestingUser.invitedBy.toString() === owningAdminId) {
-          accessiblePersonas.push(persona);
-        }
-      }
-    }
-    // cache.set(cacheKey, accessiblePersonas);
-    res.json(accessiblePersonas);
+    
+    // Get all personas for this workspace
+    const workspacePersonas = await getWorkspacePersonas(req.workspaceId);
+    const sortedPersonas = workspacePersonas.sort((a, b) => 
+      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    
+    res.json(sortedPersonas);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -109,40 +92,25 @@ export const getPersonas = async (req: Request, res: Response) => {
 // Get a single persona by ID (admin and members: any)
 export const getPersona = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    // const adminId = requestingUser.invitedBy ? requestingUser.invitedBy.toString() : requestingUser._id.toString();
-    // const cacheKey = `persona:${adminId}:${req.params.id}`;
-    // const cached = cache.get(cacheKey);
-    // if (cached) {
-    //   return res.json(cached);
-    // }
+    
     const persona = await Persona.findById(req.params.id).populate('createdBy');
     if (!persona) return res.status(404).json({ error: "Persona not found" });
+    
+    // Prefer direct workspace linkage when available
+    if (persona.workspace && persona.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    // Legacy fallback using creator membership
     const creator = persona.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
-    if (!requestingUser.invitedBy) {
-      // Requester is admin
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      // Requester is member
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    }
-    // cache.set(cacheKey, persona);
+    
     res.json(persona);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -152,32 +120,24 @@ export const getPersona = async (req: Request, res: Response) => {
 // Update a persona (admin and members: any)
 export const updatePersona = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const persona = await Persona.findById(req.params.id).populate('createdBy');
     if (!persona) return res.status(404).json({ error: "Persona not found" });
+    
+    // Workspace check first
+    if (persona.workspace && persona.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     const creator = persona.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    }
-    const { name, description, goals, frustrations, traits, background, preferredDevices, gender } = req.body;
+    const { name, description, goals, frustrations, traits, background, preferredDevices, gender, regenerateAvatar } = req.body;
     if (name !== undefined) persona.name = name;
     if (description !== undefined) persona.description = description;
     if (goals !== undefined) persona.goals = goals;
@@ -186,14 +146,61 @@ export const updatePersona = async (req: Request, res: Response) => {
     if (background !== undefined) persona.background = background;
     if (preferredDevices !== undefined) persona.preferredDevices = preferredDevices;
     if (gender !== undefined) persona.gender = gender;
+
+    // Backfill workspace for legacy personas
+    if (!persona.workspace) {
+      (persona as any).workspace = req.workspaceId;
+    }
+
+    // Optionally regenerate avatar if requested or if avatar missing
+    if (regenerateAvatar) {
+      const personaDataForAvatar = {
+        name: persona.name,
+        gender: persona.gender,
+        traits: persona.traits,
+        background: persona.background,
+        description: persona.description,
+        goals: persona.goals,
+        frustrations: persona.frustrations,
+        preferredDevices: persona.preferredDevices,
+      } as any;
+
+      try {
+        const buffer = await OpenAIImageService.generateAvatarBuffer(personaDataForAvatar);
+        // delete old avatar
+        if (persona.avatarUrl) {
+          const matches = persona.avatarUrl.match(/\/personas\/([^\.\/]+)\./);
+          if (matches && matches[1]) {
+            await CloudinaryService.deleteAvatar(`personas/${matches[1]}`);
+          }
+        }
+        persona.avatarUrl = await CloudinaryService.uploadAvatarBuffer(
+          buffer,
+          persona.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now(),
+          'jpg'
+        );
+      } catch (avatarErr) {
+        try {
+          const svg = await DicebearService.generateAvatarSvg(personaDataForAvatar);
+          if (persona.avatarUrl) {
+            const matches = persona.avatarUrl.match(/\/personas\/([^\.\/]+)\./);
+            if (matches && matches[1]) {
+              await CloudinaryService.deleteAvatar(`personas/${matches[1]}`);
+            }
+          }
+          persona.avatarUrl = await CloudinaryService.uploadAvatarSvg(
+            svg,
+            persona.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
+          );
+        } catch {}
+      }
+    }
+
     await persona.save();
-    // Invalidate cache for this admin group and this persona (REMOVED)
-    // cache.del(`personas:${owningAdminId}`);
-    // cache.del(`persona:${owningAdminId}:${req.params.id}`);
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('persona:updated', persona);
+      io.emit('persona:updated', { ...persona.toObject(), workspace: req.workspaceId });
     }
     res.json(persona);
   } catch (err) {
@@ -204,30 +211,22 @@ export const updatePersona = async (req: Request, res: Response) => {
 // Delete a persona (admin and members: any)
 export const deletePersona = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
+    
     const persona = await Persona.findById(req.params.id).populate('createdBy');
     if (!persona) return res.status(404).json({ error: "Persona not found" });
+    
+    // Workspace check first
+    if (persona.workspace && persona.workspace.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
     const creator = persona.createdBy as any;
-    let owningAdminId;
-    if (!creator.invitedBy) {
-      owningAdminId = creator._id.toString();
-    } else {
-      owningAdminId = creator.invitedBy.toString();
-    }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    if (!requestingUser.invitedBy) {
-      if (requestingUser._id.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
-    } else {
-      if (requestingUser.invitedBy.toString() !== owningAdminId) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
+    const hasAccess = await checkWorkspaceAccess(creator._id.toString(), req.workspaceId);
+    
+    if (!hasAccess) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     // Delete avatar from Cloudinary if exists
     if (persona.avatarUrl) {
@@ -243,14 +242,30 @@ export const deletePersona = async (req: Request, res: Response) => {
         console.error('Failed to delete avatar from Cloudinary:', err);
       }
     }
+    // Before deleting persona, remove reference from any batch persona
+    const BatchPersona = (await import('../models/batchPersona.model')).default;
+    const batch = await BatchPersona.findOne({ personas: persona._id });
+    if (batch) {
+      batch.personas = batch.personas.filter((pid: any) => pid.toString() !== persona._id.toString());
+      if (batch.personas.length === 0) {
+        await batch.deleteOne();
+        const ioDel = req.app.get('io');
+        if (ioDel) {
+          ioDel.emit('batchPersona:deleted', { _id: batch._id.toString(), workspace: req.workspaceId });
+        }
+      } else {
+        await batch.save();
+        const ioUpdate = req.app.get('io');
+        if (ioUpdate) {
+          ioUpdate.emit('batchPersona:updated', { ...batch.toObject(), workspace: req.workspaceId });
+        }
+      }
+    }
     await persona.deleteOne();
-    // Invalidate cache for this admin group and this persona (REMOVED)
-    // cache.del(`personas:${owningAdminId}`);
-    // cache.del(`persona:${owningAdminId}:${req.params.id}`);
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
-      io.emit('persona:deleted', { _id: req.params.id });
+      io.emit('persona:deleted', { _id: req.params.id, workspace: req.workspaceId });
     }
     res.json({ message: "Persona deleted" });
   } catch (err) {
@@ -260,8 +275,8 @@ export const deletePersona = async (req: Request, res: Response) => {
 
 export const uploadPersonaDocument = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
     if (!req.file) {
       return res.status(400).json({ error: "No file uploaded" });
@@ -290,11 +305,12 @@ export const uploadPersonaDocument = async (req: Request, res: Response) => {
           preferredDevices: p.preferredDevices,
           gender: p.gender,
           createdBy: req.user._id,
+          workspace: req.workspaceId,
         });
         createdPersonas.push(persona);
         // Emit real-time event for each created persona
         if (io) {
-          io.emit('persona:created', persona);
+          io.emit('persona:created', { ...persona.toObject(), workspace: req.workspaceId });
         }
       } catch (err) {
         errors.push({ index: i, error: (err as Error).message, persona: p });
@@ -309,35 +325,14 @@ export const uploadPersonaDocument = async (req: Request, res: Response) => {
 // Get total personas count (analytics)
 export const getPersonasCount = async (req: Request, res: Response) => {
   try {
-    if (!req.user || !req.user._id) {
-      return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
-    const requestingUser = await User.findById(req.user._id);
-    if (!requestingUser) {
-      return res.status(401).json({ error: "User not found" });
-    }
-    const allPersonas = await Persona.find().populate('createdBy');
-    let count = 0;
-    for (const persona of allPersonas) {
-      const creator = persona.createdBy as any;
-      let owningAdminId;
-      if (!creator.invitedBy) {
-        owningAdminId = creator._id.toString();
-      } else {
-        owningAdminId = creator.invitedBy.toString();
-      }
-      if (!requestingUser.invitedBy) {
-        // Requester is admin
-        if (requestingUser._id.toString() === owningAdminId) {
-          count++;
-        }
-      } else {
-        // Requester is member
-        if (requestingUser.invitedBy.toString() === owningAdminId) {
-          count++;
-        }
-      }
-    }
+    
+    // Get all personas for this workspace
+    const workspacePersonas = await getWorkspacePersonas(req.workspaceId);
+    const count = workspacePersonas.length;
+    
     res.json({ count });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

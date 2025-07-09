@@ -1,5 +1,9 @@
 import mongoose, { Schema, Document } from "mongoose";
 
+/**
+ * @deprecated This model will be replaced by the new Workspace model
+ * Keeping for backward compatibility during migration
+ */
 export interface IWorkspaceSettings extends Document {
   adminId: mongoose.Types.ObjectId; // root admin user id that owns the workspace
   maxAgentStepsDefault: number; // 50–150

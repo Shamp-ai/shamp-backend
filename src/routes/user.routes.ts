@@ -8,6 +8,8 @@ import {
   emailLogin,
   inviteUser,
   acceptInvite,
+  joinWorkspaceViaInvite,
+  seamlessJoinWorkspace,
   startGoogleAuth,
   handleGoogleCallback,
   requestPasswordReset,
@@ -16,10 +18,10 @@ import {
   hasPassword,
   changePassword,
   getWorkspaceMaxAgentSteps,
-  updateWorkspaceMaxAgentSteps,
+  updateWorkspace,
   getWorkspaceAdmin,
 } from "../controllers/user.controller";
-import { requireAuth } from "../middleware/auth";
+import { requireAuth, requireWorkspaceAuth } from "../middleware/auth";
 
 const router = Router();
 
@@ -33,14 +35,23 @@ router.post("/reset-password", resetPassword);
 // Email verification
 router.get("/verify-email", verifyEmail);
 
-// TODO: Add authentication middleware
+// Authentication and user management routes
 router.post("/login", emailLogin);
-router.get("/", requireAuth, getUsers);
+router.get("/", requireWorkspaceAuth, getUsers); // Requires workspace context
 router.get("/me", requireAuth, getCurrentUser);
+
+// Workspace settings routes (all require workspace context)
+router.get("/workspace/max-agent-steps", requireWorkspaceAuth, getWorkspaceMaxAgentSteps);
+router.put("/workspace", requireWorkspaceAuth, updateWorkspace);
+router.get("/workspace/admin", requireWorkspaceAuth, getWorkspaceAdmin);
+
+// Generic user routes
 router.put("/:id", requireAuth, updateUser);
-router.delete("/:id", requireAuth, deleteUser);
-router.post("/invite", requireAuth, inviteUser);
+router.delete("/:id", requireWorkspaceAuth, deleteUser); // Requires workspace context
+router.post("/invite", requireWorkspaceAuth, inviteUser); // Now requires workspace context
 router.post("/accept-invite", acceptInvite);
+router.post("/join-workspace", requireAuth, joinWorkspaceViaInvite); // For existing users to join workspaces
+router.post("/seamless-join-workspace", seamlessJoinWorkspace); // No auth required - handles it internally
 
 // Google OAuth routes
 router.get("/auth/google", startGoogleAuth);
@@ -49,10 +60,5 @@ router.get("/auth/google/callback", handleGoogleCallback);
 // Password helpers
 router.get("/me/has-password", requireAuth, hasPassword);
 router.post("/change-password", requireAuth, changePassword);
-
-// Workspace settings routes
-router.get("/workspace/max-agent-steps", requireAuth, getWorkspaceMaxAgentSteps);
-router.put("/workspace/max-agent-steps", requireAuth, updateWorkspaceMaxAgentSteps);
-router.get("/workspace/admin", requireAuth, getWorkspaceAdmin);
 
 export default router; 

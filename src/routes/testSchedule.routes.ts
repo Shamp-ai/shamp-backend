@@ -9,43 +9,43 @@ import {
   deleteScheduledTestRun,
   cancelScheduledTestRun,
   cancelRecurringSchedule,
-  getAdminGroupSchedules,
+  getWorkspaceSchedules,
   getTrashedSchedules,
   moveScheduleToTrash,
   restoreScheduleFromTrash,
   emptyTestScheduleTrash
 } from '../controllers/testSchedule.controller';
-import { requireAuth } from '../middleware/auth';
+import { requireWorkspaceAuth } from '../middleware/auth';
 
 const router = express.Router();
 
-// List all schedules for admin group
-router.get('/', requireAuth, getAdminGroupSchedules);
+// List all schedules for workspace (requires workspace context)
+router.get('/', requireWorkspaceAuth, getWorkspaceSchedules);
 
-// Trashed schedules list
-router.get('/trashed', requireAuth, getTrashedSchedules);
+// Trashed schedules list (requires workspace context)
+router.get('/trashed', requireWorkspaceAuth, getTrashedSchedules);
 
-// Empty trash - permanently delete all trashed test schedules
-router.delete('/trash/empty', requireAuth, emptyTestScheduleTrash);
+// Empty trash - permanently delete all trashed test schedules (requires workspace context)
+router.delete('/trash/empty', requireWorkspaceAuth, emptyTestScheduleTrash);
 
-// One-off scheduled test runs
-router.post('/schedule', requireAuth, scheduleTestRun);
-router.patch('/schedule/:id', requireAuth, updateScheduledTestRun);
-router.delete('/schedule/:id', requireAuth, deleteScheduledTestRun);
+// One-off scheduled test runs (require workspace context)
+router.post('/schedule', requireWorkspaceAuth, scheduleTestRun);
+router.patch('/schedule/:id', requireWorkspaceAuth, updateScheduledTestRun);
+router.delete('/schedule/:id', requireWorkspaceAuth, deleteScheduledTestRun);
 
-// Recurring schedules
-router.post('/recurring', requireAuth, createRecurringSchedule);
-router.patch('/recurring/:id', requireAuth, updateRecurringSchedule);
-router.delete('/recurring/:id', requireAuth, deleteRecurringSchedule);
-router.get('/recurring', requireAuth, getRecurringSchedules);
+// Recurring schedules (require workspace context)
+router.post('/recurring', requireWorkspaceAuth, createRecurringSchedule);
+router.patch('/recurring/:id', requireWorkspaceAuth, updateRecurringSchedule);
+router.delete('/recurring/:id', requireWorkspaceAuth, deleteRecurringSchedule);
+router.get('/recurring', requireWorkspaceAuth, getRecurringSchedules);
 
-// Cancel a scheduled test run
-router.patch('/schedule/:id/cancel', requireAuth, cancelScheduledTestRun);
-// Cancel a recurring schedule
-router.patch('/recurring/:id/cancel', requireAuth, cancelRecurringSchedule);
+// Cancel a scheduled test run (requires workspace context)
+router.patch('/schedule/:id/cancel', requireWorkspaceAuth, cancelScheduledTestRun);
+// Cancel a recurring schedule (requires workspace context)
+router.patch('/recurring/:id/cancel', requireWorkspaceAuth, cancelRecurringSchedule);
 
-// Trash & restore
-router.patch('/:id/trash', requireAuth, moveScheduleToTrash);
-router.patch('/:id/restore', requireAuth, restoreScheduleFromTrash);
+// Trash & restore (require workspace context)
+router.patch('/:id/trash', requireWorkspaceAuth, moveScheduleToTrash);
+router.patch('/:id/restore', requireWorkspaceAuth, restoreScheduleFromTrash);
 
 export default router; 

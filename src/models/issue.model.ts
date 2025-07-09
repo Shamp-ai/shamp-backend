@@ -12,6 +12,7 @@ export interface IRunIssues extends Document {
   interactionIssues?: string[];
   contextConfusion?: string[];
   resolved?: boolean;
+  workspace?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -29,6 +30,7 @@ const RunIssuesSchema: Schema = new Schema(
     interactionIssues: { type: [String], default: [] },
     contextConfusion: { type: [String], default: [] },
     resolved: { type: Boolean, default: false },
+    workspace: { type: Schema.Types.ObjectId, ref: 'Workspace', index: true },
   },
   { timestamps: true }
 );

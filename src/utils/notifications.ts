@@ -21,6 +21,7 @@ export async function createTestRunStoppedNotification(testRunId: string) {
   const created = await Notification.create({
     user: recipient,
     type: "testRunStopped",
+    workspace: run.workspace,
     data: {
       testRunId: run._id,
       testName,
@@ -56,6 +57,7 @@ export async function createBatchTestCompletedNotification(batchTestId: string) 
   const created = await Notification.create({
     user: recipient,
     type: "batchTestCompleted",
+    workspace: batch.workspace,
     data: {
       batchTestId: batch._id,
       testName,
@@ -80,13 +82,8 @@ export async function createScheduleRunUpcomingNotification(scheduleId: string, 
     .lean();
   if (!sched) return;
 
-  // Check duplicate notification for same schedule & runtime
-  const existing = await Notification.findOne({
-    type: "scheduleRunUpcoming",
-    "data.scheduleId": sched._id,
-    "data.runTime": runTime,
-  });
-  if (existing) return;
+  // Abort if notification already sent for this schedule instance
+  if ((sched as any).upcomingNotified) return;
 
   const testName = sched.test && typeof sched.test === "object" && "name" in sched.test ? (sched.test as any).name : undefined;
   const personaName = sched.persona && typeof sched.persona === "object" && "name" in sched.persona ? (sched.persona as any).name : undefined;
@@ -97,6 +94,7 @@ export async function createScheduleRunUpcomingNotification(scheduleId: string, 
   const created = await Notification.create({
     user: recipient,
     type: "scheduleRunUpcoming",
+    workspace: sched.workspace,
     data: {
       scheduleId: sched._id,
       runTime,
@@ -110,4 +108,10 @@ export async function createScheduleRunUpcomingNotification(scheduleId: string, 
   if (ioGlobal) {
     ioGlobal.emit('notification:created', created);
   }
+
+  // Mark schedule as notified to prevent duplicates
+  try {
+    const TestSchedule = (await import("../models/testSchedule.model")).default;
+    await TestSchedule.updateOne({ _id: sched._id }, { $set: { upcomingNotified: true } });
+  } catch {/* ignore */}
 } 
