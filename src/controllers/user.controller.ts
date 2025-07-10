@@ -22,7 +22,6 @@ import Issue from "../models/issue.model";
 import BatchTest from "../models/batchTest.model";
 import BatchPersona from "../models/batchPersona.model";
 import TestSchedule from "../models/testSchedule.model";
-import WorkspaceSettings from "../models/workspaceSettings.model";
 import { deleteMemoriesByTestIds } from "../services/agentMemory.service";
 import { cancelProduct } from "../services/autumn.service";
 
@@ -1175,7 +1174,6 @@ export const actualDeleteUser = async (req: Request, res: Response) => {
         Notification.deleteMany({ workspace: { $in: workspaceIds } }),
         Issue.deleteMany({ workspace: { $in: workspaceIds } }),
         WorkspaceMembership.deleteMany({ workspace: { $in: workspaceIds } }),
-        WorkspaceSettings.deleteMany({ workspace: { $in: workspaceIds } }),
       ]);
 
       // Finally delete the workspaces themselves
