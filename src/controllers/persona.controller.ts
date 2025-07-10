@@ -4,6 +4,7 @@ import { extractPersonasFromFile } from '../services/persona.service';
 import { DicebearService } from '../services/dicebear.service';
 import { CloudinaryService } from '../services/cloudinary.service';
 import { capitalizeName } from "../utils/validation";
+import { checkPermission, trackUsage } from '../services/autumn.service';
 import { 
   checkWorkspaceAccess,
   getWorkspacePersonas
@@ -20,6 +21,17 @@ export const createPersona = async (req: Request, res: Response) => {
     }
     if (!req.user || !req.workspaceId) {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
+    }
+
+    // ----- Billing: ensure workspace can create a persona -----
+    try {
+      const perm = await checkPermission(req.workspaceId, { featureId: 'personas' });
+      if (!perm.allowed) {
+        return res.status(402).json({ error: 'Persona creation limit reached', code: perm.code, balance: perm.balance });
+      }
+    } catch (permErr:any) {
+      console.error('Billing checkPermission error (create persona):', permErr);
+      return res.status(500).json({ error: 'Billing check failed' });
     }
 
     // 1. Try OpenAI DALL·E 3 avatar; fall back to DiceBear SVG
@@ -64,6 +76,19 @@ export const createPersona = async (req: Request, res: Response) => {
     if (io) {
       io.emit('persona:created', { ...persona.toObject(), workspace: req.workspaceId });
     }
+
+    // Deduct 1 unit from personas quota (idempotent)
+    try {
+      await trackUsage({
+        workspaceId: req.workspaceId,
+        featureId: 'personas',
+        value: 1,
+        idempotencyKey: `persona_${persona._id}`,
+      });
+    } catch (usageErr) {
+      console.error('Autumn trackUsage error (create persona):', usageErr);
+    }
+
     res.status(201).json(persona);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -267,6 +292,19 @@ export const deletePersona = async (req: Request, res: Response) => {
     if (io) {
       io.emit('persona:deleted', { _id: req.params.id, workspace: req.workspaceId });
     }
+
+    // Billing: refund 1 persona slot
+    try {
+      await trackUsage({
+        workspaceId: req.workspaceId,
+        featureId: 'personas',
+        value: -1,
+        idempotencyKey: `delpers_${persona._id}`,
+      });
+    } catch (refundErr) {
+      console.error('Autumn trackUsage error (delete persona):', refundErr);
+    }
+
     res.json({ message: "Persona deleted" });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -284,6 +322,20 @@ export const uploadPersonaDocument = async (req: Request, res: Response) => {
     const personas = await extractPersonasFromFile(req.file.buffer, req.file.mimetype);
     if (!Array.isArray(personas) || !personas.length) {
       return res.status(400).json({ error: "No personas found in document" });
+    }
+
+    // ----- Billing: ensure workspace has enough quota for bulk personas -----
+    try {
+      const perm = await checkPermission(req.workspaceId, {
+        featureId: 'personas',
+        requiredBalance: personas.length,
+      });
+      if (!perm.allowed) {
+        return res.status(402).json({ error: 'Persona creation limit reached', code: perm.code, balance: perm.balance });
+      }
+    } catch (permErr:any) {
+      console.error('Billing checkPermission error (upload personas):', permErr);
+      return res.status(500).json({ error: 'Billing check failed' });
     }
     // Pre-validate and create Persona documents
     const createdPersonas = [];
@@ -316,6 +368,20 @@ export const uploadPersonaDocument = async (req: Request, res: Response) => {
         errors.push({ index: i, error: (err as Error).message, persona: p });
       }
     }
+    // Deduct credits equal to successfully created personas
+    try {
+      if (createdPersonas.length > 0) {
+        await trackUsage({
+          workspaceId: req.workspaceId,
+          featureId: 'personas',
+          value: createdPersonas.length,
+          idempotencyKey: `uploadpers_${Date.now()}_${req.user._id}`,
+        });
+      }
+    } catch (usageErr) {
+      console.error('Autumn trackUsage error (upload personas):', usageErr);
+    }
+
     res.status(201).json({ created: createdPersonas, errors });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
