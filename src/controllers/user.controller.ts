@@ -80,14 +80,17 @@ export const createUserAccount = async (req: Request, res: Response) => {
     user.defaultWorkspace = workspace._id;
     await user.save();
 
-    // Seed Free plan in Autumn for this new workspace
+    // Seed Free plan in Autumn for this new workspace and capture potential checkout URL
+    let checkoutUrl: string | undefined;
     try {
-      await attachProduct({
+      const attachRes = await attachProduct({
         workspaceId: workspace._id.toString(),
         productId: 'free',
         customerName: workspace.name,
         customerEmail: user.email,
+        successUrl: `${process.env.FRONTEND_URL}/account-created?created=1`,
       });
+      checkoutUrl = attachRes?.checkout_url;
     } catch (billingErr) {
       console.error('Failed to seed Free plan in Autumn:', billingErr);
       // do not block signup – continue
@@ -108,7 +111,7 @@ export const createUserAccount = async (req: Request, res: Response) => {
       html: `<p>Click the link to verify your email: <a href='${backendVerifyUrl}'>Verify Email</a></p>`,
       text: `Click the link to verify your email: ${backendVerifyUrl}`
     });
-    return res.status(201).json({ user, token });
+    return res.status(201).json({ user, token, checkoutUrl });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -593,6 +596,20 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
       }
     }
 
+    // Prepare JWT and base redirect URL early so we can include them in billing checkout success URL
+    const token = jwt.sign(
+      { userId: user._id, email: user.email, role: user.role },
+      process.env.JWT_SECRET!,
+      { expiresIn: '1d' }
+    );
+
+    const redirectUrl = invitePayload
+      ? `${process.env.FRONTEND_URL}/home?token=${token}&invited=true`
+      : `${process.env.FRONTEND_URL}/home?token=${token}`;
+
+    // Variable to hold potential checkout URL coming from Autumn
+    let checkoutUrl: string | undefined;
+
     // Create default workspace for new users
     if (isNewUser) {
       try {
@@ -615,14 +632,16 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
         // Set the user's default workspace
         user.defaultWorkspace = workspace._id;
 
-        // Seed Free plan in Autumn for this new workspace
+        // Seed Free plan in Autumn for this new workspace – capture checkout URL if returned
         try {
-          await attachProduct({
+          const attachRes = await attachProduct({
             workspaceId: workspace._id.toString(),
             productId: 'free',
             customerName: workspace.name,
             customerEmail: user.email,
+            successUrl: redirectUrl,
           });
+          checkoutUrl = attachRes?.checkout_url;
         } catch (billingErr) {
           console.error('Failed to seed Free plan in Autumn (Google OAuth):', billingErr);
         }
@@ -633,19 +652,12 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
       }
     }
 
-    // Issue JWT
-    const token = jwt.sign(
-      { userId: user._id, email: user.email, role: user.role },
-      process.env.JWT_SECRET!,
-      { expiresIn: '1d' }
-    );
+    // Redirect either to checkout or straight to the app
+    if (checkoutUrl) {
+      return res.redirect(checkoutUrl);
+    }
 
-    // Redirect to frontend with token
-    const redirectUrl = invitePayload 
-      ? `${process.env.FRONTEND_URL}/home?token=${token}&invited=true`
-      : `${process.env.FRONTEND_URL}/home?token=${token}`;
-    
-    res.redirect(redirectUrl);
+    return res.redirect(redirectUrl);
   } catch (err) {
     console.error('Google OAuth error:', err);
     res.status(500).send('Google authentication failed');
