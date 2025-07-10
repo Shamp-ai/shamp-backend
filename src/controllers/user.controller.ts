@@ -98,7 +98,7 @@ export const createUserAccount = async (req: Request, res: Response) => {
       const attachRes = await attachProduct({
         workspaceId: workspace._id.toString(),
         productId: 'free',
-        customerName: workspace.name,
+        customerName: `${firstName} ${lastName}`.trim(),
         customerEmail: user.email,
         successUrl: `${process.env.FRONTEND_URL}/account-created?created=1`,
       });
@@ -492,7 +492,7 @@ export const acceptInvite = async (req: Request, res: Response) => {
       emailVerified: true,
     });
       
-      // Create workspace membership for the new user
+      // Create workspace membership for the new user in inviter's workspace
       await WorkspaceMembership.create({
         workspace: workspaceId,
         user: user._id,
@@ -500,18 +500,51 @@ export const acceptInvite = async (req: Request, res: Response) => {
         isActive: true,
         joinedAt: new Date()
       });
-      
+
+      // Also create a **default personal workspace** for the new user (mirrors normal signup flow)
+      const personalWs = await Workspace.create({
+        name: `${firstName}'s Workspace`,
+        ownerId: user._id,
+        maxAgentStepsDefault: 50,
+      });
+
+      await WorkspaceMembership.create({
+        workspace: personalWs._id,
+        user: user._id,
+        role: 'admin',
+        isActive: true,
+        joinedAt: new Date(),
+      });
+
+      user.defaultWorkspace = personalWs._id;
+      await user.save();
+
+      // Seed Free plan in Autumn for personal workspace
+      try {
+        const attachRes = await attachProduct({
+          workspaceId: personalWs._id.toString(),
+          productId: 'free',
+          customerName: `${firstName} ${lastName}`.trim(),
+          customerEmail: user.email,
+          successUrl: `${process.env.FRONTEND_URL}/home?invited=1`,
+        });
+        var checkoutUrl = attachRes?.checkout_url;
+      } catch (e) {
+        console.error('Failed to seed Free plan for invitee:', e);
+      }
+
       // Issue JWT for login
-    const jwtToken = jwt.sign(
-      { userId: user._id, email: user.email },
-      process.env.JWT_SECRET!,
-      { expiresIn: '1d' }
-    );
-      
-      return res.status(201).json({ 
-        user, 
+      const jwtToken = jwt.sign(
+        { userId: user._id, email: user.email },
+        process.env.JWT_SECRET!,
+        { expiresIn: '1d' }
+      );
+
+      return res.status(201).json({
+        user,
         token: jwtToken,
-        message: "Account created and joined workspace!"
+        checkoutUrl,
+        message: 'Account created and joined workspace!',
       });
     }
   } catch (err) {
@@ -649,7 +682,7 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
           const attachRes = await attachProduct({
             workspaceId: workspace._id.toString(),
             productId: 'free',
-            customerName: workspace.name,
+            customerName: `${user.firstName} ${user.lastName}`.trim(),
             customerEmail: user.email,
             successUrl: redirectUrl,
           });
