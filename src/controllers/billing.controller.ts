@@ -43,6 +43,9 @@ export const attachProductCheckout = async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'productId is required' });
     }
 
+    // Ensure we have a success URL so Autumn redirects back to the app after checkout.
+    const finalSuccessUrl = successUrl || `${process.env.FRONTEND_URL}/home`;
+
     // Get workspace & admin email/name for customer_data
     const workspace = await Workspace.findById(req.workspaceId);
     const userDoc = await User.findById(req.user._id);
@@ -56,7 +59,7 @@ export const attachProductCheckout = async (req: Request, res: Response) => {
       productId,
       customerName: workspace.name,
       customerEmail: userDoc.email,
-      successUrl,
+      successUrl: finalSuccessUrl,
     });
 
     res.json(result);
