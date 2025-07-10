@@ -38,13 +38,13 @@ export const attachProductCheckout = async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Forbidden: Only workspace admins can change billing plan' });
     }
 
-    const { productId, successUrl } = req.body as { productId?: string; successUrl?: string };
+    const { productId } = req.body as { productId?: string };
     if (!productId) {
       return res.status(400).json({ error: 'productId is required' });
     }
 
-    // Ensure we have a success URL so Autumn redirects back to the app after checkout.
-    const finalSuccessUrl = successUrl || `${process.env.FRONTEND_URL}/home`;
+    // Always redirect back to the app’s home page after checkout.
+    const finalSuccessUrl = `${process.env.FRONTEND_URL}/home`;
 
     // Get workspace & admin email/name for customer_data
     const workspace = await Workspace.findById(req.workspaceId);
