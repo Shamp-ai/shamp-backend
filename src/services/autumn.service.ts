@@ -65,4 +65,114 @@ export async function attachProduct({
     console.error('Autumn attachProduct error:', error);
     throw error;
   }
+}
+
+/**
+ * Check whether a workspace (customer) is allowed to use a given feature or product.
+ * Mirrors Autumn's `/check` endpoint. Returns the full response from Autumn.
+ *
+ * @param workspaceId Workspace / customer id in Autumn.
+ * @param options Additional options – you must provide either featureId or productId.
+ */
+export async function checkPermission(
+  workspaceId: string,
+  {
+    featureId,
+    productId,
+    requiredBalance = 1,
+    sendEvent = false,
+    withPreview = false,
+    entityId,
+    customerData,
+  }: {
+    featureId?: string;
+    productId?: string;
+    requiredBalance?: number;
+    sendEvent?: boolean;
+    withPreview?: boolean;
+    entityId?: string;
+    customerData?: Record<string, any>;
+  }
+) {
+  if (!featureId && !productId) {
+    throw new Error('Either featureId or productId is required for checkPermission');
+  }
+
+  const payload: any = {
+    customer_id: workspaceId,
+    required_balance: requiredBalance,
+    send_event: sendEvent,
+    with_preview: withPreview,
+  };
+
+  if (featureId) payload.feature_id = featureId;
+  if (productId) payload.product_id = productId;
+  if (entityId) payload.entity_id = entityId;
+  if (customerData) payload.customer_data = customerData;
+
+  const { data } = await axios.post(`${BASE_URL}/check`, payload, {
+    headers: getHeaders(),
+  });
+
+  return data as {
+    allowed: boolean;
+    code: string;
+    balance?: { balance: number; required_balance: number };
+    customer_id: string;
+    feature_id?: string;
+    product_id?: string;
+    feature_preview?: any;
+    product_preview?: any;
+  };
+}
+
+/**
+ * Track usage of a feature for billing purposes.
+ * Mirrors Autumn's `/track` endpoint.
+ */
+export async function trackUsage({
+  workspaceId,
+  featureId,
+  value = 1,
+  entityId,
+  eventName,
+  idempotencyKey,
+  properties,
+  customerData,
+}: {
+  workspaceId: string;
+  featureId?: string;
+  eventName?: string;
+  value?: number;
+  entityId?: string;
+  idempotencyKey?: string;
+  properties?: Record<string, any>;
+  customerData?: Record<string, any>;
+}) {
+  if (!featureId && !eventName) {
+    throw new Error('Either featureId or eventName is required for trackUsage');
+  }
+
+  const payload: any = {
+    customer_id: workspaceId,
+    value,
+  };
+  if (featureId) payload.feature_id = featureId;
+  if (eventName) payload.event_name = eventName;
+  if (entityId) payload.entity_id = entityId;
+  if (idempotencyKey) payload.idempotency_key = idempotencyKey;
+  if (properties) payload.properties = properties;
+  if (customerData) payload.customer_data = customerData;
+
+  const { data } = await axios.post(`${BASE_URL}/track`, payload, {
+    headers: getHeaders(),
+  });
+
+  return data as {
+    id: string;
+    code: string;
+    customer_id: string;
+    feature_id?: string;
+    event_name?: string;
+  };
 } 
