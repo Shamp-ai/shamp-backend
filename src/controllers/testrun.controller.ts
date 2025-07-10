@@ -564,6 +564,19 @@ export const chatWithAgent = async (req: Request, res: Response) => {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
     }
 
+    // ----- Billing: feature-flag check for chat with persona (boolean) -----
+    try {
+      const perm = await checkPermission(req.workspaceId, {
+        featureId: 'chat_persona', // boolean feature – no balance deduction
+      });
+      if (!perm.allowed) {
+        return res.status(402).json({ error: 'Chat with persona feature not available on current plan', code: perm.code });
+      }
+    } catch (billErr:any) {
+      console.error('Billing check failed (chatPersona):', billErr);
+      return res.status(500).json({ error: 'Billing check failed' });
+    }
+
     const { testId, testRunId, message } = req.body;
     if (!message || (!testId && !testRunId)) {
       return res.status(400).json({ error: "testId or testRunId and message are required." });
