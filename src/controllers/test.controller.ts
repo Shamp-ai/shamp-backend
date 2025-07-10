@@ -33,6 +33,19 @@ export const createTest = async (req: Request, res: Response) => {
       console.error('Billing checkPermission error (create test):', permErr);
       return res.status(500).json({ error: 'Billing check failed' });
     }
+
+    // ----- Billing: ensure workspace is allowed to specify custom device/viewport -----
+    try {
+      const permDevice = await checkPermission(req.workspaceId, {
+        featureId: 'device_types', // boolean feature – no balance deduction
+      });
+      if (!permDevice.allowed) {
+        return res.status(402).json({ error: 'Custom device type not available on current plan', code: permDevice.code });
+      }
+    } catch (permErr: any) {
+      console.error('Billing checkPermission error (device types):', permErr);
+      return res.status(500).json({ error: 'Billing check failed' });
+    }
     
     // Check that project exists and belongs to the current workspace
     const projectDoc = await Project.findById(project);
