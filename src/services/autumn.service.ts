@@ -79,7 +79,7 @@ export async function checkPermission(
   {
     featureId,
     productId,
-    requiredBalance = 1,
+    requiredBalance,
     sendEvent = false,
     withPreview = false,
     entityId,
@@ -100,11 +100,11 @@ export async function checkPermission(
 
   const payload: any = {
     customer_id: workspaceId,
-    required_balance: requiredBalance,
     send_event: sendEvent,
     with_preview: withPreview,
   };
 
+  if (requiredBalance !== undefined) payload.required_balance = requiredBalance;
   if (featureId) payload.feature_id = featureId;
   if (productId) payload.product_id = productId;
   if (entityId) payload.entity_id = entityId;
