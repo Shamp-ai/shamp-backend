@@ -9,12 +9,26 @@ import {
   getWorkspaceTests,
   checkTestScheduleWorkspaceAccess
 } from "../utils/permissions";
+import { checkPermission } from '../services/autumn.service';
 
 // Create a recurring schedule
 export const createRecurringSchedule = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.workspaceId) {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
+    }
+
+    // ----- Billing: feature-flag check for recurring schedules (boolean) -----
+    try {
+      const perm = await checkPermission(req.workspaceId, {
+        featureId: 'recurring_scheduled_runs', // boolean feature – no balance deduction
+      });
+      if (!perm.allowed) {
+        return res.status(402).json({ error: 'Recurring schedules feature not available on current plan', code: perm.code });
+      }
+    } catch (billErr: any) {
+      console.error('Billing check failed (createRecurringSchedule):', billErr);
+      return res.status(500).json({ error: 'Billing check failed' });
     }
     
     const { testId, personaId, recurrenceRule } = req.body;
@@ -244,6 +258,19 @@ export const scheduleTestRun = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.workspaceId) {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
+    }
+
+    // ----- Billing: feature-flag check for manual scheduled test run (boolean) -----
+    try {
+      const perm = await checkPermission(req.workspaceId, {
+        featureId: 'scheduled_runs', // boolean feature – no balance deduction
+      });
+      if (!perm.allowed) {
+        return res.status(402).json({ error: 'Scheduling test runs is not available on current plan', code: perm.code });
+      }
+    } catch (billErr: any) {
+      console.error('Billing check failed (scheduleTestRun):', billErr);
+      return res.status(500).json({ error: 'Billing check failed' });
     }
     
     const { testId, personaId, scheduledFor } = req.body;
