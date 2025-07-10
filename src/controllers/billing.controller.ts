@@ -1,0 +1,67 @@
+import { Request, Response } from 'express';
+import { getCustomerSummary, attachProduct } from '../services/autumn.service';
+import { getUserWorkspaceRole } from '../utils/permissions';
+import Workspace from '../models/workspace.model';
+import User from '../models/user.model';
+
+/**
+ * GET /api/billing/summary
+ * Returns the current Autumn customer summary (plan, balances, feature flags).
+ */
+export const getBillingSummary = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
+    }
+
+    const summary = await getCustomerSummary(req.workspaceId);
+    res.json(summary);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to fetch billing summary' });
+  }
+};
+
+/**
+ * POST /api/billing/attach-product
+ * Body: { productId: string, successUrl?: string }
+ * Initiates an Autumn Checkout session to upgrade/downgrade the workspace plan.
+ */
+export const attachProductCheckout = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
+    }
+
+    // Only workspace admins can upgrade billing
+    const role = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (role !== 'admin') {
+      return res.status(403).json({ error: 'Forbidden: Only workspace admins can change billing plan' });
+    }
+
+    const { productId, successUrl } = req.body as { productId?: string; successUrl?: string };
+    if (!productId) {
+      return res.status(400).json({ error: 'productId is required' });
+    }
+
+    // Get workspace & admin email/name for customer_data
+    const workspace = await Workspace.findById(req.workspaceId);
+    const userDoc = await User.findById(req.user._id);
+
+    if (!workspace || !userDoc) {
+      return res.status(404).json({ error: 'Workspace or user not found' });
+    }
+
+    const result = await attachProduct({
+      workspaceId: workspace._id.toString(),
+      productId,
+      customerName: workspace.name,
+      customerEmail: userDoc.email,
+      successUrl,
+    });
+
+    res.json(result);
+  } catch (err: any) {
+    console.error('attachProductCheckout error:', err?.response?.data || err);
+    res.status(500).json({ error: (err as Error).message || 'Failed to create checkout session' });
+  }
+}; 

@@ -175,4 +175,25 @@ export async function trackUsage({
     feature_id?: string;
     event_name?: string;
   };
+}
+
+/**
+ * Retrieve an aggregated view of the customer's (workspace) billing state –
+ * active products, metered feature balances, boolean feature flags, etc.
+ * This wraps Autumn's `GET /customers/{customer_id}/summary` endpoint.
+ *
+ * The exact shape of the response is controlled by Autumn; we simply return
+ * the raw JSON so callers can deal with whatever fields they need.
+ */
+export async function getCustomerSummary(workspaceId: string) {
+  if (!workspaceId) throw new Error('workspaceId is required');
+  try {
+    const { data } = await axios.get(`${BASE_URL}/customers/${workspaceId}`, {
+      headers: getHeaders(),
+    });
+    return data as any;
+  } catch (error: any) {
+    console.error('Autumn getCustomerSummary error:', error?.response?.data || error);
+    throw error;
+  }
 } 

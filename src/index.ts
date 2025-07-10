@@ -22,6 +22,7 @@ import issueRoutes from "./routes/issue.routes";
 import searchRoutes from "./routes/search.routes";
 import jwt from "jsonwebtoken";
 import User from "./models/user.model";
+import billingRoutes from "./routes/billing.routes";
 
 const app = express();
 const server = createServer(app);
@@ -85,6 +86,7 @@ app.use("/api/batchtestruns", batchTestRunRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/issues", issueRoutes);
 app.use("/api/search", searchRoutes);
+app.use("/api/billing", billingRoutes);
 
 connectDB().then(() => {
   server.listen(PORT, () => {
