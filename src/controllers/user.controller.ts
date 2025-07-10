@@ -12,6 +12,19 @@ import {
   getWorkspaceMembers
 } from "../utils/permissions";
 import { attachProduct } from "../services/autumn.service";
+import Project from "../models/project.model";
+import Test from "../models/test.model";
+import Persona from "../models/persona.model";
+import TestRun from "../models/testrun.model";
+import Artifact from "../models/artifact.model";
+import Notification from "../models/notification.model";
+import Issue from "../models/issue.model";
+import BatchTest from "../models/batchTest.model";
+import BatchPersona from "../models/batchPersona.model";
+import TestSchedule from "../models/testSchedule.model";
+import WorkspaceSettings from "../models/workspaceSettings.model";
+import { deleteMemoriesByTestIds } from "../services/agentMemory.service";
+import { cancelProduct } from "../services/autumn.service";
 
 const INVITE_SECRET = process.env.INVITE_SECRET || 'supersecret';
 
@@ -1119,5 +1132,82 @@ export const seamlessJoinWorkspace = async (req: Request, res: Response) => {
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
+  }
+}; 
+
+// -------- Hard delete user & all owned data ----------------------------------
+
+/**
+ * Permanently delete a user _and_ all data they own (workspaces they created plus
+ * any records tied to those workspaces). This is **destructive** and cannot be
+ * undone – use with care.
+ *
+ * Auth: user must be authenticated and deleting their own account (or future
+ * super-admin could bypass by passing a userId param – not implemented now).
+ */
+export const actualDeleteUser = async (req: Request, res: Response) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    const userId = req.user._id;
+
+    // 1. Find workspaces owned by this user
+    const ownedWorkspaces = await Workspace.find({ ownerId: userId }).select("_id");
+    const workspaceIds = ownedWorkspaces.map((w) => w._id);
+
+    // Collect test ids before we wipe tests so we can delete agent memories
+    const testsInOwnedWorkspaces = await Test.find({ workspace: { $in: workspaceIds } }).select("_id");
+    const testIdsForMemDeletion = testsInOwnedWorkspaces.map((t) => t._id.toString());
+
+    // 2. Delete all data scoped to those workspaces (parallel for speed)
+    if (workspaceIds.length > 0) {
+      await Promise.all([
+        Project.deleteMany({ workspace: { $in: workspaceIds } }),
+        Test.deleteMany({ workspace: { $in: workspaceIds } }),
+        BatchTest.deleteMany({ workspace: { $in: workspaceIds } }),
+        Persona.deleteMany({ workspace: { $in: workspaceIds } }),
+        BatchPersona.deleteMany({ workspace: { $in: workspaceIds } }),
+        TestRun.deleteMany({ workspace: { $in: workspaceIds } }),
+        TestSchedule.deleteMany({ workspace: { $in: workspaceIds } }),
+        Artifact.deleteMany({ workspace: { $in: workspaceIds } }),
+        Notification.deleteMany({ workspace: { $in: workspaceIds } }),
+        Issue.deleteMany({ workspace: { $in: workspaceIds } }),
+        WorkspaceMembership.deleteMany({ workspace: { $in: workspaceIds } }),
+        WorkspaceSettings.deleteMany({ workspace: { $in: workspaceIds } }),
+      ]);
+
+      // Finally delete the workspaces themselves
+      await Workspace.deleteMany({ _id: { $in: workspaceIds } });
+
+      // Attempt to cancel the product subscription(s) in Autumn for each workspace (best-effort)
+      await Promise.all(
+        workspaceIds.map((wsId) =>
+          cancelProduct({ workspaceId: wsId.toString(), productId: "free" }).catch(() => null)
+        )
+      );
+    }
+
+    // Delete agent memories tied to tests we just removed
+    try {
+      await deleteMemoriesByTestIds(testIdsForMemDeletion);
+    } catch (memErr) {
+      console.error("Failed to delete agent memories:", memErr);
+    }
+
+    // 3. Remove memberships the user holds in workspaces they don't own
+    await WorkspaceMembership.deleteMany({ user: userId });
+
+    // 4. Delete any stray notifications addressed to this user (safety)
+    await Notification.deleteMany({ user: userId });
+
+    // 5. Delete the user record
+    await User.findByIdAndDelete(userId);
+
+    return res.json({ success: true });
+  } catch (err) {
+    console.error("actualDeleteUser error:", err);
+    res.status(500).json({ error: (err as Error).message || "Failed to delete user" });
   }
 }; 

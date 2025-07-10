@@ -196,4 +196,32 @@ export async function getCustomerSummary(workspaceId: string) {
     console.error('Autumn getCustomerSummary error:', error?.response?.data || error);
     throw error;
   }
+}
+
+/**
+ * Cancel (detach) a product for a workspace / customer.
+ * Wraps Autumn's `/cancel` endpoint.
+ */
+export async function cancelProduct({
+  workspaceId,
+  productId,
+}: {
+  workspaceId: string;
+  productId: string;
+}) {
+  try {
+    const payload = {
+      customer_id: workspaceId,
+      product_id: productId,
+    };
+
+    const { data } = await axios.post(`${BASE_URL}/cancel`, payload, {
+      headers: getHeaders(),
+    });
+
+    return data as { success: boolean; message?: string };
+  } catch (error: any) {
+    console.error('Autumn cancelProduct error:', error?.response?.data || error);
+    throw error;
+  }
 } 
