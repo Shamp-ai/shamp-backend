@@ -87,7 +87,6 @@ export const createUserAccount = async (req: Request, res: Response) => {
         productId: 'free',
         customerName: workspace.name,
         customerEmail: user.email,
-        successUrl: `${process.env.FRONTEND_URL}/home`,
       });
     } catch (billingErr) {
       console.error('Failed to seed Free plan in Autumn:', billingErr);
@@ -623,7 +622,6 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
             productId: 'free',
             customerName: workspace.name,
             customerEmail: user.email,
-            successUrl: `${process.env.FRONTEND_URL}/home`,
           });
         } catch (billingErr) {
           console.error('Failed to seed Free plan in Autumn (Google OAuth):', billingErr);

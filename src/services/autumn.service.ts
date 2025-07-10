@@ -33,22 +33,25 @@ export async function attachProduct({
   customerEmail: string;
   successUrl?: string;
 }) {
-  // Build absolute success URL – required by Stripe Checkout
-  const FULL_SUCCESS_URL = successUrl || `${process.env.FRONTEND_BASE_URL || 'http://localhost:3000'}/home`;
-
   try {
+    const payload: any = {
+      customer_id: workspaceId,
+      product_id: productId,
+      force_checkout: true,
+      customer_data: {
+        name: customerName,
+        email: customerEmail,
+      },
+    };
+
+    // Only include success_url when explicitly supplied by caller
+    if (successUrl) {
+      payload.success_url = successUrl;
+    }
+
     const { data } = await axios.post(
       `${BASE_URL}/attach`,
-      {
-        customer_id: workspaceId,
-        product_id: productId,
-        force_checkout: true,
-        success_url: FULL_SUCCESS_URL,
-        customer_data: {
-          name: customerName,
-          email: customerEmail,
-        },
-      },
+      payload,
       { headers: getHeaders() }
     );
 
