@@ -47,7 +47,7 @@ io.use(async (socket, next) => {
       return next(new Error("Authentication error: User not found"));
     }
     // Attach user info to socket
-    (socket as any).user = { _id: user._id.toString(), role: user.role };
+    (socket as any).user = { _id: user._id.toString() };
     next();
   } catch (err) {
     next(new Error("Authentication error: Invalid or expired token"));

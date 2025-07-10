@@ -1,12 +1,11 @@
 import mongoose, { Schema, Document } from "mongoose";
 
-export type UserRole = "admin" | "member";
-
 export interface IUser extends Document {
   email: string;
   password?: string;
   provider: "google" | "email";
-  role: UserRole; // @deprecated - will be removed in favor of workspace-based roles
+  role?: string; // optional legacy field for backward compatibility
+  // role removed – workspace roles handled via WorkspaceMembership
   firstName: string;
   lastName: string;
   profilePicture?: string;
@@ -22,7 +21,6 @@ const UserSchema = new Schema<IUser>({
   email: { type: String, required: true, unique: true },
   password: { type: String },
   provider: { type: String, enum: ["google", "email"], required: true },
-  role: { type: String, enum: ["admin", "member"], default: "admin" }, // @deprecated
   firstName: { type: String, required: true },
   lastName: { type: String, required: true },
   profilePicture: { type: String },

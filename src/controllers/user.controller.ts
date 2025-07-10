@@ -67,7 +67,7 @@ export const createUserAccount = async (req: Request, res: Response) => {
       password: hashedPassword,
       profilePicture,
       provider: 'email',
-      role: 'admin', // Every user is admin of their own workspace
+      // role removed – admin rights handled via workspace membership
       emailVerified: false,
       verificationToken,
     });
@@ -110,7 +110,7 @@ export const createUserAccount = async (req: Request, res: Response) => {
 
     // Issue JWT for login
     const token = jwt.sign(
-      { userId: user._id, email: user.email, role: user.role },
+      { userId: user._id, email: user.email },
       process.env.JWT_SECRET!,
       { expiresIn: '1d' }
     );
@@ -303,7 +303,7 @@ export const emailLogin = async (req: Request, res: Response) => {
   }
   // Issue JWT
   const token = jwt.sign(
-    { userId: user._id, email: user.email, role: user.role },
+    { userId: user._id, email: user.email },
     process.env.JWT_SECRET!,
     { expiresIn: '1d' }
   );
@@ -456,7 +456,7 @@ export const acceptInvite = async (req: Request, res: Response) => {
       
       // Issue JWT for login
       const jwtToken = jwt.sign(
-        { userId: existingUser._id, email: existingUser.email, role: existingUser.role },
+        { userId: existingUser._id, email: existingUser.email },
         process.env.JWT_SECRET!,
         { expiresIn: '1d' }
       );
@@ -488,7 +488,7 @@ export const acceptInvite = async (req: Request, res: Response) => {
       password: hashedPassword,
       profilePicture,
       provider: 'email',
-        role: 'admin', // Their default role for their own workspace
+        // role removed – workspace roles are handled per workspace
       emailVerified: true,
     });
       
@@ -503,7 +503,7 @@ export const acceptInvite = async (req: Request, res: Response) => {
       
       // Issue JWT for login
     const jwtToken = jwt.sign(
-      { userId: user._id, email: user.email, role: user.role },
+      { userId: user._id, email: user.email },
       process.env.JWT_SECRET!,
       { expiresIn: '1d' }
     );
@@ -562,7 +562,7 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
         firstName: googleUser.name?.split(' ')[0] || '',
         lastName: googleUser.name?.split(' ').slice(1).join(' ') || '',
         profilePicture: googleUser.picture,
-        role: 'admin', // Default role for their own workspace
+        // role removed – handled by membership
         emailVerified: true,
       });
     } else {
@@ -610,7 +610,7 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
 
     // Prepare JWT and base redirect URL early so we can include them in billing checkout success URL
     const token = jwt.sign(
-      { userId: user._id, email: user.email, role: user.role },
+      { userId: user._id, email: user.email },
       process.env.JWT_SECRET!,
       { expiresIn: '1d' }
     );
@@ -1070,7 +1070,7 @@ export const seamlessJoinWorkspace = async (req: Request, res: Response) => {
     if (existingMembership) {
       // User is already a member, just return auth token and workspace info
       const authToken = jwt.sign(
-        { userId: user._id, email: user.email, role: user.role },
+        { userId: user._id, email: user.email },
         process.env.JWT_SECRET!,
         { expiresIn: '1d' }
       );
@@ -1089,8 +1089,7 @@ export const seamlessJoinWorkspace = async (req: Request, res: Response) => {
           firstName: user.firstName,
           lastName: user.lastName,
           email: user.email,
-          profilePicture: user.profilePicture,
-          role: user.role
+          profilePicture: user.profilePicture
         }
       });
     }
@@ -1106,7 +1105,7 @@ export const seamlessJoinWorkspace = async (req: Request, res: Response) => {
 
     // Generate auth token for the user
     const authToken = jwt.sign(
-      { userId: user._id, email: user.email, role: user.role },
+      { userId: user._id, email: user.email },
       process.env.JWT_SECRET!,
       { expiresIn: '1d' }
     );
@@ -1125,8 +1124,7 @@ export const seamlessJoinWorkspace = async (req: Request, res: Response) => {
         firstName: user.firstName,
         lastName: user.lastName,
         email: user.email,
-        profilePicture: user.profilePicture,
-        role: user.role
+        profilePicture: user.profilePicture
       }
     });
   } catch (err) {

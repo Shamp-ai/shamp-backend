@@ -23,7 +23,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       // Find the user in your DB
       const user = await User.findById((payload as any).userId);
       if (!user) return res.status(401).json({ error: "User not found" });
-      req.user = { _id: user._id.toString(), role: user.role, invitedBy: user.invitedBy };
+      req.user = { _id: user._id.toString(), invitedBy: user.invitedBy } as any;
       
       // Extract workspace context (optional - will be set to user's default if not provided)
       const workspaceId = req.headers['x-workspace-id'] as string || req.query.workspace as string;
