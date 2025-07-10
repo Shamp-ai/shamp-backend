@@ -224,4 +224,33 @@ export async function cancelProduct({
     console.error('Autumn cancelProduct error:', error?.response?.data || error);
     throw error;
   }
+}
+
+// Create a new customer (and optionally attach an initial product).
+export async function createCustomer({
+  workspaceId,
+  customerName,
+  customerEmail,
+}: {
+  workspaceId: string;
+  customerName: string;
+  customerEmail: string;
+}) {
+  try {
+    const payload: any = {
+      id: workspaceId,
+      email: customerEmail,
+      name: customerName,
+    };
+
+
+    const { data } = await axios.post(`${BASE_URL}/customers`, payload, {
+      headers: getHeaders(),
+    });
+
+    return data as any;
+  } catch (error: any) {
+    console.error('Autumn createCustomer error:', error);
+    throw error;
+  }
 } 

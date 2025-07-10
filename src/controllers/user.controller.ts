@@ -11,7 +11,7 @@ import {
   getUserWorkspaceRole, 
   getWorkspaceMembers
 } from "../utils/permissions";
-import { attachProduct } from "../services/autumn.service";
+import { createCustomer } from "../services/autumn.service";
 import Project from "../models/project.model";
 import Test from "../models/test.model";
 import Persona from "../models/persona.model";
@@ -95,14 +95,12 @@ export const createUserAccount = async (req: Request, res: Response) => {
     // Seed Free plan in Autumn for this new workspace and capture potential checkout URL
     let checkoutUrl: string | undefined;
     try {
-      const attachRes = await attachProduct({
+      await createCustomer({
         workspaceId: workspace._id.toString(),
-        productId: 'free',
         customerName: `${firstName} ${lastName}`.trim(),
         customerEmail: user.email,
-        successUrl: `${process.env.FRONTEND_URL}/account-created?created=1`,
       });
-      checkoutUrl = attachRes?.checkout_url;
+      checkoutUrl = undefined;
     } catch (billingErr) {
       console.error('Failed to seed Free plan in Autumn:', billingErr);
       // do not block signup – continue
@@ -521,14 +519,12 @@ export const acceptInvite = async (req: Request, res: Response) => {
 
       // Seed Free plan in Autumn for personal workspace
       try {
-        const attachRes = await attachProduct({
+        await createCustomer({
           workspaceId: personalWs._id.toString(),
-          productId: 'free',
           customerName: `${firstName} ${lastName}`.trim(),
           customerEmail: user.email,
-          successUrl: `${process.env.FRONTEND_URL}/home?invited=1`,
         });
-        var checkoutUrl = attachRes?.checkout_url;
+        var checkoutUrl = undefined;
       } catch (e) {
         console.error('Failed to seed Free plan for invitee:', e);
       }
@@ -679,14 +675,12 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
 
         // Seed Free plan in Autumn for this new workspace – capture checkout URL if returned
         try {
-          const attachRes = await attachProduct({
+          await createCustomer({
             workspaceId: workspace._id.toString(),
-            productId: 'free',
             customerName: `${user.firstName} ${user.lastName}`.trim(),
             customerEmail: user.email,
-            successUrl: redirectUrl,
           });
-          checkoutUrl = attachRes?.checkout_url;
+          checkoutUrl = undefined;
         } catch (billingErr) {
           console.error('Failed to seed Free plan in Autumn (Google OAuth):', billingErr);
         }
