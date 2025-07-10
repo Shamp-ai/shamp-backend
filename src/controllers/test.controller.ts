@@ -7,6 +7,7 @@ import { generateEmbedding } from '../services/embedding.service';
 import { 
   getUserWorkspaceRole
 } from "../utils/permissions";
+import { checkPermission, trackUsage } from '../services/autumn.service';
 
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
@@ -20,6 +21,17 @@ export const createTest = async (req: Request, res: Response) => {
     }
     if (!req.workspaceId) {
       return res.status(400).json({ error: "Workspace context missing" });
+    }
+
+    // ----- Billing: ensure workspace can create a test -----
+    try {
+      const perm = await checkPermission(req.workspaceId, { featureId: 'tests' });
+      if (!perm.allowed) {
+        return res.status(402).json({ error: 'Test creation limit reached', code: perm.code, balance: perm.balance });
+      }
+    } catch (permErr: any) {
+      console.error('Billing checkPermission error (create test):', permErr);
+      return res.status(500).json({ error: 'Billing check failed' });
     }
     
     // Check that project exists and belongs to the current workspace
@@ -71,6 +83,18 @@ export const createTest = async (req: Request, res: Response) => {
       io.emit('test:created', { ...test.toObject(), workspace: req.workspaceId });
     }
     res.status(201).json(test);
+
+    // Billing: deduct 1 test slot
+    try {
+      await trackUsage({
+        workspaceId: req.workspaceId,
+        featureId: 'tests',
+        value: 1,
+        idempotencyKey: `test_${test._id}`,
+      });
+    } catch (usageErr) {
+      console.error('Autumn trackUsage error (create test):', usageErr);
+    }
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -434,6 +458,17 @@ export const duplicateTest = async (req: Request, res: Response) => {
     });
     const newName = `${baseName} (${max + 1})`;
 
+    // ----- Billing: ensure workspace can create an additional test -----
+    try {
+      const perm = await checkPermission(req.workspaceId, { featureId: 'tests' });
+      if (!perm.allowed) {
+        return res.status(402).json({ error: 'Test creation limit reached', code: perm.code, balance: perm.balance });
+      }
+    } catch (permErr: any) {
+      console.error('Billing checkPermission error (duplicate test):', permErr);
+      return res.status(500).json({ error: 'Billing check failed' });
+    }
+
     const duplicated = await Test.create({
       name: newName,
       description: original.description,
@@ -448,6 +483,18 @@ export const duplicateTest = async (req: Request, res: Response) => {
     if (io) io.emit('test:created', { ...duplicated.toObject(), workspace: req.workspaceId });
 
     res.status(201).json(duplicated);
+
+    // Billing: deduct 1 test slot
+    try {
+      await trackUsage({
+        workspaceId: req.workspaceId,
+        featureId: 'tests',
+        value: 1,
+        idempotencyKey: `test_${duplicated._id}`,
+      });
+    } catch (usageErr) {
+      console.error('Autumn trackUsage error (duplicate test):', usageErr);
+    }
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -499,6 +546,19 @@ export const deleteTest = async (req: Request, res: Response) => {
     if (io) {
       io.emit('test:deleted', { _id: req.params.id, workspace: req.workspaceId });
     }
+
+    // Billing: refund 1 test slot
+    try {
+      await trackUsage({
+        workspaceId: req.workspaceId,
+        featureId: 'tests',
+        value: -1,
+        idempotencyKey: `deltest_${test._id}`,
+      });
+    } catch (refundErr) {
+      console.error('Autumn trackUsage error (delete test):', refundErr);
+    }
+
     res.json({ message: "Test deleted" });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
