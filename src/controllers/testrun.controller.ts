@@ -7,6 +7,7 @@ import TestRun from "../models/testrun.model";
 import { addMemory, searchMemories, addChatMessage, getChatHistory as getChatHistoryService } from '../services/agentMemory.service';
 import OpenAI from 'openai';
 import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask, getBrowserUseTaskMedia, getBrowserUseTaskScreenshots, deleteBrowserProfileForUser } from "../services/browseruse.service";
+import { checkPermission, trackUsage } from '../services/autumn.service';
 import { personaTaskPrompt, overrideSystemMessagePrompt } from '../prompts/testrun.prompts';
 import { chatAgentPrompt } from '../prompts/chat.prompts';
 import { decrypt } from '../utils/crypto';
@@ -51,6 +52,23 @@ export async function runBrowserUseTestRunCore({
   if (!test) throw new Error("Test not found");
   const project = await Project.findById(test.project);
   if (!project) throw new Error("Project not found");
+
+  // ----- Billing: ensure workspace has enough credits (20) to start a test run -----
+  const workspaceId = (test as any).workspace ? String((test as any).workspace) : undefined;
+  if (!workspaceId) throw new Error('Workspace not found for billing');
+
+  try {
+    const perm = await checkPermission(workspaceId, {
+      featureId: 'credits',
+      requiredBalance: 20,
+      // Only verifying balance, deduction happens after run completes
+    });
+    if (!perm.allowed) {
+      throw new Error('Insufficient credits to start test run');
+    }
+  } catch (billErr:any) {
+    throw new Error(`Billing check failed: ${billErr?.message || billErr}`);
+  }
   // Use the latest persona (first in array), fallback to test.persona for backward compatibility
   let personaToUse = personaId;
   if (!personaToUse) {
@@ -470,6 +488,21 @@ async function finalizeTestRun(
         }
 
         analysisProcessed = true;
+
+        // ----- Billing: deduct credits equal to number of steps (1 credit per step) -----
+        try {
+          const stepsCount = Array.isArray(testRun.stepsWithScreenshots) ? testRun.stepsWithScreenshots.length : 0;
+          if (stepsCount > 0 && testRun.workspace) {
+            await trackUsage({
+              workspaceId: String(testRun.workspace),
+              featureId: 'credits',
+              value: stepsCount,
+              idempotencyKey: `testrun_${testRun._id}`,
+            });
+          }
+        } catch (creditErr) {
+          console.error('Autumn trackUsage error (test run steps):', creditErr);
+        }
         
         // Call cleanup function to stop browser task and emit events
         if (testRun.browserUseTaskId) {
