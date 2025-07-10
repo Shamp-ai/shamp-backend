@@ -1,4 +1,14 @@
-import { Autumn as autumn } from 'autumn-js';
+import axios from 'axios';
+
+const AUTUMN_SECRET_KEY = process.env.AUTUMN_SECRET_KEY!;
+const BASE_URL = 'https://api.useautumn.com/v1';
+
+function getHeaders() {
+  return {
+    Authorization: `Bearer ${AUTUMN_SECRET_KEY}`,
+    'Content-Type': 'application/json',
+  };
+}
 
 /**
  * Attach (purchase) a product for a workspace.
@@ -27,18 +37,22 @@ export async function attachProduct({
   const FULL_SUCCESS_URL = successUrl || `${process.env.FRONTEND_BASE_URL || 'http://localhost:3000'}/home`;
 
   try {
-    const response = await autumn.attach({
-      customer_id: workspaceId,
-      product_id: productId,
-      force_checkout: true,
-      success_url: FULL_SUCCESS_URL,
-      customer_data: {
-        name: customerName,
-        email: customerEmail,
+    const { data } = await axios.post(
+      `${BASE_URL}/attach`,
+      {
+        customer_id: workspaceId,
+        product_id: productId,
+        force_checkout: true,
+        success_url: FULL_SUCCESS_URL,
+        customer_data: {
+          name: customerName,
+          email: customerEmail,
+        },
       },
-    });
+      { headers: getHeaders() }
+    );
 
-    return response as unknown as {
+    return data as {
       checkout_url?: string;
       success?: boolean;
       message?: string;

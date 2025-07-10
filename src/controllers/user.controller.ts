@@ -11,6 +11,7 @@ import {
   getUserWorkspaceRole, 
   getWorkspaceMembers
 } from "../utils/permissions";
+import { attachProduct } from "../services/autumn.service";
 
 const INVITE_SECRET = process.env.INVITE_SECRET || 'supersecret';
 
@@ -78,6 +79,20 @@ export const createUserAccount = async (req: Request, res: Response) => {
     // Set the user's default workspace
     user.defaultWorkspace = workspace._id;
     await user.save();
+
+    // Seed Free plan in Autumn for this new workspace
+    try {
+      await attachProduct({
+        workspaceId: workspace._id.toString(),
+        productId: 'free',
+        customerName: workspace.name,
+        customerEmail: user.email,
+        successUrl: `${process.env.FRONTEND_URL}/home`,
+      });
+    } catch (billingErr) {
+      console.error('Failed to seed Free plan in Autumn:', billingErr);
+      // do not block signup – continue
+    }
 
     // Issue JWT for login
     const token = jwt.sign(
@@ -600,6 +615,20 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
 
         // Set the user's default workspace
         user.defaultWorkspace = workspace._id;
+
+        // Seed Free plan in Autumn for this new workspace
+        try {
+          await attachProduct({
+            workspaceId: workspace._id.toString(),
+            productId: 'free',
+            customerName: workspace.name,
+            customerEmail: user.email,
+            successUrl: `${process.env.FRONTEND_URL}/home`,
+          });
+        } catch (billingErr) {
+          console.error('Failed to seed Free plan in Autumn (Google OAuth):', billingErr);
+        }
+
         await user.save();
       } catch (e) {
         console.warn('Failed to create workspace for Google user:', (e as Error).message);
