@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { getCustomerSummary, attachProduct, getProduct } from '../services/autumn.service';
+import { getCustomerSummary, attachProduct, getProduct, getBillingPortalUrl } from '../services/autumn.service';
 import { getUserWorkspaceRole } from '../utils/permissions';
 import Workspace from '../models/workspace.model';
 import User from '../models/user.model';
@@ -66,6 +66,32 @@ export const attachProductCheckout = async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('attachProductCheckout error:', err?.response?.data || err);
     res.status(500).json({ error: (err as Error).message || 'Failed to create checkout session' });
+  }
+};
+
+/**
+ * POST /api/billing/portal-url
+ * Generates a customer billing portal URL for subscription & payment management.
+ */
+export const createBillingPortalSession = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
+    }
+
+    // Only workspace admins
+    const role = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (role !== 'admin') {
+      return res.status(403).json({ error: 'Forbidden: Only workspace admins can access billing portal' });
+    }
+
+    const returnUrl = `${process.env.FRONTEND_URL}/settings`;
+
+    const result = await getBillingPortalUrl({ workspaceId: req.workspaceId, returnUrl });
+    res.json(result);
+  } catch (err) {
+    console.error('createBillingPortalSession error:', err);
+    res.status(500).json({ error: (err as Error).message || 'Failed to create billing portal session' });
   }
 };
 

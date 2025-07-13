@@ -243,6 +243,40 @@ export async function getProduct(productId: string) {
   }
 }
 
+/**
+ * Generate a Billing Portal URL for a customer so they can manage subscription & invoices.
+ * Mirrors Autumn's `POST /customers/portal` endpoint.
+ *
+ * @param workspaceId Workspace / customer id in Autumn
+ * @param returnUrl Optional URL to return to after portal is closed.
+ */
+export async function getBillingPortalUrl({
+  workspaceId,
+  returnUrl,
+}: {
+  workspaceId: string;
+  returnUrl?: string;
+}) {
+  try {
+    // New stable endpoint – returns { customer_id, url }
+    const { data } = await axios.get(`${BASE_URL}/customers/${workspaceId}/billing_portal`, {
+      headers: getHeaders(),
+      params: returnUrl ? { return_url: returnUrl } : undefined,
+    });
+
+    // Normalize shape for callers that expect `portal_url`
+    if (data && typeof data === 'object' && 'url' in data) {
+      return { portal_url: (data as { url: string }).url };
+    }
+
+    // Fallback if Autumn starts returning portal_url directly
+    return data as { portal_url?: string };
+  } catch (error: any) {
+    console.error('Autumn getBillingPortalUrl error:', error?.response?.data || error);
+    throw error;
+  }
+}
+
 // Create a new customer (and optionally attach an initial product).
 export async function createCustomer({
   workspaceId,

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth';
 import { requireWorkspaceContext } from '../middleware/workspace';
-import { getBillingSummary, attachProductCheckout, getProductInfo } from '../controllers/billing.controller';
+import { getBillingSummary, attachProductCheckout, getProductInfo, createBillingPortalSession } from '../controllers/billing.controller';
 
 const router = Router();
 
@@ -11,6 +11,9 @@ router.use(requireWorkspaceContext);
 
 router.get('/summary', getBillingSummary);
 router.post('/attach-product', attachProductCheckout);
+
+// Billing portal
+router.post('/portal-url', createBillingPortalSession);
 
 // Fetch single product details
 router.get('/product/:productId', getProductInfo);
