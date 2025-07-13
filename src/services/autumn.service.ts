@@ -226,6 +226,23 @@ export async function cancelProduct({
   }
 }
 
+/**
+ * Retrieve details for a single product.
+ * Wraps Autumn's `GET /products/{id}` endpoint.
+ */
+export async function getProduct(productId: string) {
+  if (!productId) throw new Error('productId is required');
+  try {
+    const { data } = await axios.get(`${BASE_URL}/products/${productId}`, {
+      headers: getHeaders(),
+    });
+    return data as any;
+  } catch (error: any) {
+    console.error('Autumn getProduct error:', error?.response?.data || error);
+    throw error;
+  }
+}
+
 // Create a new customer (and optionally attach an initial product).
 export async function createCustomer({
   workspaceId,

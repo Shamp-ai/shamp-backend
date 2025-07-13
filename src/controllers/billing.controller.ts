@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { getCustomerSummary, attachProduct } from '../services/autumn.service';
+import { getCustomerSummary, attachProduct, getProduct } from '../services/autumn.service';
 import { getUserWorkspaceRole } from '../utils/permissions';
 import Workspace from '../models/workspace.model';
 import User from '../models/user.model';
@@ -66,5 +66,33 @@ export const attachProductCheckout = async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('attachProductCheckout error:', err?.response?.data || err);
     res.status(500).json({ error: (err as Error).message || 'Failed to create checkout session' });
+  }
+};
+
+/**
+ * GET /api/billing/product/:productId
+ * Returns details of a specific Autumn product.
+ */
+export const getProductInfo = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
+    }
+
+    // Only workspace admins can view product details
+    const role = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (role !== 'admin') {
+      return res.status(403).json({ error: 'Forbidden: Only workspace admins can view product information' });
+    }
+
+    const { productId } = req.params as { productId?: string };
+    if (!productId) {
+      return res.status(400).json({ error: 'productId param required' });
+    }
+
+    const product = await getProduct(productId);
+    res.json(product);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message || 'Failed to fetch product info' });
   }
 }; 

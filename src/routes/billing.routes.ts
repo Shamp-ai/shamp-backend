@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth';
 import { requireWorkspaceContext } from '../middleware/workspace';
-import { getBillingSummary, attachProductCheckout } from '../controllers/billing.controller';
+import { getBillingSummary, attachProductCheckout, getProductInfo } from '../controllers/billing.controller';
 
 const router = Router();
 
@@ -11,5 +11,8 @@ router.use(requireWorkspaceContext);
 
 router.get('/summary', getBillingSummary);
 router.post('/attach-product', attachProductCheckout);
+
+// Fetch single product details
+router.get('/product/:productId', getProductInfo);
 
 export default router; 
