@@ -721,11 +721,14 @@ export const requestPasswordReset = async (req: Request, res: Response) => {
   await user.save();
   // Send reset email
   const resetUrl = `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
-  await sendEmail({
+  await sendTemplatedEmail({
     to: user.email,
     subject: 'Reset your password',
-    html: `<p>Click the link to reset your password: <a href='${resetUrl}'>Reset Password</a></p>`,
-    text: `Click the link to reset your password: ${resetUrl}`
+    template: 'password-reset',
+    data: {
+      firstName: user.firstName || '',
+      resetUrl,
+    },
   });
   return res.json({ message: "If an account with that email exists, a password reset link has been sent." });
 };
