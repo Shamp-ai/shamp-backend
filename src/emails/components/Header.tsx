@@ -9,7 +9,7 @@ interface HeaderProps {
 }
 
 const wrapper: React.CSSProperties = {
-  backgroundColor: "#FAFF7F",
+  backgroundColor: "#EDF2FF", // secondary color
   padding: "24px 0",
   textAlign: "center",
 };
@@ -28,9 +28,13 @@ const titleStyle: React.CSSProperties = {
 };
 
 export default function Header({ title, logoUrl }: HeaderProps) {
-  const resolvedLogo =
-    logoUrl || process.env.EMAIL_LOGO_URL ||
-    "https://res.cloudinary.com/demo/image/upload/v1680000000/shamp-logo-dark.png"; // TODO: replace with real URL
+  // Ensure absolute HTTPS URL for email clients
+  const resolvedLogo = (() => {
+    const envUrl = logoUrl || process.env.EMAIL_LOGO_URL;
+    if (envUrl && /^(https?:)?\/\//i.test(envUrl)) return envUrl; // already absolute
+    // Cloudinary fallback (replace with your production asset)
+    return "https://res.cloudinary.com/dzgpauhnx/image/upload/v1752489961/email-assets/Shamp-logo-light_ks9sqk.svg";
+  })();
   return (
     <Section style={wrapper}>
       <Img src={resolvedLogo} alt="Shamp logo" style={imgStyle} />
