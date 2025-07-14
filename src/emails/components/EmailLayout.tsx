@@ -10,9 +10,11 @@ interface EmailLayoutProps {
   headerTitle?: string;
   /** Override logo url if needed */
   logoUrl?: string;
+  /** Show invitation disclaimer in footer */
+  showDisclaimer?: boolean;
 }
 
-export default function EmailLayout({ previewText, children, headerTitle, logoUrl }: EmailLayoutProps) {
+export default function EmailLayout({ previewText, children, headerTitle, logoUrl, showDisclaimer }: EmailLayoutProps) {
   return (
     <Html>
       <Head />
@@ -21,7 +23,7 @@ export default function EmailLayout({ previewText, children, headerTitle, logoUr
         <Container style={{ backgroundColor: "#FFFFFF", padding: 0, margin: "0 auto", maxWidth: "600px" }}>
           <Header title={headerTitle} logoUrl={logoUrl} />
           <Section style={{ padding: "24px 20px" }}>{children}</Section>
-          <Footer />
+          <Footer showDisclaimer={showDisclaimer} />
         </Container>
       </Body>
     </Html>

@@ -1,6 +1,10 @@
 import React from "react";
 import { Section, Text } from "@react-email/components";
 
+interface FooterProps {
+  showDisclaimer?: boolean;
+}
+
 const wrapper: React.CSSProperties = {
   backgroundColor: "#F9FAFB",
   padding: "24px 20px",
@@ -15,15 +19,17 @@ const textStyle: React.CSSProperties = {
   lineHeight: 1.4,
 };
 
-export default function Footer() {
+export default function Footer({ showDisclaimer = false }: FooterProps) {
   const year = new Date().getFullYear();
   return (
     <Section style={wrapper}>
       <Text style={textStyle}>© {year} Shamp — All rights reserved.</Text>
-      <Text style={{ ...textStyle, marginTop: "4px" }}>
-        You received this email because someone invited you to a workspace on
-        Shamp.
-      </Text>
+      {showDisclaimer && (
+        <Text style={{ ...textStyle, marginTop: "4px" }}>
+          You received this email because someone invited you to a workspace on
+          Shamp.
+        </Text>
+      )}
     </Section>
   );
 } 

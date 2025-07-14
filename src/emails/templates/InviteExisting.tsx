@@ -12,7 +12,7 @@ interface InviteExistingProps {
 
 export default function InviteExisting({ inviterName, workspaceName, joinUrl, expiresInDays = 2 }: InviteExistingProps) {
   return (
-    <EmailLayout previewText={`${inviterName} invited you to join ${workspaceName} on Shamp`} headerTitle={workspaceName}>
+    <EmailLayout previewText={`${inviterName} invited you to join ${workspaceName} on Shamp`} headerTitle={workspaceName} showDisclaimer>
       <Text style={{ fontSize: "16px", lineHeight: 1.5 }}>Hi there,</Text>
       <Text style={{ fontSize: "16px", lineHeight: 1.5 }}>
         <strong>{inviterName}</strong> has invited you to join the workspace <strong>{workspaceName}</strong> on Shamp.
