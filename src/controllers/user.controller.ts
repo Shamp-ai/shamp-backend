@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import User from "../models/user.model";
 import Workspace from "../models/workspace.model";
 import WorkspaceMembership from "../models/workspaceMembership.model";
-import { validatePassword, capitalizeName } from "../utils/validation";
+import { validatePassword, capitalizeName, validateEmail } from "../utils/validation";
 import jwt from 'jsonwebtoken';
 import * as googleAuthService from '../services/googleAuth.service';
 import bcrypt from 'bcryptjs';
@@ -41,6 +41,11 @@ export const createUserAccount = async (req: Request, res: Response) => {
         error: "Password must be at least 8 characters and include lowercase, uppercase, number, and special character."
       });
     }
+    // Validate email format
+    if (!validateEmail(email)) {
+      return res.status(400).json({ error: "A valid email is required." });
+    }
+
     // Capitalize first and last names
     firstName = capitalizeName(firstName);
     lastName = capitalizeName(lastName);
@@ -329,9 +334,8 @@ export const inviteUser = async (req: Request, res: Response) => {
     if (!email) {
       return res.status(400).json({ error: "Email is required." });
     }
-    // Simple email format validation
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
+    // Validate email format using shared util
+    if (!validateEmail(email)) {
       return res.status(400).json({ error: "A valid email is required." });
     }
     
