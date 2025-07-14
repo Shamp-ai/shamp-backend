@@ -9,6 +9,7 @@ import {
   checkWorkspaceAccess,
   getWorkspaceBatchPersonas
 } from "../utils/permissions";
+import { checkPermission } from '../services/autumn.service';
 
 export const createBatchPersona = async (req: Request, res: Response) => {
   try {
@@ -19,6 +20,19 @@ export const createBatchPersona = async (req: Request, res: Response) => {
     }
     if (!req.user || !req.workspaceId) {
       return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
+    }
+
+    // ----- Billing: feature-flag check for batch persona creation (boolean) -----
+    try {
+      const perm = await checkPermission(req.workspaceId, {
+        featureId: 'batch_personas', // boolean feature – no balance deduction
+      });
+      if (!perm.allowed) {
+        return res.status(402).json({ error: 'Batch persona creation feature not available on current plan', code: perm.code });
+      }
+    } catch (billErr: any) {
+      console.error('Billing check failed (createBatchPersona):', billErr);
+      return res.status(500).json({ error: 'Billing check failed' });
     }
     const batchPersona = await generateBatchPersona({
       count,

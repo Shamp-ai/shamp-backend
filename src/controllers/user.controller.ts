@@ -2,15 +2,29 @@ import { Request, Response } from "express";
 import User from "../models/user.model";
 import Workspace from "../models/workspace.model";
 import WorkspaceMembership from "../models/workspaceMembership.model";
-import { validatePassword, capitalizeName } from "../utils/validation";
+import { validatePassword, capitalizeName, validateEmail } from "../utils/validation";
 import jwt from 'jsonwebtoken';
 import * as googleAuthService from '../services/googleAuth.service';
 import bcrypt from 'bcryptjs';
 import { sendEmail } from '../services/resend.service';
+import { sendTemplatedEmail } from '../services/emailTemplate.service';
 import { 
   getUserWorkspaceRole, 
   getWorkspaceMembers
 } from "../utils/permissions";
+import { createCustomer } from "../services/autumn.service";
+import Project from "../models/project.model";
+import Test from "../models/test.model";
+import Persona from "../models/persona.model";
+import TestRun from "../models/testrun.model";
+import Artifact from "../models/artifact.model";
+import Notification from "../models/notification.model";
+import Issue from "../models/issue.model";
+import BatchTest from "../models/batchTest.model";
+import BatchPersona from "../models/batchPersona.model";
+import TestSchedule from "../models/testSchedule.model";
+import { deleteMemoriesByTestIds } from "../services/agentMemory.service";
+import { cancelProduct } from "../services/autumn.service";
 
 const INVITE_SECRET = process.env.INVITE_SECRET || 'supersecret';
 
@@ -27,6 +41,11 @@ export const createUserAccount = async (req: Request, res: Response) => {
         error: "Password must be at least 8 characters and include lowercase, uppercase, number, and special character."
       });
     }
+    // Validate email format
+    if (!validateEmail(email)) {
+      return res.status(400).json({ error: "A valid email is required." });
+    }
+
     // Capitalize first and last names
     firstName = capitalizeName(firstName);
     lastName = capitalizeName(lastName);
@@ -54,7 +73,7 @@ export const createUserAccount = async (req: Request, res: Response) => {
       password: hashedPassword,
       profilePicture,
       provider: 'email',
-      role: 'admin', // Every user is admin of their own workspace
+      // role removed – admin rights handled via workspace membership
       emailVerified: false,
       verificationToken,
     });
@@ -79,22 +98,39 @@ export const createUserAccount = async (req: Request, res: Response) => {
     user.defaultWorkspace = workspace._id;
     await user.save();
 
+    // Seed Free plan in Autumn for this new workspace and capture potential checkout URL
+    let checkoutUrl: string | undefined;
+    try {
+      await createCustomer({
+        workspaceId: workspace._id.toString(),
+        customerName: `${firstName} ${lastName}`.trim(),
+        customerEmail: user.email,
+      });
+      checkoutUrl = undefined;
+    } catch (billingErr) {
+      console.error('Failed to seed Free plan in Autumn:', billingErr);
+      // do not block signup – continue
+    }
+
     // Issue JWT for login
     const token = jwt.sign(
-      { userId: user._id, email: user.email, role: user.role },
+      { userId: user._id, email: user.email },
       process.env.JWT_SECRET!,
       { expiresIn: '1d' }
     );
     // Send verification email
     const frontendLoginUrl = `${process.env.FRONTEND_URL}?verified=1`;
     const backendVerifyUrl = `${process.env.BACKEND_URL || 'http://localhost:4000'}/api/users/verify-email?token=${verificationToken}&callbackURL=${encodeURIComponent(frontendLoginUrl)}`;
-    await sendEmail({
+    await sendTemplatedEmail({
       to: user.email,
       subject: 'Verify your email address',
-      html: `<p>Click the link to verify your email: <a href='${backendVerifyUrl}'>Verify Email</a></p>`,
-      text: `Click the link to verify your email: ${backendVerifyUrl}`
+      template: 'verify-email',
+      data: {
+        firstName,
+        verifyUrl: backendVerifyUrl,
+      },
     });
-    return res.status(201).json({ user, token });
+    return res.status(201).json({ user, token, checkoutUrl });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -274,7 +310,7 @@ export const emailLogin = async (req: Request, res: Response) => {
   }
   // Issue JWT
   const token = jwt.sign(
-    { userId: user._id, email: user.email, role: user.role },
+    { userId: user._id, email: user.email },
     process.env.JWT_SECRET!,
     { expiresIn: '1d' }
   );
@@ -298,9 +334,8 @@ export const inviteUser = async (req: Request, res: Response) => {
     if (!email) {
       return res.status(400).json({ error: "Email is required." });
     }
-    // Simple email format validation
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
+    // Validate email format using shared util
+    if (!validateEmail(email)) {
       return res.status(400).json({ error: "A valid email is required." });
     }
     
@@ -336,31 +371,21 @@ export const inviteUser = async (req: Request, res: Response) => {
     if (existingUser) {
       // Existing user - send join workspace email
       const joinUrl = `${process.env.FRONTEND_URL}/join-workspace?token=${token}`;
-      await sendEmail({
+      await sendTemplatedEmail({
         to: email,
         subject: `${inviterName} invited you to join ${workspaceName}!`,
-        html: `
-          <p><strong>${inviterName}</strong> has invited you to join <strong>${workspaceName}</strong>.</p>
-          <p>Since you already have a Shamp account, you can join the workspace directly:</p>
-          <p><a href="${joinUrl}" style="background-color: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Join ${workspaceName}</a></p>
-          <p>This link will expire in 2 days.</p>
-        `,
-        text: `${inviterName} has invited you to join ${workspaceName}. Since you already have a Shamp account, you can join directly: ${joinUrl} (expires in 2 days)`
+        template: 'invite-existing',
+        data: { inviterName, workspaceName, joinUrl, expiresInDays: 2 }
       });
     } else {
       // New user - send account creation email
     const inviteUrl = `${process.env.FRONTEND_URL}/accept-invite?token=${token}`;
-    await sendEmail({
+    await sendTemplatedEmail({
       to: email,
-        subject: `${inviterName} invited you to join ${workspaceName}!`,
-        html: `
-          <p><strong>${inviterName}</strong> has invited you to join <strong>${workspaceName}</strong>.</p>
-          <p>Create your account to get started:</p>
-          <p><a href="${inviteUrl}" style="background-color: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Accept Invitation</a></p>
-          <p>This link will expire in 2 days.</p>
-        `,
-        text: `${inviterName} has invited you to join ${workspaceName}. Create your account to get started: ${inviteUrl} (expires in 2 days)`
-      });
+      subject: `${inviterName} invited you to join ${workspaceName}!`,
+      template: 'invite-new',
+      data: { inviterName, workspaceName, inviteUrl, expiresInDays: 2 }
+    });
     }
     
     const userType = existingUser ? 'existing user' : 'new user';
@@ -427,7 +452,7 @@ export const acceptInvite = async (req: Request, res: Response) => {
       
       // Issue JWT for login
       const jwtToken = jwt.sign(
-        { userId: existingUser._id, email: existingUser.email, role: existingUser.role },
+        { userId: existingUser._id, email: existingUser.email },
         process.env.JWT_SECRET!,
         { expiresIn: '1d' }
       );
@@ -459,11 +484,11 @@ export const acceptInvite = async (req: Request, res: Response) => {
       password: hashedPassword,
       profilePicture,
       provider: 'email',
-        role: 'admin', // Their default role for their own workspace
+        // role removed – workspace roles are handled per workspace
       emailVerified: true,
     });
       
-      // Create workspace membership for the new user
+      // Create workspace membership for the new user in inviter's workspace
       await WorkspaceMembership.create({
         workspace: workspaceId,
         user: user._id,
@@ -471,18 +496,49 @@ export const acceptInvite = async (req: Request, res: Response) => {
         isActive: true,
         joinedAt: new Date()
       });
-      
+
+      // Also create a **default personal workspace** for the new user (mirrors normal signup flow)
+      const personalWs = await Workspace.create({
+        name: `${firstName}'s Workspace`,
+        ownerId: user._id,
+        maxAgentStepsDefault: 50,
+      });
+
+      await WorkspaceMembership.create({
+        workspace: personalWs._id,
+        user: user._id,
+        role: 'admin',
+        isActive: true,
+        joinedAt: new Date(),
+      });
+
+      user.defaultWorkspace = personalWs._id;
+      await user.save();
+
+      // Seed Free plan in Autumn for personal workspace
+      try {
+        await createCustomer({
+          workspaceId: personalWs._id.toString(),
+          customerName: `${firstName} ${lastName}`.trim(),
+          customerEmail: user.email,
+        });
+        var checkoutUrl = undefined;
+      } catch (e) {
+        console.error('Failed to seed Free plan for invitee:', e);
+      }
+
       // Issue JWT for login
-    const jwtToken = jwt.sign(
-      { userId: user._id, email: user.email, role: user.role },
-      process.env.JWT_SECRET!,
-      { expiresIn: '1d' }
-    );
-      
-      return res.status(201).json({ 
-        user, 
+      const jwtToken = jwt.sign(
+        { userId: user._id, email: user.email },
+        process.env.JWT_SECRET!,
+        { expiresIn: '1d' }
+      );
+
+      return res.status(201).json({
+        user,
         token: jwtToken,
-        message: "Account created and joined workspace!"
+        checkoutUrl,
+        message: 'Account created and joined workspace!',
       });
     }
   } catch (err) {
@@ -533,7 +589,7 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
         firstName: googleUser.name?.split(' ')[0] || '',
         lastName: googleUser.name?.split(' ').slice(1).join(' ') || '',
         profilePicture: googleUser.picture,
-        role: 'admin', // Default role for their own workspace
+        // role removed – handled by membership
         emailVerified: true,
       });
     } else {
@@ -579,6 +635,20 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
       }
     }
 
+    // Prepare JWT and base redirect URL early so we can include them in billing checkout success URL
+    const token = jwt.sign(
+      { userId: user._id, email: user.email },
+      process.env.JWT_SECRET!,
+      { expiresIn: '1d' }
+    );
+
+    const redirectUrl = invitePayload
+      ? `${process.env.FRONTEND_URL}/home?token=${token}&invited=true`
+      : `${process.env.FRONTEND_URL}/home?token=${token}`;
+
+    // Variable to hold potential checkout URL coming from Autumn
+    let checkoutUrl: string | undefined;
+
     // Create default workspace for new users
     if (isNewUser) {
       try {
@@ -600,25 +670,31 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
 
         // Set the user's default workspace
         user.defaultWorkspace = workspace._id;
+
+        // Seed Free plan in Autumn for this new workspace – capture checkout URL if returned
+        try {
+          await createCustomer({
+            workspaceId: workspace._id.toString(),
+            customerName: `${user.firstName} ${user.lastName}`.trim(),
+            customerEmail: user.email,
+          });
+          checkoutUrl = undefined;
+        } catch (billingErr) {
+          console.error('Failed to seed Free plan in Autumn (Google OAuth):', billingErr);
+        }
+
         await user.save();
       } catch (e) {
         console.warn('Failed to create workspace for Google user:', (e as Error).message);
       }
     }
 
-    // Issue JWT
-    const token = jwt.sign(
-      { userId: user._id, email: user.email, role: user.role },
-      process.env.JWT_SECRET!,
-      { expiresIn: '1d' }
-    );
+    // Redirect either to checkout or straight to the app
+    if (checkoutUrl) {
+      return res.redirect(checkoutUrl);
+    }
 
-    // Redirect to frontend with token
-    const redirectUrl = invitePayload 
-      ? `${process.env.FRONTEND_URL}/home?token=${token}&invited=true`
-      : `${process.env.FRONTEND_URL}/home?token=${token}`;
-    
-    res.redirect(redirectUrl);
+    return res.redirect(redirectUrl);
   } catch (err) {
     console.error('Google OAuth error:', err);
     res.status(500).send('Google authentication failed');
@@ -645,11 +721,14 @@ export const requestPasswordReset = async (req: Request, res: Response) => {
   await user.save();
   // Send reset email
   const resetUrl = `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
-  await sendEmail({
+  await sendTemplatedEmail({
     to: user.email,
     subject: 'Reset your password',
-    html: `<p>Click the link to reset your password: <a href='${resetUrl}'>Reset Password</a></p>`,
-    text: `Click the link to reset your password: ${resetUrl}`
+    template: 'password-reset',
+    data: {
+      firstName: user.firstName || '',
+      resetUrl,
+    },
   });
   return res.json({ message: "If an account with that email exists, a password reset link has been sent." });
 };
@@ -1019,7 +1098,7 @@ export const seamlessJoinWorkspace = async (req: Request, res: Response) => {
     if (existingMembership) {
       // User is already a member, just return auth token and workspace info
       const authToken = jwt.sign(
-        { userId: user._id, email: user.email, role: user.role },
+        { userId: user._id, email: user.email },
         process.env.JWT_SECRET!,
         { expiresIn: '1d' }
       );
@@ -1038,8 +1117,7 @@ export const seamlessJoinWorkspace = async (req: Request, res: Response) => {
           firstName: user.firstName,
           lastName: user.lastName,
           email: user.email,
-          profilePicture: user.profilePicture,
-          role: user.role
+          profilePicture: user.profilePicture
         }
       });
     }
@@ -1055,7 +1133,7 @@ export const seamlessJoinWorkspace = async (req: Request, res: Response) => {
 
     // Generate auth token for the user
     const authToken = jwt.sign(
-      { userId: user._id, email: user.email, role: user.role },
+      { userId: user._id, email: user.email },
       process.env.JWT_SECRET!,
       { expiresIn: '1d' }
     );
@@ -1074,11 +1152,86 @@ export const seamlessJoinWorkspace = async (req: Request, res: Response) => {
         firstName: user.firstName,
         lastName: user.lastName,
         email: user.email,
-        profilePicture: user.profilePicture,
-        role: user.role
+        profilePicture: user.profilePicture
       }
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
+  }
+}; 
+
+// -------- Hard delete user & all owned data ----------------------------------
+
+/**
+ * Permanently delete a user _and_ all data they own (workspaces they created plus
+ * any records tied to those workspaces). This is **destructive** and cannot be
+ * undone – use with care.
+ *
+ * Auth: user must be authenticated and deleting their own account (or future
+ * super-admin could bypass by passing a userId param – not implemented now).
+ */
+export const actualDeleteUser = async (req: Request, res: Response) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    const userId = req.user._id;
+
+    // 1. Find workspaces owned by this user
+    const ownedWorkspaces = await Workspace.find({ ownerId: userId }).select("_id");
+    const workspaceIds = ownedWorkspaces.map((w) => w._id);
+
+    // Collect test ids before we wipe tests so we can delete agent memories
+    const testsInOwnedWorkspaces = await Test.find({ workspace: { $in: workspaceIds } }).select("_id");
+    const testIdsForMemDeletion = testsInOwnedWorkspaces.map((t) => t._id.toString());
+
+    // 2. Delete all data scoped to those workspaces (parallel for speed)
+    if (workspaceIds.length > 0) {
+      await Promise.all([
+        Project.deleteMany({ workspace: { $in: workspaceIds } }),
+        Test.deleteMany({ workspace: { $in: workspaceIds } }),
+        BatchTest.deleteMany({ workspace: { $in: workspaceIds } }),
+        Persona.deleteMany({ workspace: { $in: workspaceIds } }),
+        BatchPersona.deleteMany({ workspace: { $in: workspaceIds } }),
+        TestRun.deleteMany({ workspace: { $in: workspaceIds } }),
+        TestSchedule.deleteMany({ workspace: { $in: workspaceIds } }),
+        Artifact.deleteMany({ workspace: { $in: workspaceIds } }),
+        Notification.deleteMany({ workspace: { $in: workspaceIds } }),
+        Issue.deleteMany({ workspace: { $in: workspaceIds } }),
+        WorkspaceMembership.deleteMany({ workspace: { $in: workspaceIds } }),
+      ]);
+
+      // Finally delete the workspaces themselves
+      await Workspace.deleteMany({ _id: { $in: workspaceIds } });
+
+      // Attempt to cancel the product subscription(s) in Autumn for each workspace (best-effort)
+      await Promise.all(
+        workspaceIds.map((wsId) =>
+          cancelProduct({ workspaceId: wsId.toString(), productId: "free" }).catch(() => null)
+        )
+      );
+    }
+
+    // Delete agent memories tied to tests we just removed
+    try {
+      await deleteMemoriesByTestIds(testIdsForMemDeletion);
+    } catch (memErr) {
+      console.error("Failed to delete agent memories:", memErr);
+    }
+
+    // 3. Remove memberships the user holds in workspaces they don't own
+    await WorkspaceMembership.deleteMany({ user: userId });
+
+    // 4. Delete any stray notifications addressed to this user (safety)
+    await Notification.deleteMany({ user: userId });
+
+    // 5. Delete the user record
+    await User.findByIdAndDelete(userId);
+
+    return res.json({ success: true });
+  } catch (err) {
+    console.error("actualDeleteUser error:", err);
+    res.status(500).json({ error: (err as Error).message || "Failed to delete user" });
   }
 }; 

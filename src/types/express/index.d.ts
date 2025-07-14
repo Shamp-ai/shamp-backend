@@ -5,7 +5,7 @@ declare global {
     interface Request {
       user: {
         _id: string;
-        role: string;
+        role?: string;
         invitedBy?: any;
         // Add other user properties as needed
       };

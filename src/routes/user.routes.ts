@@ -20,6 +20,7 @@ import {
   getWorkspaceMaxAgentSteps,
   updateWorkspace,
   getWorkspaceAdmin,
+  actualDeleteUser,
 } from "../controllers/user.controller";
 import { requireAuth, requireWorkspaceAuth } from "../middleware/auth";
 
@@ -45,6 +46,13 @@ router.get("/workspace/max-agent-steps", requireWorkspaceAuth, getWorkspaceMaxAg
 router.put("/workspace", requireWorkspaceAuth, updateWorkspace);
 router.get("/workspace/admin", requireWorkspaceAuth, getWorkspaceAdmin);
 
+// Password helpers
+router.get("/me/has-password", requireAuth, hasPassword);
+router.post("/change-password", requireAuth, changePassword);
+
+// Irreversible account & data deletion – must come before the generic ':id' routes
+router.delete("/actual-delete", requireAuth, actualDeleteUser);
+
 // Generic user routes
 router.put("/:id", requireAuth, updateUser);
 router.delete("/:id", requireWorkspaceAuth, deleteUser); // Requires workspace context
@@ -56,9 +64,5 @@ router.post("/seamless-join-workspace", seamlessJoinWorkspace); // No auth requi
 // Google OAuth routes
 router.get("/auth/google", startGoogleAuth);
 router.get("/auth/google/callback", handleGoogleCallback);
-
-// Password helpers
-router.get("/me/has-password", requireAuth, hasPassword);
-router.post("/change-password", requireAuth, changePassword);
 
 export default router; 

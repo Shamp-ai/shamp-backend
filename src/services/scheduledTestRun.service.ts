@@ -101,7 +101,7 @@ export async function processRecurringSchedules() {
     // Send email notification for upcoming scheduled test run
     try {
       const User = (await import('../models/user.model')).default;
-      const { sendEmail } = await import('../services/resend.service');
+      const { sendTemplatedEmail } = await import('../services/emailTemplate.service');
       const TestSchedule = (await import('../models/testSchedule.model')).default;
       
       // Populate schedule with test and persona details for email
@@ -115,11 +115,12 @@ export async function processRecurringSchedules() {
         const personaName = (schedule.persona as any)?.name || 'Unknown Persona';
         const runTime = schedule.nextRun.toLocaleString();
         
-        const subject = 'Scheduled test run upcoming';
-        const html = `<p>Your scheduled test run for <strong>${testName}</strong> with persona <strong>${personaName}</strong> is starting in 30 minutes.</p><p>Scheduled time: ${runTime}</p><p><a href="${scheduleLink}">View schedule details</a></p>`;
-        const text = `Your scheduled test run for ${testName} with persona ${personaName} is starting in 30 minutes.\nScheduled time: ${runTime}\nView details: ${scheduleLink}`;
-        
-        await sendEmail({ to: creator.email, subject, html, text });
+        await sendTemplatedEmail({
+          to: creator.email,
+          subject: 'Scheduled test run upcoming',
+          template: 'schedule-upcoming',
+          data: { testName, personaName, runTime, scheduleLink },
+        });
       }
     } catch (emailErr) {
       console.error('Failed to send scheduled test run upcoming email:', emailErr);

@@ -119,3 +119,14 @@ export async function getChatHistory({ testId, testRunId, personaId }: {
   if (personaId) filter.personaId = personaId;
   return col.find(filter).sort({ timestamp: 1 }).toArray();
 } 
+
+/**
+ * Permanently delete all agent/chat memories associated with the given test ids.
+ * Used by the account-deletion flow.
+ */
+export async function deleteMemoriesByTestIds(testIds: string[]) {
+  if (!testIds?.length) return 0;
+  const col = await getCollection();
+  const result = await col.deleteMany({ testId: { $in: testIds } });
+  return result.deletedCount;
+} 

@@ -9,6 +9,7 @@ import { validateUrl, capitalizeName } from '../utils/validation';
 import { 
   getUserWorkspaceRole
 } from "../utils/permissions";
+import { checkPermission, trackUsage } from '../services/autumn.service';
 
 function isEncrypted(val: string) {
   return typeof val === 'string' && val.split(':').length === 3;
@@ -31,6 +32,21 @@ export const createProject = async (req: Request, res: Response) => {
     if (!req.workspaceId) {
       return res.status(400).json({ error: "Workspace context missing" });
     }
+
+    // ----- Billing: ensure workspace can create a project -----
+    try {
+      const perm = await checkPermission(req.workspaceId, {
+        featureId: 'projects', // verify quota only
+      });
+      if (!perm.allowed) {
+        return res.status(402).json({ error: 'Project creation limit reached', code: perm.code, balance: perm.balance });
+      }
+    } catch (permErr: any) {
+      console.error('Autumn checkPermission error (project create):', permErr);
+      // Fail-safe: block creation if billing check fails unexpectedly
+      return res.status(500).json({ error: 'Billing check failed' });
+    }
+
     // Encrypt credentials if present
     let encryptedAuth: Record<string, string> | undefined = undefined;
     if (authCredentials && typeof authCredentials === 'object') {
@@ -79,6 +95,18 @@ export const createProject = async (req: Request, res: Response) => {
       io.emit('project:created', { ...projectObj, workspace: req.workspaceId });
     }
     
+    // Deduct one project from balance (idempotent key = project id)
+    try {
+      await trackUsage({
+        workspaceId: req.workspaceId,
+        featureId: 'projects',
+        value: 1,
+        idempotencyKey: `proj_${project._id}`,
+      });
+    } catch (usageErr) {
+      console.error('Autumn trackUsage error (project create):', usageErr);
+    }
+
     res.status(201).json(projectObj);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -419,6 +447,19 @@ export const deleteProject = async (req: Request, res: Response) => {
     if (io) {
       io.emit('project:deleted', { _id: req.params.id, workspace: req.workspaceId });
     }
+
+    // Billing: refund one project slot back to the workspace balance
+    try {
+      await trackUsage({
+        workspaceId: req.workspaceId,
+        featureId: 'projects',
+        value: -1,
+        idempotencyKey: `delproj_${project._id}`,
+      });
+    } catch (refundErr) {
+      console.error('Autumn trackUsage error (project delete):', refundErr);
+    }
+
     res.json({ message: "Project deleted" });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

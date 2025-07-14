@@ -35,4 +35,12 @@ export function validateUrl(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Validate email address format (simple RFC-5322 compliant regex)
+ */
+export function validateEmail(email: string): boolean {
+  const emailRegex = /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i;
+  return emailRegex.test(email);
 } 

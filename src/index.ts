@@ -22,6 +22,7 @@ import issueRoutes from "./routes/issue.routes";
 import searchRoutes from "./routes/search.routes";
 import jwt from "jsonwebtoken";
 import User from "./models/user.model";
+import billingRoutes from "./routes/billing.routes";
 
 const app = express();
 const server = createServer(app);
@@ -46,7 +47,7 @@ io.use(async (socket, next) => {
       return next(new Error("Authentication error: User not found"));
     }
     // Attach user info to socket
-    (socket as any).user = { _id: user._id.toString(), role: user.role };
+    (socket as any).user = { _id: user._id.toString() };
     next();
   } catch (err) {
     next(new Error("Authentication error: Invalid or expired token"));
@@ -85,6 +86,7 @@ app.use("/api/batchtestruns", batchTestRunRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/issues", issueRoutes);
 app.use("/api/search", searchRoutes);
+app.use("/api/billing", billingRoutes);
 
 connectDB().then(() => {
   server.listen(PORT, () => {
