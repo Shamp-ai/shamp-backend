@@ -7,6 +7,7 @@ import jwt from 'jsonwebtoken';
 import * as googleAuthService from '../services/googleAuth.service';
 import bcrypt from 'bcryptjs';
 import { sendEmail } from '../services/resend.service';
+import { sendTemplatedEmail } from '../services/emailTemplate.service';
 import { 
   getUserWorkspaceRole, 
   getWorkspaceMembers
@@ -363,31 +364,21 @@ export const inviteUser = async (req: Request, res: Response) => {
     if (existingUser) {
       // Existing user - send join workspace email
       const joinUrl = `${process.env.FRONTEND_URL}/join-workspace?token=${token}`;
-      await sendEmail({
+      await sendTemplatedEmail({
         to: email,
         subject: `${inviterName} invited you to join ${workspaceName}!`,
-        html: `
-          <p><strong>${inviterName}</strong> has invited you to join <strong>${workspaceName}</strong>.</p>
-          <p>Since you already have a Shamp account, you can join the workspace directly:</p>
-          <p><a href="${joinUrl}" style="background-color: #ffff45; color: black; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Join ${workspaceName}</a></p>
-          <p>This link will expire in 2 days.</p>
-        `,
-        text: `${inviterName} has invited you to join ${workspaceName}. Since you already have a Shamp account, you can join directly: ${joinUrl} (expires in 2 days)`
+        template: 'invite-existing',
+        data: { inviterName, workspaceName, joinUrl, expiresInDays: 2 }
       });
     } else {
       // New user - send account creation email
     const inviteUrl = `${process.env.FRONTEND_URL}/accept-invite?token=${token}`;
-    await sendEmail({
+    await sendTemplatedEmail({
       to: email,
-        subject: `${inviterName} invited you to join ${workspaceName}!`,
-        html: `
-          <p><strong>${inviterName}</strong> has invited you to join <strong>${workspaceName}</strong>.</p>
-          <p>Create your account to get started:</p>
-          <p><a href="${inviteUrl}" style="background-color: #ffff45; color: black; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Accept Invitation</a></p>
-          <p>This link will expire in 2 days.</p>
-        `,
-        text: `${inviterName} has invited you to join ${workspaceName}. Create your account to get started: ${inviteUrl} (expires in 2 days)`
-      });
+      subject: `${inviterName} invited you to join ${workspaceName}!`,
+      template: 'invite-new',
+      data: { inviterName, workspaceName, inviteUrl, expiresInDays: 2 }
+    });
     }
     
     const userType = existingUser ? 'existing user' : 'new user';
