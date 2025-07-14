@@ -369,7 +369,7 @@ export const inviteUser = async (req: Request, res: Response) => {
         html: `
           <p><strong>${inviterName}</strong> has invited you to join <strong>${workspaceName}</strong>.</p>
           <p>Since you already have a Shamp account, you can join the workspace directly:</p>
-          <p><a href="${joinUrl}" style="background-color: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Join ${workspaceName}</a></p>
+          <p><a href="${joinUrl}" style="background-color: #ffff45; color: black; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Join ${workspaceName}</a></p>
           <p>This link will expire in 2 days.</p>
         `,
         text: `${inviterName} has invited you to join ${workspaceName}. Since you already have a Shamp account, you can join directly: ${joinUrl} (expires in 2 days)`
@@ -383,7 +383,7 @@ export const inviteUser = async (req: Request, res: Response) => {
         html: `
           <p><strong>${inviterName}</strong> has invited you to join <strong>${workspaceName}</strong>.</p>
           <p>Create your account to get started:</p>
-          <p><a href="${inviteUrl}" style="background-color: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Accept Invitation</a></p>
+          <p><a href="${inviteUrl}" style="background-color: #ffff45; color: black; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Accept Invitation</a></p>
           <p>This link will expire in 2 days.</p>
         `,
         text: `${inviterName} has invited you to join ${workspaceName}. Create your account to get started: ${inviteUrl} (expires in 2 days)`
