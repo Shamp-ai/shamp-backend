@@ -116,11 +116,14 @@ export const createUserAccount = async (req: Request, res: Response) => {
     // Send verification email
     const frontendLoginUrl = `${process.env.FRONTEND_URL}?verified=1`;
     const backendVerifyUrl = `${process.env.BACKEND_URL || 'http://localhost:4000'}/api/users/verify-email?token=${verificationToken}&callbackURL=${encodeURIComponent(frontendLoginUrl)}`;
-    await sendEmail({
+    await sendTemplatedEmail({
       to: user.email,
       subject: 'Verify your email address',
-      html: `<p>Click the link to verify your email: <a href='${backendVerifyUrl}'>Verify Email</a></p>`,
-      text: `Click the link to verify your email: ${backendVerifyUrl}`
+      template: 'verify-email',
+      data: {
+        firstName,
+        verifyUrl: backendVerifyUrl,
+      },
     });
     return res.status(201).json({ user, token, checkoutUrl });
   } catch (err) {

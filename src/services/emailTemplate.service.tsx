@@ -3,9 +3,10 @@ import { render } from "@react-email/render";
 import { htmlToText } from "html-to-text";
 import InviteExisting from "../emails/templates/InviteExisting";
 import InviteNew from "../emails/templates/InviteNew";
+import VerifyEmail from "../emails/templates/VerifyEmail";
 import { sendEmail } from "./resend.service";
 
-export type TemplateName = "invite-existing" | "invite-new";
+export type TemplateName = "invite-existing" | "invite-new" | "verify-email";
 
 interface SendTemplatedParams {
   to: string | string[];
@@ -22,6 +23,9 @@ async function renderTemplate(name: TemplateName, data: Record<string, any>): Pr
       break;
     case "invite-new":
       element = React.createElement(InviteNew as any, data);
+      break;
+    case "verify-email":
+      element = React.createElement(VerifyEmail as any, data);
       break;
     default:
       throw new Error(`Unknown template: ${name}`);
