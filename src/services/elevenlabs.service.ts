@@ -1,5 +1,6 @@
 import axios from 'axios';
 import crypto from 'crypto';
+import { buildVoiceDesignDescription } from '../prompts/voiceDesign.prompts';
 import Persona from '../models/persona.model';
 
 /**
@@ -59,7 +60,7 @@ export async function ensurePersonaVoice(personaId: string, sampleText?: string)
   const persona = await Persona.findById(personaId);
   if (!persona) throw new Error('Persona not found');
 
-  const description = buildVoiceDescription(persona);
+  const description = buildVoiceDesignDescription(persona as any);
   const voiceDescription = description.length < 20 ? `${persona.name}; ${description}` : description;
 
   // Compute deterministic hash of the voice description so we can detect profile edits
@@ -85,7 +86,7 @@ export async function ensurePersonaVoice(personaId: string, sampleText?: string)
       headers: headers(),
     });
 
-    const generatedVoiceId = designData?.previews?.[0]?.generated_voice_id || designData?.generated_voice_id;
+    const generatedVoiceId = designData?.previews?.[2]?.generated_voice_id || designData?.generated_voice_id;
 
     if (!generatedVoiceId) throw new Error('ElevenLabs did not return generated_voice_id');
 
