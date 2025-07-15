@@ -14,6 +14,13 @@ export interface IPersona extends Document {
   gender?: Gender;
   createdBy: mongoose.Types.ObjectId;
   avatarUrl?: string;
+  // ElevenLabs integration fields
+  elevenLabsVoiceId?: string;
+  elevenLabsVoiceSettings?: {
+    stability?: number;
+    similarity_boost?: number;
+    style?: number;
+  };
   workspace: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -31,6 +38,12 @@ const PersonaSchema: Schema = new Schema(
     gender: { type: String, enum: ["Male", "Female", "Prefer not to say"], required: false },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     avatarUrl: { type: String },
+    elevenLabsVoiceId: { type: String },
+    elevenLabsVoiceSettings: {
+      stability: { type: Number, min: 0, max: 1 },
+      similarity_boost: { type: Number, min: 0, max: 1 },
+      style: { type: Number, min: 0, max: 1 },
+    },
     workspace: { type: Schema.Types.ObjectId, ref: "Workspace", required: true },
   },
   { timestamps: true }
