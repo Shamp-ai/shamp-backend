@@ -8,6 +8,7 @@ import {
   getUserWorkspaceRole
 } from "../utils/permissions";
 import { checkPermission, trackUsage } from '../services/autumn.service';
+import { CloudinaryService } from '../services/cloudinary.service';
 
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
@@ -548,6 +549,26 @@ export const deleteTest = async (req: Request, res: Response) => {
     const testRuns = await TestRun.find({ test: test._id });
     for (const testRun of testRuns) {
       await Artifact.deleteMany({ testRun: testRun._id });
+
+      // Delete cached TTS audio for this test run
+      try {
+        const TTSAudio = (await import('../models/ttsAudio.model')).default;
+        const audios = await TTSAudio.find({ testRun: testRun._id });
+        for (const audio of audios) {
+          try {
+            const m = audio.url.match(/\/persona_narrations\/([^\\.\/]+)\./);
+            if (m && m[1]) {
+              await CloudinaryService.deleteAudio(`persona_narrations/${m[1]}`);
+            }
+          } catch (err) {
+            console.error('Failed to delete Cloudinary TTS audio:', err);
+          }
+        }
+        await TTSAudio.deleteMany({ testRun: testRun._id });
+      } catch (audioErr) {
+        console.error('Failed to clean up TTS audio:', audioErr);
+      }
+
       await testRun.deleteOne();
       if (io) {
         io.emit('testRun:deleted', { _id: testRun._id, workspace: req.workspaceId });
@@ -992,10 +1013,27 @@ export const emptyTestTrash = async (req: Request, res: Response) => {
         const testRuns = await TestRun.find({ test: test._id });
         for (const testRun of testRuns) {
           await Artifact.deleteMany({ testRun: testRun._id });
-          await testRun.deleteOne();
-          if (io) {
-            io.emit('testRun:deleted', { _id: testRun._id, workspace: req.workspaceId });
+
+          // Delete cached TTS audio for this test run
+          try {
+            const TTSAudio = (await import('../models/ttsAudio.model')).default;
+            const audios = await TTSAudio.find({ testRun: testRun._id });
+            for (const audio of audios) {
+              try {
+                const m = audio.url.match(/\/persona_narrations\/([^\\.\/]+)\./);
+                if (m && m[1]) {
+                  await CloudinaryService.deleteAudio(`persona_narrations/${m[1]}`);
+                }
+              } catch (err) {
+                console.error('Failed to delete Cloudinary TTS audio:', err);
+              }
+            }
+            await TTSAudio.deleteMany({ testRun: testRun._id });
+          } catch (audioErr) {
+            console.error('Failed to clean up TTS audio:', audioErr);
           }
+
+          await testRun.deleteOne();
         }
       }
       await test.deleteOne();

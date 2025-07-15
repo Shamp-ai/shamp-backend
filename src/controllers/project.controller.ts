@@ -415,6 +415,26 @@ export const deleteProject = async (req: Request, res: Response) => {
         for (const testRun of testRuns) {
           // Delete all artifacts for this test run
           await Artifact.deleteMany({ testRun: testRun._id });
+
+          // Delete cached TTS audio for this test run
+          try {
+            const TTSAudio = (await import('../models/ttsAudio.model')).default;
+            const audios = await TTSAudio.find({ testRun: testRun._id });
+            for (const audio of audios) {
+              try {
+                const m = audio.url.match(/\/persona_narrations\/([^\\.\/]+)\./);
+                if (m && m[1]) {
+                  await CloudinaryService.deleteAudio(`persona_narrations/${m[1]}`);
+                }
+              } catch (err) {
+                console.error('Failed to delete Cloudinary TTS audio:', err);
+              }
+            }
+            await TTSAudio.deleteMany({ testRun: testRun._id });
+          } catch (audioErr) {
+            console.error('Failed to clean up TTS audio:', audioErr);
+          }
+
           await testRun.deleteOne();
           if (io) {
             io.emit('testRun:deleted', { _id: testRun._id, workspace: req.workspaceId });

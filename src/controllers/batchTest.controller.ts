@@ -3,6 +3,7 @@ import BatchTest from '../models/batchTest.model';
 import Project from '../models/project.model';
 import BatchPersona from '../models/batchPersona.model';
 import TestRun from '../models/testrun.model';
+import { CloudinaryService } from '../services/cloudinary.service';
 import { 
   checkWorkspaceAccess,
   getWorkspaceProjects,
@@ -337,6 +338,26 @@ export const deleteBatchTest = async (req: Request, res: Response) => {
       const testRuns = await TestRun.find({ _id: { $in: batchTest.testRuns } });
       for (const testRun of testRuns) {
         await Artifact.deleteMany({ testRun: testRun._id });
+
+        // Delete cached TTS audio for this test run
+        try {
+          const TTSAudio = (await import('../models/ttsAudio.model')).default;
+          const audios = await TTSAudio.find({ testRun: testRun._id });
+          for (const audio of audios) {
+            try {
+              const m = audio.url.match(/\/persona_narrations\/([^\\.\/]+)\./);
+              if (m && m[1]) {
+                await CloudinaryService.deleteAudio(`persona_narrations/${m[1]}`);
+              }
+            } catch (err) {
+              console.error('Failed to delete Cloudinary TTS audio:', err);
+            }
+          }
+          await TTSAudio.deleteMany({ testRun: testRun._id });
+        } catch (audioErr) {
+          console.error('Failed to clean up TTS audio:', audioErr);
+        }
+
         await testRun.deleteOne();
       }
     }

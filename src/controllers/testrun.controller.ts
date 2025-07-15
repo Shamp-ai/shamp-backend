@@ -15,6 +15,7 @@ import {
   checkWorkspaceAccess,
   checkTestRunWorkspaceAccess,
 } from "../utils/permissions";
+import { CloudinaryService } from '../services/cloudinary.service';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
@@ -1400,6 +1401,26 @@ export const deleteTestRun = async (req: Request, res: Response) => {
     // Delete all artifacts associated with this test run
     const Artifact = (await import('../models/artifact.model')).default;
     await Artifact.deleteMany({ testRun: testRun._id });
+
+    // Delete cached TTS audio for this test run
+    try {
+      const TTSAudio = (await import('../models/ttsAudio.model')).default;
+      const audios = await TTSAudio.find({ testRun: testRun._id });
+      for (const audio of audios) {
+        try {
+          const m = audio.url.match(/\/persona_narrations\/([^\\.\/]+)\./);
+          if (m && m[1]) {
+            await CloudinaryService.deleteAudio(`persona_narrations/${m[1]}`);
+          }
+        } catch (err) {
+          console.error('Failed to delete Cloudinary TTS audio:', err);
+        }
+      }
+      await TTSAudio.deleteMany({ testRun: testRun._id });
+    } catch (audioErr) {
+      console.error('Failed to clean up TTS audio:', audioErr);
+    }
+
     await testRun.deleteOne();
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');

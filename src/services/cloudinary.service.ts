@@ -103,4 +103,17 @@ export class CloudinaryService {
       streamifier.createReadStream(buffer).pipe(uploadStream);
     });
   }
+
+  /**
+   * Delete an uploaded audio resource in Cloudinary.
+   * @param publicId The Cloudinary public_id (e.g., "persona_narrations/12345")
+   */
+  static async deleteAudio(publicId: string): Promise<void> {
+    try {
+      await cloudinary.uploader.destroy(publicId, { resource_type: 'video' });
+    } catch (err) {
+      console.error('Cloudinary audio delete error:', err);
+      throw err;
+    }
+  }
 } 
