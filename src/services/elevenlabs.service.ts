@@ -168,4 +168,17 @@ export async function speakAsPersona({ personaId, text }: { personaId: string; t
   // Pass the narration text to ensurePersonaVoice so ElevenLabs can design the voice using a real sample
   const voiceId = await ensurePersonaVoice(personaId, text);
   return await generateTTS({ text, voiceId });
+}
+
+// ----------------------- Voice deletion ---------------------------------
+
+export async function deleteVoice(voiceId: string) {
+  if (!voiceId) return;
+  try {
+    await axios.delete(`${BASE_URL}/voices/${voiceId}`, { headers: headers(false) });
+  } catch (err: any) {
+    if (err?.response?.status !== 404) {
+      console.warn('Failed to delete ElevenLabs voice', voiceId, err?.response?.status || err.message);
+    }
+  }
 } 

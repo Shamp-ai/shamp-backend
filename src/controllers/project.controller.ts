@@ -5,6 +5,8 @@ import Test from '../models/test.model';
 import TestRun from '../models/testrun.model';
 import { ScreenshotOneService } from '../services/screenshotone.service';
 import { CloudinaryService } from '../services/cloudinary.service';
+import { deleteVoice } from '../services/elevenlabs.service';
+import Persona from '../models/persona.model';
 import { validateUrl, capitalizeName } from '../utils/validation';
 import { 
   getUserWorkspaceRole
@@ -425,6 +427,10 @@ export const deleteProject = async (req: Request, res: Response) => {
                 const m = audio.url.match(/\/persona_narrations\/([^\\.\/]+)\./);
                 if (m && m[1]) {
                   await CloudinaryService.deleteAudio(`persona_narrations/${m[1]}`);
+                  try {
+                    const personaDoc = await Persona.findById(audio.persona);
+                    if (personaDoc?.elevenLabsVoiceId) await deleteVoice(personaDoc.elevenLabsVoiceId);
+                  } catch {}
                 }
               } catch (err) {
                 console.error('Failed to delete Cloudinary TTS audio:', err);
@@ -672,6 +678,10 @@ export const emptyProjectTrash = async (req: Request, res: Response) => {
                   const m = audio.url.match(/\/persona_narrations\/([^\\.\/]+)\./);
                   if (m && m[1]) {
                     await CloudinaryService.deleteAudio(`persona_narrations/${m[1]}`);
+                    try {
+                      const personaDoc = await Persona.findById(audio.persona);
+                      if (personaDoc?.elevenLabsVoiceId) await deleteVoice(personaDoc.elevenLabsVoiceId);
+                    } catch {}
                   }
                 } catch (err) {
                   console.error('Failed to delete Cloudinary TTS audio:', err);

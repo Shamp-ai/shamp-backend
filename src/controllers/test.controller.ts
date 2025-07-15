@@ -9,6 +9,7 @@ import {
 } from "../utils/permissions";
 import { checkPermission, trackUsage } from '../services/autumn.service';
 import { CloudinaryService } from '../services/cloudinary.service';
+import { deleteVoice } from '../services/elevenlabs.service';
 
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
@@ -560,6 +561,15 @@ export const deleteTest = async (req: Request, res: Response) => {
             if (m && m[1]) {
               await CloudinaryService.deleteAudio(`persona_narrations/${m[1]}`);
             }
+
+            try {
+              const personaDoc = await Persona.findById(audio.persona);
+              if (personaDoc?.elevenLabsVoiceId) {
+                await deleteVoice(personaDoc.elevenLabsVoiceId);
+              }
+            } catch (e) {
+              console.warn('Failed to delete ElevenLabs voice for persona', audio.persona?.toString());
+            }
           } catch (err) {
             console.error('Failed to delete Cloudinary TTS audio:', err);
           }
@@ -1023,6 +1033,15 @@ export const emptyTestTrash = async (req: Request, res: Response) => {
                 const m = audio.url.match(/\/persona_narrations\/([^\\.\/]+)\./);
                 if (m && m[1]) {
                   await CloudinaryService.deleteAudio(`persona_narrations/${m[1]}`);
+                }
+
+                try {
+                  const personaDoc = await Persona.findById(audio.persona);
+                  if (personaDoc?.elevenLabsVoiceId) {
+                    await deleteVoice(personaDoc.elevenLabsVoiceId);
+                  }
+                } catch (e) {
+                  console.warn('Failed to delete ElevenLabs voice for persona', audio.persona?.toString());
                 }
               } catch (err) {
                 console.error('Failed to delete Cloudinary TTS audio:', err);
