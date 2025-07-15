@@ -21,6 +21,7 @@ export interface IPersona extends Document {
     similarity_boost?: number;
     style?: number;
   };
+  elevenLabsVoiceHash?: string;
   workspace: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -44,6 +45,7 @@ const PersonaSchema: Schema = new Schema(
       similarity_boost: { type: Number, min: 0, max: 1 },
       style: { type: Number, min: 0, max: 1 },
     },
+    elevenLabsVoiceHash: { type: String },
     workspace: { type: Schema.Types.ObjectId, ref: "Workspace", required: true },
   },
   { timestamps: true }

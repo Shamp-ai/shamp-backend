@@ -1,4 +1,5 @@
 import axios from 'axios';
+import crypto from 'crypto';
 import Persona from '../models/persona.model';
 
 /**
@@ -58,15 +59,22 @@ export async function ensurePersonaVoice(personaId: string) {
   const persona = await Persona.findById(personaId);
   if (!persona) throw new Error('Persona not found');
 
-  // Already have a voice?
-  // @ts-ignore – schema extension not yet defined
-  if (persona.elevenLabsVoiceId) return persona.elevenLabsVoiceId as string;
-
   const description = buildVoiceDescription(persona);
+  const voiceDescription = description.length < 20 ? `${persona.name}; ${description}` : description;
+
+  // Compute deterministic hash of the voice description so we can detect profile edits
+  const currentHash = crypto.createHash('sha1').update(voiceDescription).digest('hex');
+
+  // If persona already has a voice AND hash matches, reuse
+  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+  // @ts-ignore
+  if (persona.elevenLabsVoiceId && persona.elevenLabsVoiceHash === currentHash) {
+    // @ts-ignore
+    return persona.elevenLabsVoiceId as string;
+  }
 
   const payload: any = {
-    voice_description: description.length < 20 ? `${persona.name}; ${description}` : description,
-    // Eleven’s API requires >=20 chars. Ensure we meet it by prefixing name if needed.
+    voice_description: voiceDescription,
   };
 
   // ElevenLabs Text-to-Voice design endpoint (see: https://elevenlabs.io/docs/api-reference/text-to-voice/design)
@@ -82,6 +90,8 @@ export async function ensurePersonaVoice(personaId: string) {
   // eslint-disable-next-line @typescript-eslint/ban-ts-comment
   // @ts-ignore
   persona.elevenLabsVoiceId = voiceId;
+  // @ts-ignore
+  persona.elevenLabsVoiceHash = currentHash;
   await persona.save();
 
   return voiceId as string;
