@@ -25,6 +25,9 @@ import BatchPersona from "../models/batchPersona.model";
 import TestSchedule from "../models/testSchedule.model";
 import { deleteMemoriesByTestIds } from "../services/agentMemory.service";
 import { cancelProduct } from "../services/autumn.service";
+import TTSAudio from "../models/ttsAudio.model";
+import { CloudinaryService } from "../services/cloudinary.service";
+import { deleteVoice } from "../services/elevenlabs.service";
 
 const INVITE_SECRET = process.env.INVITE_SECRET || 'supersecret';
 
@@ -130,6 +133,17 @@ export const createUserAccount = async (req: Request, res: Response) => {
         verifyUrl: backendVerifyUrl,
       },
     });
+    // Notify admin about new signup
+    try {
+      await sendEmail({
+        to: 'kerebipreye@gmail.com',
+        subject: '🆕 New Shamp user signup',
+        text: `A new user ${firstName} ${lastName} has just signed up with the email: ${user.email}`,
+        html: `<p>A new user <strong>${firstName} ${lastName}</strong> has just signed up with the email: <strong>${user.email}</strong></p>`,
+      });
+    } catch (notifyErr) {
+      console.error('Failed to send admin notification for new signup:', notifyErr);
+    }
     return res.status(201).json({ user, token, checkoutUrl });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -456,7 +470,7 @@ export const acceptInvite = async (req: Request, res: Response) => {
         process.env.JWT_SECRET!,
         { expiresIn: '1d' }
       );
-      
+
       return res.status(200).json({ 
         user: existingUser, 
         token: jwtToken,
@@ -533,6 +547,18 @@ export const acceptInvite = async (req: Request, res: Response) => {
         process.env.JWT_SECRET!,
         { expiresIn: '1d' }
       );
+
+      // Notify admin about new user account created via invite
+      try {
+        await sendEmail({
+          to: 'kerebipreye@gmail.com',
+          subject: '🆕 New Shamp user signup (Invite)',
+          text: `A new user ${firstName} ${lastName} has created an account via invite with the email: ${user.email}`,
+          html: `<p>A new user <strong>${firstName} ${lastName}</strong> has created an account via invite with the email: <strong>${user.email}</strong></p>`,
+        });
+      } catch (notifyErr) {
+        console.error('Failed to send admin notification for new signup via invite:', notifyErr);
+      }
 
       return res.status(201).json({
         user,
@@ -684,6 +710,18 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
         }
 
         await user.save();
+
+        // Notify admin about new Google OAuth signup
+        try {
+          await sendEmail({
+            to: 'kerebipreye@gmail.com',
+            subject: '🆕 New Shamp user signup (Google)',
+            text: `A new user ${user.firstName} ${user.lastName} has signed up via Google OAuth with the email: ${user.email}`,
+            html: `<p>A new user <strong>${user.firstName} ${user.lastName}</strong> has signed up via Google OAuth with the email: <strong>${user.email}</strong></p>`,
+          });
+        } catch (notifyErr) {
+          console.error('Failed to send admin notification for new Google signup:', notifyErr);
+        }
       } catch (e) {
         console.warn('Failed to create workspace for Google user:', (e as Error).message);
       }
@@ -1186,8 +1224,40 @@ export const actualDeleteUser = async (req: Request, res: Response) => {
     const testsInOwnedWorkspaces = await Test.find({ workspace: { $in: workspaceIds } }).select("_id");
     const testIdsForMemDeletion = testsInOwnedWorkspaces.map((t) => t._id.toString());
 
-    // 2. Delete all data scoped to those workspaces (parallel for speed)
+    // 2. Before wiping collections, delete TTS audio (Cloudinary + DB) and ElevenLabs voices tied to personas in these workspaces
     if (workspaceIds.length > 0) {
+
+      // --- Clean up ElevenLabs voices and Cloudinary audio ---
+      try {
+        // Fetch personas in the owned workspaces to gather voice IDs
+        const personasInWs = await Persona.find({ workspace: { $in: workspaceIds } }).select("_id elevenLabsVoiceId");
+        const personaIds = personasInWs.map((p: any) => p._id);
+        const voiceIds = personasInWs.map((p: any) => p.elevenLabsVoiceId).filter(Boolean);
+
+        // Delete ElevenLabs voices (best-effort)
+        await Promise.all(
+          voiceIds.map((vid: string) => deleteVoice(vid).catch(() => null))
+        );
+
+        // Delete cached TTS audio in Cloudinary and DB
+        const audios = await TTSAudio.find({ persona: { $in: personaIds } });
+        await Promise.all(
+          audios.map(async (audio: any) => {
+            try {
+              const m = audio.url.match(/\/persona_narrations\/([^\\.\/]+)\./);
+              if (m && m[1]) {
+                await CloudinaryService.deleteAudio(`persona_narrations/${m[1]}`);
+              }
+            } catch {}
+          })
+        );
+        await TTSAudio.deleteMany({ persona: { $in: personaIds } });
+      } catch (cleanupErr) {
+        console.error("Failed to clean up TTS audio / voices during user delete:", cleanupErr);
+      }
+
+      // 3. Delete all data scoped to those workspaces (in parallel for speed)
+
       await Promise.all([
         Project.deleteMany({ workspace: { $in: workspaceIds } }),
         Test.deleteMany({ workspace: { $in: workspaceIds } }),

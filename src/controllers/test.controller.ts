@@ -8,6 +8,8 @@ import {
   getUserWorkspaceRole
 } from "../utils/permissions";
 import { checkPermission, trackUsage } from '../services/autumn.service';
+import { CloudinaryService } from '../services/cloudinary.service';
+import { deleteVoice } from '../services/elevenlabs.service';
 
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
@@ -548,6 +550,35 @@ export const deleteTest = async (req: Request, res: Response) => {
     const testRuns = await TestRun.find({ test: test._id });
     for (const testRun of testRuns) {
       await Artifact.deleteMany({ testRun: testRun._id });
+
+      // Delete cached TTS audio for this test run
+      try {
+        const TTSAudio = (await import('../models/ttsAudio.model')).default;
+        const audios = await TTSAudio.find({ testRun: testRun._id });
+        for (const audio of audios) {
+          try {
+            const m = audio.url.match(/\/persona_narrations\/([^\\.\/]+)\./);
+            if (m && m[1]) {
+              await CloudinaryService.deleteAudio(`persona_narrations/${m[1]}`);
+            }
+
+            try {
+              const personaDoc = await Persona.findById(audio.persona);
+              if (personaDoc?.elevenLabsVoiceId) {
+                await deleteVoice(personaDoc.elevenLabsVoiceId);
+              }
+            } catch (e) {
+              console.warn('Failed to delete ElevenLabs voice for persona', audio.persona?.toString());
+            }
+          } catch (err) {
+            console.error('Failed to delete Cloudinary TTS audio:', err);
+          }
+        }
+        await TTSAudio.deleteMany({ testRun: testRun._id });
+      } catch (audioErr) {
+        console.error('Failed to clean up TTS audio:', audioErr);
+      }
+
       await testRun.deleteOne();
       if (io) {
         io.emit('testRun:deleted', { _id: testRun._id, workspace: req.workspaceId });
@@ -992,10 +1023,36 @@ export const emptyTestTrash = async (req: Request, res: Response) => {
         const testRuns = await TestRun.find({ test: test._id });
         for (const testRun of testRuns) {
           await Artifact.deleteMany({ testRun: testRun._id });
-          await testRun.deleteOne();
-          if (io) {
-            io.emit('testRun:deleted', { _id: testRun._id, workspace: req.workspaceId });
+
+          // Delete cached TTS audio for this test run
+          try {
+            const TTSAudio = (await import('../models/ttsAudio.model')).default;
+            const audios = await TTSAudio.find({ testRun: testRun._id });
+            for (const audio of audios) {
+              try {
+                const m = audio.url.match(/\/persona_narrations\/([^\\.\/]+)\./);
+                if (m && m[1]) {
+                  await CloudinaryService.deleteAudio(`persona_narrations/${m[1]}`);
+                }
+
+                try {
+                  const personaDoc = await Persona.findById(audio.persona);
+                  if (personaDoc?.elevenLabsVoiceId) {
+                    await deleteVoice(personaDoc.elevenLabsVoiceId);
+                  }
+                } catch (e) {
+                  console.warn('Failed to delete ElevenLabs voice for persona', audio.persona?.toString());
+                }
+              } catch (err) {
+                console.error('Failed to delete Cloudinary TTS audio:', err);
+              }
+            }
+            await TTSAudio.deleteMany({ testRun: testRun._id });
+          } catch (audioErr) {
+            console.error('Failed to clean up TTS audio:', audioErr);
           }
+
+          await testRun.deleteOne();
         }
       }
       await test.deleteOne();
@@ -1010,6 +1067,20 @@ export const emptyTestTrash = async (req: Request, res: Response) => {
       io.emit('test:trashEmptied', { deletedCount, workspace: req.workspaceId });
     }
 
+    // Billing: refund deletedCount test slots back to balance (single aggregated entry)
+    if (deletedCount > 0) {
+      try {
+        await trackUsage({
+          workspaceId: req.workspaceId,
+          featureId: 'tests',
+          value: -deletedCount,
+          idempotencyKey: `emptytesttrash_${req.workspaceId}_${Date.now()}`,
+        });
+      } catch (refundErr) {
+        console.error('Autumn trackUsage error (empty test trash):', refundErr);
+      }
+    }
+ 
     res.json({ message: `${deletedCount} tests permanently deleted from trash`, deletedCount });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

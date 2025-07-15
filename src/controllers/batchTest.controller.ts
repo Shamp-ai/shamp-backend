@@ -3,6 +3,9 @@ import BatchTest from '../models/batchTest.model';
 import Project from '../models/project.model';
 import BatchPersona from '../models/batchPersona.model';
 import TestRun from '../models/testrun.model';
+import { CloudinaryService } from '../services/cloudinary.service';
+import { deleteVoice } from '../services/elevenlabs.service';
+import Persona from '../models/persona.model';
 import { 
   checkWorkspaceAccess,
   getWorkspaceProjects,
@@ -337,6 +340,30 @@ export const deleteBatchTest = async (req: Request, res: Response) => {
       const testRuns = await TestRun.find({ _id: { $in: batchTest.testRuns } });
       for (const testRun of testRuns) {
         await Artifact.deleteMany({ testRun: testRun._id });
+
+        // Delete cached TTS audio for this test run
+        try {
+          const TTSAudio = (await import('../models/ttsAudio.model')).default;
+          const audios = await TTSAudio.find({ testRun: testRun._id });
+          for (const audio of audios) {
+            try {
+              const m = audio.url.match(/\/persona_narrations\/([^\\.\/]+)\./);
+              if (m && m[1]) {
+                await CloudinaryService.deleteAudio(`persona_narrations/${m[1]}`);
+                try {
+                  const personaDoc = await Persona.findById(audio.persona);
+                  if (personaDoc?.elevenLabsVoiceId) await deleteVoice(personaDoc.elevenLabsVoiceId);
+                } catch {}
+              }
+            } catch (err) {
+              console.error('Failed to delete Cloudinary TTS audio:', err);
+            }
+          }
+          await TTSAudio.deleteMany({ testRun: testRun._id });
+        } catch (audioErr) {
+          console.error('Failed to clean up TTS audio:', audioErr);
+        }
+
         await testRun.deleteOne();
       }
     }
@@ -556,6 +583,30 @@ export const emptyBatchTestTrash = async (req: Request, res: Response) => {
         const testRuns = await TestRun.find({ _id: { $in: batchTest.testRuns } });
         for (const testRun of testRuns) {
           await Artifact.deleteMany({ testRun: testRun._id });
+
+          // Delete cached TTS audio for this test run
+          try {
+            const TTSAudio = (await import('../models/ttsAudio.model')).default;
+            const audios = await TTSAudio.find({ testRun: testRun._id });
+            for (const audio of audios) {
+              try {
+                const m = audio.url.match(/\/persona_narrations\/([^\\.\/]+)\./);
+                if (m && m[1]) {
+                  await CloudinaryService.deleteAudio(`persona_narrations/${m[1]}`);
+                  try {
+                    const personaDoc = await Persona.findById(audio.persona);
+                    if (personaDoc?.elevenLabsVoiceId) await deleteVoice(personaDoc.elevenLabsVoiceId);
+                  } catch {}
+                }
+              } catch (err) {
+                console.error('Failed to delete Cloudinary TTS audio:', err);
+              }
+            }
+            await TTSAudio.deleteMany({ testRun: testRun._id });
+          } catch (audioErr) {
+            console.error('Failed to clean up TTS audio:', audioErr);
+          }
+
           await testRun.deleteOne();
         }
       }
