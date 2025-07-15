@@ -1048,6 +1048,20 @@ export const emptyTestTrash = async (req: Request, res: Response) => {
       io.emit('test:trashEmptied', { deletedCount, workspace: req.workspaceId });
     }
 
+    // Billing: refund deletedCount test slots back to balance (single aggregated entry)
+    if (deletedCount > 0) {
+      try {
+        await trackUsage({
+          workspaceId: req.workspaceId,
+          featureId: 'tests',
+          value: -deletedCount,
+          idempotencyKey: `emptytesttrash_${req.workspaceId}_${Date.now()}`,
+        });
+      } catch (refundErr) {
+        console.error('Autumn trackUsage error (empty test trash):', refundErr);
+      }
+    }
+ 
     res.json({ message: `${deletedCount} tests permanently deleted from trash`, deletedCount });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

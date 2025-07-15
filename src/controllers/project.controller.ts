@@ -722,6 +722,20 @@ export const emptyProjectTrash = async (req: Request, res: Response) => {
       io.emit('project:trashEmptied', { deletedCount, workspace: req.workspaceId });
     }
 
+    // Billing: refund deletedCount project slots
+    if (deletedCount > 0) {
+      try {
+        await trackUsage({
+          workspaceId: req.workspaceId,
+          featureId: 'projects',
+          value: -deletedCount,
+          idempotencyKey: `emptyprojtrash_${req.workspaceId}_${Date.now()}`,
+        });
+      } catch (refundErr) {
+        console.error('Autumn trackUsage error (empty project trash):', refundErr);
+      }
+    }
+ 
     res.json({ message: `${deletedCount} projects permanently deleted from trash`, deletedCount });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
