@@ -55,7 +55,7 @@ function buildVoiceDescription(persona: any) {
  * voiceId we assume it is valid.  Otherwise we call the Voice Design endpoint
  * to generate one and persist it to the persona document.
  */
-export async function ensurePersonaVoice(personaId: string) {
+export async function ensurePersonaVoice(personaId: string, sampleText?: string) {
   const persona = await Persona.findById(personaId);
   if (!persona) throw new Error('Persona not found');
 
@@ -75,15 +75,37 @@ export async function ensurePersonaVoice(personaId: string) {
 
   const payload: any = {
     voice_description: voiceDescription,
+    ...(sampleText ? { text: sampleText } : { auto_generate_text: true }),
   };
 
-  // ElevenLabs Text-to-Voice design endpoint (see: https://elevenlabs.io/docs/api-reference/text-to-voice/design)
-  const { data } = await axios.post(`${BASE_URL}/text-to-voice/design`, payload, {
-    headers: headers(),
-  });
+  let voiceId: string | undefined;
+  try {
+    // ElevenLabs Text-to-Voice design endpoint (see: https://elevenlabs.io/docs/api-reference/text-to-voice/design)
+    const { data: designData } = await axios.post(`${BASE_URL}/text-to-voice/design`, payload, {
+      headers: headers(),
+    });
 
-  // Response: { previews:[{ generated_voice_id, audio_base_64, … }], text }
-  const voiceId = data?.previews?.[0]?.generated_voice_id || data?.generated_voice_id;
+    const generatedVoiceId = designData?.previews?.[0]?.generated_voice_id || designData?.generated_voice_id;
+
+    if (!generatedVoiceId) throw new Error('ElevenLabs did not return generated_voice_id');
+
+    // Second step: create a permanent voice from the preview so we can reuse it with TTS
+    const createPayload = {
+      voice_name: persona.name?.slice(0, 100) || 'Persona Voice',
+      voice_description: voiceDescription.padEnd(20, ' '), // must be at least 20 chars
+      generated_voice_id: generatedVoiceId,
+    };
+
+    const { data: createData } = await axios.post(`${BASE_URL}/text-to-voice`, createPayload, {
+      headers: headers(),
+    });
+
+    voiceId = createData?.voice_id;
+  } catch (err) {
+    console.error('ElevenLabs voice creation failed:', err);
+    throw err;
+  }
+
   if (!voiceId) throw new Error('ElevenLabs did not return voice_id');
 
   // Persist
@@ -142,6 +164,7 @@ export async function generateTTS({ text, voiceId, format = 'mp3', stability = 0
  * audio Buffer.  In the future we can add caching here.
  */
 export async function speakAsPersona({ personaId, text }: { personaId: string; text: string; }) {
-  const voiceId = await ensurePersonaVoice(personaId);
+  // Pass the narration text to ensurePersonaVoice so ElevenLabs can design the voice using a real sample
+  const voiceId = await ensurePersonaVoice(personaId, text);
   return await generateTTS({ text, voiceId });
 } 
