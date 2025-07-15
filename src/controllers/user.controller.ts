@@ -130,6 +130,17 @@ export const createUserAccount = async (req: Request, res: Response) => {
         verifyUrl: backendVerifyUrl,
       },
     });
+    // Notify admin about new signup
+    try {
+      await sendEmail({
+        to: 'kerebipreye@gmail.com',
+        subject: '🆕 New Shamp user signup',
+        text: `A new user ${firstName} ${lastName} has just signed up with the email: ${user.email}`,
+        html: `<p>A new user <strong>${firstName} ${lastName}</strong> has just signed up with the email: <strong>${user.email}</strong></p>`,
+      });
+    } catch (notifyErr) {
+      console.error('Failed to send admin notification for new signup:', notifyErr);
+    }
     return res.status(201).json({ user, token, checkoutUrl });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -456,7 +467,7 @@ export const acceptInvite = async (req: Request, res: Response) => {
         process.env.JWT_SECRET!,
         { expiresIn: '1d' }
       );
-      
+
       return res.status(200).json({ 
         user: existingUser, 
         token: jwtToken,
@@ -533,6 +544,18 @@ export const acceptInvite = async (req: Request, res: Response) => {
         process.env.JWT_SECRET!,
         { expiresIn: '1d' }
       );
+
+      // Notify admin about new user account created via invite
+      try {
+        await sendEmail({
+          to: 'kerebipreye@gmail.com',
+          subject: '🆕 New Shamp user signup (Invite)',
+          text: `A new user ${firstName} ${lastName} has created an account via invite with the email: ${user.email}`,
+          html: `<p>A new user <strong>${firstName} ${lastName}</strong> has created an account via invite with the email: <strong>${user.email}</strong></p>`,
+        });
+      } catch (notifyErr) {
+        console.error('Failed to send admin notification for new signup via invite:', notifyErr);
+      }
 
       return res.status(201).json({
         user,
@@ -684,6 +707,18 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
         }
 
         await user.save();
+
+        // Notify admin about new Google OAuth signup
+        try {
+          await sendEmail({
+            to: 'kerebipreye@gmail.com',
+            subject: '🆕 New Shamp user signup (Google)',
+            text: `A new user ${user.firstName} ${user.lastName} has signed up via Google OAuth with the email: ${user.email}`,
+            html: `<p>A new user <strong>${user.firstName} ${user.lastName}</strong> has signed up via Google OAuth with the email: <strong>${user.email}</strong></p>`,
+          });
+        } catch (notifyErr) {
+          console.error('Failed to send admin notification for new Google signup:', notifyErr);
+        }
       } catch (e) {
         console.warn('Failed to create workspace for Google user:', (e as Error).message);
       }
