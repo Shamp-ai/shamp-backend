@@ -2,6 +2,10 @@ import { Request, Response } from 'express';
 import { speakAsPersona } from '../services/elevenlabs.service';
 import TestRun from '../models/testrun.model';
 import { checkTestRunWorkspaceAccess } from '../utils/permissions';
+import TTSAudio from '../models/ttsAudio.model';
+import { CloudinaryService } from '../services/cloudinary.service';
+import crypto from 'crypto';
+import axios from 'axios';
 
 // Helper: extract narration text from browserUseOutput
 function extractNarration(output?: string): string | null {
@@ -36,10 +40,37 @@ export const generateRunNarration = async (req: Request, res: Response) => {
     const narrationText = extractNarration(run.browserUseOutput);
     if (!narrationText) return res.status(404).json({ error: 'Narration not found in test run output' });
 
-    // Generate / fetch TTS
-    const audioBuffer = await speakAsPersona({ personaId: (run.persona as any)._id.toString(), text: narrationText });
+    const personaId = (run.persona as any)._id.toString();
 
-    res.set({ 'Content-Type': 'audio/mpeg' });
+    // Build hash of narration text – ensures uniqueness if summary changes
+    const hash = crypto.createHash('sha1').update(narrationText).digest('hex');
+
+    // Try cache first
+    const existing = await TTSAudio.findOne({ testRun: id, persona: personaId, hash });
+    if (existing) {
+      try {
+        const { data } = await axios.get(existing.url, { responseType: 'arraybuffer' });
+        res.set({ 'Content-Type': 'audio/mpeg', 'X-Cache': 'HIT' });
+        return res.send(Buffer.from(data));
+      } catch (err) {
+        console.warn('Cached audio fetch failed, regenerating...', err);
+        // continue to regenerate
+      }
+    }
+
+    // Generate / fetch TTS
+    const audioBuffer = await speakAsPersona({ personaId, text: narrationText });
+
+    // Upload to Cloudinary for future cache usage
+    try {
+      const filename = `${personaId}-${id}-${Date.now()}`;
+      const url = await CloudinaryService.uploadAudioBuffer(audioBuffer, filename, 'mp3');
+      await TTSAudio.create({ testRun: id, persona: personaId, hash, url });
+    } catch (uploadErr) {
+      console.error('Failed to cache TTS audio:', uploadErr);
+    }
+
+    res.set({ 'Content-Type': 'audio/mpeg', 'X-Cache': 'MISS' });
     res.send(audioBuffer);
   } catch (err) {
     console.error('TTS generation error:', err);

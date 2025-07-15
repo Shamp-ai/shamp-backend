@@ -74,4 +74,33 @@ export class CloudinaryService {
       streamifier.createReadStream(buffer).pipe(uploadStream);
     });
   }
+
+  /**
+   * Upload an audio buffer (e.g. MP3 narration) to Cloudinary.
+   * Uses resource_type "video" which supports audio formats.
+   * @param buffer The audio buffer
+   * @param filename Desired public id (without extension)
+   * @param format File format, defaults to mp3
+   * @returns Secure URL of the uploaded audio
+   */
+  static uploadAudioBuffer(buffer: Buffer, filename: string, format: 'mp3' | 'wav' = 'mp3'): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const uploadStream = cloudinary.uploader.upload_stream(
+        {
+          resource_type: 'video', // Cloudinary treats audio as video resources
+          folder: 'persona_narrations',
+          public_id: filename,
+          format,
+        },
+        (error, result) => {
+          if (error) return reject(error);
+          if (!result || !result.secure_url) {
+            return reject(new Error('Cloudinary upload failed: No result or secure_url.'));
+          }
+          resolve(result.secure_url);
+        }
+      );
+      streamifier.createReadStream(buffer).pipe(uploadStream);
+    });
+  }
 } 
