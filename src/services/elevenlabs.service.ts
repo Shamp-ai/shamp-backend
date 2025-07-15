@@ -135,7 +135,7 @@ export interface TTSOptions {
  * Generate / stream TTS audio for the given text and ElevenLabs voice.
  * Returns a Buffer containing the audio.
  */
-export async function generateTTS({ text, voiceId, format = 'mp3', stability = 0.46, similarity_boost = 0.8, style = 0.35, modelId = 'eleven_v3', }: TTSOptions): Promise<Buffer> {
+export async function generateTTS({ text, voiceId, format = 'mp3', stability = 0.46, similarity_boost = 0.8, style = 0.35, modelId = 'eleven_multilingual_v2', }: TTSOptions): Promise<Buffer> {
   const url = `${BASE_URL}/text-to-speech/${voiceId}`;
   const body: any = {
     text,
