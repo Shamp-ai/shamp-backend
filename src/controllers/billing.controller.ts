@@ -38,7 +38,7 @@ export const attachProductCheckout = async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Forbidden: Only workspace admins can change billing plan' });
     }
 
-    const { productId } = req.body as { productId?: string };
+    const { productId, forceCheckout } = req.body as { productId?: string; forceCheckout?: boolean };
     if (!productId) {
       return res.status(400).json({ error: 'productId is required' });
     }
@@ -60,6 +60,7 @@ export const attachProductCheckout = async (req: Request, res: Response) => {
       customerName: workspace.name,
       customerEmail: userDoc.email,
       successUrl: finalSuccessUrl,
+      forceCheckout,
     });
 
     res.json(result);
