@@ -117,4 +117,47 @@ export const clearAllNotifications = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
+};
+
+// Mark a single notification as read
+export const markNotificationAsRead = async (req: Request, res: Response) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+
+    const { id } = req.params;
+    if (!id) {
+      return res.status(400).json({ error: 'Notification id required' });
+    }
+
+    const notif = await Notification.findById(id);
+    if (!notif) return res.status(404).json({ error: 'Notification not found' });
+
+    // Ensure the notification belongs to the requesting user
+    if (notif.user.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    // Verify the user has access to the notification's workspace
+    if (notif.workspace) {
+      const hasAccess = await checkWorkspaceAccess(req.user._id.toString(), notif.workspace.toString());
+      if (!hasAccess) return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    if (!notif.read) {
+      notif.read = true;
+      await notif.save();
+    }
+
+    // Emit socket event so other sessions can update in real-time
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('notification:read', { id: notif._id.toString(), workspace: notif.workspace?.toString() });
+    }
+
+    res.json(notif);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 }; 
