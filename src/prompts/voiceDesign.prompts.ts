@@ -29,6 +29,21 @@ export function buildVoiceDesignDescription(persona: PersonaLike): string {
     if (token) accent = `with a ${token} accent`;
   }
 
+  // Fallback: try to derive accent from the persona name, e.g. "Olivia (Australian)" or "Juan - Mexican"
+  if (!accent && persona.name) {
+    // Look for parentheses first: "Name (Accent)"
+    const parenMatch = persona.name.match(/\(([^)]+)\)/);
+    let tokenFromName: string | undefined;
+    if (parenMatch && parenMatch[1]) {
+      tokenFromName = parenMatch[1].trim();
+    } else {
+      // Otherwise take the last segment after common separators
+      const parts = persona.name.split(/[,-]/);
+      if (parts.length > 1) tokenFromName = parts.pop()?.trim();
+    }
+    if (tokenFromName) accent = `with a ${tokenFromName} accent`;
+  }
+
   // Traits / personality
   let traitSentence = '';
   if (persona.traits) {
@@ -47,5 +62,6 @@ export function buildVoiceDesignDescription(persona: PersonaLike): string {
     return `${descriptionSentence}. ${persona.description}`;
   }
 
-  return descriptionSentence;
+  // Cap length to 1000 characters (ElevenLabs limit)
+  return descriptionSentence.slice(0, 1000);
 } 
