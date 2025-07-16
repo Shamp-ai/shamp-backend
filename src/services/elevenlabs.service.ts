@@ -56,7 +56,7 @@ function buildVoiceDescription(persona: any) {
  * voiceId we assume it is valid.  Otherwise we call the Voice Design endpoint
  * to generate one and persist it to the persona document.
  */
-export async function ensurePersonaVoice(personaId: string, sampleText?: string) {
+export async function ensurePersonaVoice(personaId: string) {
   const persona = await Persona.findById(personaId);
   if (!persona) throw new Error('Persona not found');
 
@@ -76,7 +76,7 @@ export async function ensurePersonaVoice(personaId: string, sampleText?: string)
 
   const payload: any = {
     voice_description: voiceDescription,
-    ...(sampleText ? { text: sampleText } : { auto_generate_text: true }),
+    auto_generate_text: true, // rely on ElevenLabs to generate sample text
   };
 
   let voiceId: string | undefined;
@@ -166,7 +166,7 @@ export async function generateTTS({ text, voiceId, format = 'mp3', stability = 0
  */
 export async function speakAsPersona({ personaId, text }: { personaId: string; text: string; }) {
   // Pass the narration text to ensurePersonaVoice so ElevenLabs can design the voice using a real sample
-  const voiceId = await ensurePersonaVoice(personaId, text);
+  const voiceId = await ensurePersonaVoice(personaId);
   return await generateTTS({ text, voiceId });
 }
 
