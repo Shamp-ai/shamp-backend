@@ -26,23 +26,28 @@ export async function attachProduct({
   customerName,
   customerEmail,
   successUrl,
+  forceCheckout = false,
 }: {
   workspaceId: string;
   productId: string;
   customerName: string;
   customerEmail: string;
   successUrl?: string;
+  forceCheckout?: boolean;
 }) {
   try {
     const payload: any = {
       customer_id: workspaceId,
       product_id: productId,
-      force_checkout: true,
       customer_data: {
         name: customerName,
         email: customerEmail,
       },
     };
+
+    if (forceCheckout) {
+      payload.force_checkout = true;
+    }
 
     // Only include success_url when explicitly supplied by caller
     if (successUrl) {

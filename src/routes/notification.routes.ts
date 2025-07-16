@@ -3,7 +3,8 @@ import { requireAuth, requireWorkspaceAuth } from '../middleware/auth';
 import { 
   getNotifications, 
   markAllNotificationsAsRead, 
-  clearAllNotifications 
+  clearAllNotifications,
+  markNotificationAsRead
 } from '../controllers/notification.controller';
 
 const router = Router();
@@ -14,6 +15,9 @@ router.get('/', requireAuth, getNotifications);
 
 // PUT /api/notifications/mark-all-read - Mark all notifications as read for workspace (requires workspace context)
 router.put('/mark-all-read', requireAuth, markAllNotificationsAsRead);
+
+// PUT /api/notifications/:id/read - mark a single notification as read
+router.put('/:id/read', requireAuth, markNotificationAsRead);
 
 // DELETE /api/notifications/clear-all - Clear (delete) all notifications for workspace (requires workspace context)
 router.delete('/clear-all', requireAuth, clearAllNotifications);
