@@ -404,3 +404,12 @@ export const getPersonasCount = async (req: Request, res: Response) => {
     res.status(500).json({ error: (err as Error).message });
   }
 };    
+
+export const cancelPersonaCreation = async (req: Request, res: Response) => {
+  // This essentially performs the same work as deletePersona but is given a dedicated
+  // semantic name so the client can explicitly call it when a streamed / progressive
+  // persona-generation flow needs to be aborted.
+  // We purposely keep the implementation separate to make future behavioural changes
+  // (e.g. partial clean-up, different billing refund logic) easier.
+  return deletePersona(req, res);
+}; 

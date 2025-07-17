@@ -6,6 +6,7 @@ import {
   getPersona,
   updatePersona,
   deletePersona,
+  cancelPersonaCreation,
   uploadPersonaDocument,
   getPersonasCount
 } from "../controllers/persona.controller";
@@ -28,5 +29,7 @@ router.get("/:id", requireWorkspaceAuth, getPersona);
 router.patch("/:id", requireWorkspaceAuth, updatePersona);
 // Delete a persona (requires workspace context)
 router.delete("/:id", requireWorkspaceAuth, deletePersona);
+// Stop/cancel an in-progress persona creation (requires workspace context)
+router.post("/:id/stop", requireWorkspaceAuth, cancelPersonaCreation);
 
 export default router; 

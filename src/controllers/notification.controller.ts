@@ -117,7 +117,7 @@ export const clearAllNotifications = async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
-};
+}; 
 
 // Mark a single notification as read
 export const markNotificationAsRead = async (req: Request, res: Response) => {
