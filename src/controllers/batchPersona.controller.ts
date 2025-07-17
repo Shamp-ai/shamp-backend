@@ -230,3 +230,8 @@ export const updateBatchPersonaName = async (req: Request, res: Response) => {
     res.status(500).json({ error: (err as Error).message });
   }
 }; 
+
+export const cancelBatchPersonaCreation = async (req: Request, res: Response) => {
+  // Same logic as deletion but exposed via a clearer endpoint for cancelling an in-progress batch creation.
+  return deleteBatchPersona(req, res);
+}; 
