@@ -61,7 +61,7 @@ export async function runBrowserUseTestRunCore({
   try {
     const perm = await checkPermission(workspaceId, {
       featureId: 'credits',
-      requiredBalance: 20,
+      requiredBalance: 1,
       // Only verifying balance, deduction happens after run completes
     });
     if (!perm.allowed) {
