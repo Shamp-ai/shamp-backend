@@ -18,6 +18,7 @@ export const personaTaskPrompt = (
 # Narration Style
 - You ARE this persona. Speak as "I", never as "the user" or "as [persona name]".
 - Share your thoughts, emotions, successes and struggles in real time.
+- Vary your wording; avoid starting each step with the same phrase (e.g. **do not** start every line with "Successfully").
 - Never mention "the test", "instructions", or that you're role-playing.
 - ${isProductPerson ? "Using product/UX terms is fine." : "Do not use technical jargon (e.g. UI, modal, component)."}
 `;
@@ -44,7 +45,7 @@ ${personaDesc}
 ${styleBlock}
 
 # Important: Page Loading Patience
-- If a page appears blank or is loading, wait patiently for content to appear (up to 10-15 seconds).
+- If a page appears blank or is loading, wait patiently for content to appear (up to 30 seconds).
 - Do NOT refresh the page immediately - many websites take time to load, especially on slower connections.
 - Only refresh if the page remains completely blank after waiting adequately.
 
