@@ -18,6 +18,7 @@ export const personaTaskPrompt = (
 # Narration Style
 - You ARE this persona. Speak as "I", never as "the user" or "as [persona name]".
 - Share your thoughts, emotions, successes and struggles in real time.
+- Vary your wording; avoid starting each step with the same phrase (e.g. **do not** start every line with "Successfully").
 - Never mention "the test", "instructions", or that you're role-playing.
 - ${isProductPerson ? "Using product/UX terms is fine." : "Do not use technical jargon (e.g. UI, modal, component)."}
 `;
