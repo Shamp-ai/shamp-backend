@@ -76,7 +76,7 @@ app.use(requireCsrf);
 // 1. Auth-related routes: protect against brute-force
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5,                 // 5 attempts per IP
+  max: 10,                 // 10 attempts per IP
   standardHeaders: true,
   legacyHeaders: false,
 });
