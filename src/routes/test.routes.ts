@@ -1,6 +1,21 @@
 import { Router } from "express";
 import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash, restoreTestFromTrash, duplicateTest, getTestAnalysisHistory, getTestsCount, searchTests, getTestRunsForTest, getTrashedTests, emptyTestTrash } from "../controllers/test.controller";
 import { requireWorkspaceAuth } from "../middleware/auth";
+import { validateBody } from "../middleware/validate";
+import { z } from "zod";
+
+const objectIdRegex = /^[a-f\d]{24}$/i;
+
+const testSchema = z.object({
+  name: z.string().min(1),
+  description: z.string().min(1),
+  project: z.string().regex(objectIdRegex, 'Invalid project id'),
+  persona: z.string().regex(objectIdRegex, 'Invalid persona id'),
+  browserViewportWidth: z.number().int().positive().optional(),
+  browserViewportHeight: z.number().int().positive().optional(),
+});
+
+const testUpdateSchema = testSchema.partial();
 
 const router = Router();
 
@@ -8,10 +23,10 @@ const router = Router();
 router.get("/count", requireWorkspaceAuth, getTestsCount);
 
 // Create a new test (requires workspace context)
-router.post("/", requireWorkspaceAuth, createTest);
+router.post("/", requireWorkspaceAuth, validateBody(testSchema), createTest);
 
 // Update a test (requires workspace context)
-router.patch("/:id", requireWorkspaceAuth, updateTest);
+router.patch("/:id", requireWorkspaceAuth, validateBody(testUpdateSchema), updateTest);
 
 // Get all tests (requires workspace context)
 router.get("/", requireWorkspaceAuth, getTests);
