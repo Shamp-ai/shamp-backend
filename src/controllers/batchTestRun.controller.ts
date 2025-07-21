@@ -5,7 +5,6 @@ import TestRun from '../models/testrun.model';
 import { pauseBrowserUseTask, resumeBrowserUseTask, stopBrowserUseTask } from '../services/browseruse.service';
 import { analyzeBatchTestOutputs as analyzeBatchTestOutputsService } from '../services/analysis.service';
 import { checkWorkspaceAccess } from '../utils/permissions';
-import { checkPermission } from '../services/autumn.service';
 import { handleUnexpectedError } from '../utils/errors';
 
 export const startBatchTestRuns = async (req: Request, res: Response) => {
