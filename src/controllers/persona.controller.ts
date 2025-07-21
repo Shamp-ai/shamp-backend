@@ -5,6 +5,7 @@ import { DicebearService } from '../services/dicebear.service';
 import { CloudinaryService } from '../services/cloudinary.service';
 import { capitalizeName } from "../utils/validation";
 import { checkPermission, trackUsage } from '../services/autumn.service';
+import { handleUnexpectedError } from '../utils/errors';
 import { 
   checkWorkspaceAccess,
   getWorkspacePersonas
@@ -91,7 +92,7 @@ export const createPersona = async (req: Request, res: Response) => {
 
     res.status(201).json(persona);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to create persona');
   }
 };
 
@@ -110,7 +111,7 @@ export const getPersonas = async (req: Request, res: Response) => {
     
     res.json(sortedPersonas);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to fetch personas');
   }
 };
 
@@ -138,7 +139,7 @@ export const getPersona = async (req: Request, res: Response) => {
     
     res.json(persona);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to fetch persona');
   }
 };
 
@@ -229,7 +230,7 @@ export const updatePersona = async (req: Request, res: Response) => {
     }
     res.json(persona);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to update persona');
   }
 };
 
@@ -307,7 +308,7 @@ export const deletePersona = async (req: Request, res: Response) => {
 
     res.json({ message: "Persona deleted" });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to delete persona');
   }
 };
 
@@ -384,7 +385,7 @@ export const uploadPersonaDocument = async (req: Request, res: Response) => {
 
     res.status(201).json({ created: createdPersonas, errors });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to upload persona document');
   }
 }; 
 
@@ -401,7 +402,7 @@ export const getPersonasCount = async (req: Request, res: Response) => {
     
     res.json({ count });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get personas count');
   }
 };    
 

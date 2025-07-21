@@ -8,6 +8,7 @@ import { addMemory, searchMemories, addChatMessage, getChatHistory as getChatHis
 import OpenAI from 'openai';
 import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask, getBrowserUseTaskMedia, getBrowserUseTaskScreenshots, deleteBrowserProfileForUser } from "../services/browseruse.service";
 import { checkPermission, trackUsage } from '../services/autumn.service';
+import { handleUnexpectedError } from '../utils/errors';
 import { personaTaskPrompt, overrideSystemMessagePrompt } from '../prompts/testrun.prompts';
 import { chatAgentPrompt } from '../prompts/chat.prompts';
 import { decrypt } from '../utils/crypto';
@@ -246,7 +247,7 @@ export const startTestRun = async (req: Request, res: Response) => {
     
     return res.status(201).json({ testRun: testRunPayload, message: 'Test started. Results will be available when the task is finished.' });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to start test run');
   }
 };
 
@@ -695,7 +696,7 @@ export const chatWithAgent = async (req: Request, res: Response) => {
     }
     res.json({ answer: agentResponse });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to chat with agent');
   }
 };
 
@@ -752,7 +753,7 @@ export const moveTestRunToTrash = async (req: Request, res: Response) => {
     }
     res.json({ message: "Test run moved to trash", testRun });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to move test run to trash');
   }
 };
 
@@ -805,7 +806,7 @@ export const getTestRun = async (req: Request, res: Response) => {
         : String(testRun.test as any),
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get test run');
   }
 };
 
@@ -853,7 +854,7 @@ export const stopTestRun = async (req: Request, res: Response) => {
       browserUseStatus: testRun.browserUseStatus,
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to stop test run');
   }
 };
 
@@ -898,7 +899,7 @@ export const pauseTestRun = async (req: Request, res: Response) => {
       browserUseStatus: testRun.browserUseStatus,
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to pause test run');
   }
 };
 
@@ -943,7 +944,7 @@ export const resumeTestRun = async (req: Request, res: Response) => {
       browserUseStatus: testRun.browserUseStatus,
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to resume test run');
   }
 };
 
@@ -985,7 +986,7 @@ export const getChatHistory = async (req: Request, res: Response) => {
     });
     res.json(messages);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get chat history');
   }
 };
 
@@ -1004,7 +1005,7 @@ export const getSuccessfulTestRunsCount = async (req: Request, res: Response) =>
     
     res.json({ count });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get successful test runs count');
   }
 };
 
@@ -1023,7 +1024,7 @@ export const getFailedTestRunsCount = async (req: Request, res: Response) => {
     
     res.json({ count });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get failed test runs count');
   }
 };
 
@@ -1045,7 +1046,7 @@ export const getTestRunsCounts = async (req: Request, res: Response) => {
       total: successfulCount + failedCount,
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get test runs counts');
   }
 };
 
@@ -1104,7 +1105,7 @@ export const getTestRunMedia = async (req: Request, res: Response) => {
 
     res.json(mediaArr);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get test run media');
   }
 };
 
@@ -1137,7 +1138,7 @@ export const restoreTestRunFromTrash = async (req: Request, res: Response) => {
     }
     res.json({ message: "Test run restored from trash", testRun });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to restore test run from trash');
   }
 };
 
@@ -1180,7 +1181,7 @@ export const getTestRuns = async (req: Request, res: Response) => {
 
     res.json(result);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get test runs');
   }
 };
 
@@ -1228,7 +1229,7 @@ export const getTrashedTestRuns = async (req: Request, res: Response) => {
 
     res.json(result);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get trashed test runs');
   }
 };
 
@@ -1304,7 +1305,7 @@ export const emptyTestRunTrash = async (req: Request, res: Response) => {
 
     res.json({ message: `${deletedCount} test runs permanently deleted from trash`, deletedCount });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to empty test run trash');
   }
 };
 
@@ -1449,6 +1450,6 @@ export const deleteTestRun = async (req: Request, res: Response) => {
     }
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to delete test run');
   }
 };

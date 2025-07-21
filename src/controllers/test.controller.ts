@@ -8,6 +8,7 @@ import {
   getUserWorkspaceRole
 } from "../utils/permissions";
 import { checkPermission, trackUsage } from '../services/autumn.service';
+import { handleUnexpectedError } from '../utils/errors';
 import { CloudinaryService } from '../services/cloudinary.service';
 import { deleteVoice } from '../services/elevenlabs.service';
 
@@ -111,7 +112,7 @@ export const createTest = async (req: Request, res: Response) => {
       console.error('Autumn trackUsage error (create test):', usageErr);
     }
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to create test');
   }
 };
 
@@ -193,7 +194,7 @@ export const updateTest = async (req: Request, res: Response) => {
     }
     res.json(test);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to update test');
   }
 };
 
@@ -287,7 +288,7 @@ export const getTests = async (req: Request, res: Response) => {
 
     res.json({ total, page: pageNum, limit: lim, data: paged });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get tests');
   }
 };
 
@@ -355,7 +356,7 @@ export const getTest = async (req: Request, res: Response) => {
 
     res.json(response);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get test');
   }
 };
 
@@ -395,7 +396,7 @@ export const moveTestToTrash = async (req: Request, res: Response) => {
     }
     res.json({ message: "Test moved to trash", test });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to move test to trash');
   }
 };
 
@@ -433,7 +434,7 @@ export const restoreTestFromTrash = async (req: Request, res: Response) => {
     if (io) io.emit('test:restored', { _id: test._id, test: test.toObject(), workspace: req.workspaceId });
     res.json({ message: "Test restored", test });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to restore test from trash');
   }
 };
 
@@ -511,7 +512,7 @@ export const duplicateTest = async (req: Request, res: Response) => {
       console.error('Autumn trackUsage error (duplicate test):', usageErr);
     }
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to duplicate test');
   }
 };
 
@@ -605,7 +606,7 @@ export const deleteTest = async (req: Request, res: Response) => {
 
     res.json({ message: "Test deleted" });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to delete test');
   }
 };
 
@@ -634,7 +635,7 @@ export const getTestAnalysisHistory = async (req: Request, res: Response) => {
     const analysisHistory = Array.isArray(test.analysis) ? test.analysis : [];
     res.json(analysisHistory);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get test analysis history');
   }
 };
 
@@ -659,7 +660,7 @@ export const getTestsCount = async (req: Request, res: Response) => {
     
     res.json({ count });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get tests count');
   }
 };
 
@@ -852,7 +853,7 @@ export const searchTests = async (req: Request, res: Response) => {
 
     res.json({ total, page: pageNum, limit: lim, data: resp });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to search tests');
   }
 }
 
@@ -903,7 +904,7 @@ export const getTestRunsForTest = async (req: Request, res: Response) => {
     });
     res.json(result);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get test runs for test');
   }
 };
 
@@ -977,7 +978,7 @@ export const getTrashedTests = async (req: Request, res: Response) => {
 
     res.json(detailedTests);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get trashed tests');
   }
 };
 
@@ -1083,7 +1084,7 @@ export const emptyTestTrash = async (req: Request, res: Response) => {
  
     res.json({ message: `${deletedCount} tests permanently deleted from trash`, deletedCount });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to empty test trash');
   }
 };
 
