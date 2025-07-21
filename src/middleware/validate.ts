@@ -1,7 +1,7 @@
-import { AnyZodObject, ZodError } from 'zod';
+import { ZodType, ZodError } from 'zod';
 import { Request, Response, NextFunction } from 'express';
 
-export const validateBody = (schema: AnyZodObject) =>
+export const validateBody = (schema: ZodType<any>) =>
   (req: Request, res: Response, next: NextFunction) => {
     try {
       req.body = schema.parse(req.body);

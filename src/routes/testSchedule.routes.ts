@@ -16,6 +16,27 @@ import {
   emptyTestScheduleTrash
 } from '../controllers/testSchedule.controller';
 import { requireWorkspaceAuth } from '../middleware/auth';
+import { validateBody } from '../middleware/validate';
+import { z } from 'zod';
+
+const objectIdRegex = /^[a-f\d]{24}$/i;
+
+const oneOffScheduleSchema = z.object({
+  testId: z.string().regex(objectIdRegex),
+  personaId: z.string().regex(objectIdRegex),
+  scheduledFor: z.string().datetime(),
+});
+
+const recurringSchema = z.object({
+  testId: z.string().regex(objectIdRegex),
+  personaId: z.string().regex(objectIdRegex),
+  recurrenceRule: z.string().min(1),
+});
+
+const recurringUpdateSchema = z.object({
+  recurrenceRule: z.string().min(1).optional(),
+  active: z.boolean().optional(),
+});
 
 const router = express.Router();
 
@@ -29,13 +50,13 @@ router.get('/trashed', requireWorkspaceAuth, getTrashedSchedules);
 router.delete('/trash/empty', requireWorkspaceAuth, emptyTestScheduleTrash);
 
 // One-off scheduled test runs (require workspace context)
-router.post('/schedule', requireWorkspaceAuth, scheduleTestRun);
-router.patch('/schedule/:id', requireWorkspaceAuth, updateScheduledTestRun);
+router.post('/schedule', requireWorkspaceAuth, validateBody(oneOffScheduleSchema), scheduleTestRun);
+router.patch('/schedule/:id', requireWorkspaceAuth, validateBody(oneOffScheduleSchema.partial(),), updateScheduledTestRun);
 router.delete('/schedule/:id', requireWorkspaceAuth, deleteScheduledTestRun);
 
 // Recurring schedules (require workspace context)
-router.post('/recurring', requireWorkspaceAuth, createRecurringSchedule);
-router.patch('/recurring/:id', requireWorkspaceAuth, updateRecurringSchedule);
+router.post('/recurring', requireWorkspaceAuth, validateBody(recurringSchema), createRecurringSchedule);
+router.patch('/recurring/:id', requireWorkspaceAuth, validateBody(recurringUpdateSchema), updateRecurringSchedule);
 router.delete('/recurring/:id', requireWorkspaceAuth, deleteRecurringSchedule);
 router.get('/recurring', requireWorkspaceAuth, getRecurringSchedules);
 

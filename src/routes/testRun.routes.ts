@@ -19,6 +19,20 @@ import {
   emptyTestRunTrash
 } from '../controllers/testrun.controller';
 import { requireWorkspaceAuth } from '../middleware/auth';
+import { validateBody } from '../middleware/validate';
+import { z } from 'zod';
+
+const objectIdRegex = /^[a-f\d]{24}$/i;
+
+const startRunSchema = z.object({
+  testId: z.string().regex(objectIdRegex, 'Invalid test id'),
+});
+
+const chatSchema = z.object({
+  message: z.string().min(1),
+  testId: z.string().regex(objectIdRegex, 'Invalid test id').optional(),
+  testRunId: z.string().regex(objectIdRegex, 'Invalid testRun id').optional(),
+}).refine(data => data.testId || data.testRunId, { message: 'testId or testRunId is required', path: ['testId'] });
 
 const router = express.Router();
 
@@ -39,9 +53,9 @@ router.get('/trashed', requireWorkspaceAuth, getTrashedTestRuns);
 router.delete('/trash/empty', requireWorkspaceAuth, emptyTestRunTrash);
 
 // Start a test run (requires workspace context)
-router.post('/start', requireWorkspaceAuth, startTestRun);
+router.post('/start', requireWorkspaceAuth, validateBody(startRunSchema), startTestRun);
 // Chat with agent about a test run (requires workspace context)
-router.post('/chat', requireWorkspaceAuth, chatWithAgent);
+router.post('/chat', requireWorkspaceAuth, validateBody(chatSchema), chatWithAgent);
 // Cancel a running test run (requires workspace context)
 router.patch('/:id/stop', requireWorkspaceAuth, stopTestRun);
 router.patch('/:id/pause', requireWorkspaceAuth, pauseTestRun);
