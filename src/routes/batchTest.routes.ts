@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { createBatchTest } from '../controllers/batchTest.controller';
 import { requireAuth, requireWorkspaceAuth } from '../middleware/auth';
+import { validateBody } from '../middleware/validate';
+import { z } from 'zod';
 import {
   getAllBatchTests,
   getBatchTestById,
@@ -17,8 +19,21 @@ import {
 
 const router = Router();
 
+const objectIdRegex = /^[a-f\d]{24}$/i;
+
+const createBatchTestSchema = z.object({
+  project: z.string().regex(objectIdRegex),
+  batchPersona: z.string().regex(objectIdRegex),
+  test: z.string().regex(objectIdRegex),
+});
+
+const updateBatchTestSchema = z.object({
+  batchPersona: z.string().regex(objectIdRegex).optional(),
+  test: z.string().regex(objectIdRegex).optional(),
+});
+
 // POST /api/batchtests (requires workspace context)
-router.post('/', requireWorkspaceAuth, createBatchTest);
+router.post('/', requireWorkspaceAuth, validateBody(createBatchTestSchema), createBatchTest);
 
 // GET all batch tests (requires workspace context)
 router.get('/', requireWorkspaceAuth, getAllBatchTests);
@@ -33,7 +48,7 @@ router.delete('/trash/empty', requireWorkspaceAuth, emptyBatchTestTrash);
 router.get('/:id', requireWorkspaceAuth, getBatchTestById);
 
 // PARTIAL UPDATE batch test (requires workspace context)
-router.patch('/:id', requireWorkspaceAuth, updateBatchTest);
+router.patch('/:id', requireWorkspaceAuth, validateBody(updateBatchTestSchema), updateBatchTest);
 
 // MOVE batch test to trash (requires workspace context)
 router.post('/:id/trash', requireWorkspaceAuth, moveBatchTestToTrash);
