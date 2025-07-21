@@ -14,7 +14,7 @@ import {
   emptyProjectTrash,
 } from "../controllers/project.controller";
 import { requireWorkspaceAuth } from "../middleware/auth";
-import { validateBody } from "../middleware/validate";
+import { validateBody, validateParams } from "../middleware/validate";
 import { z } from "zod";
 
 const projectSchema = z.object({
@@ -26,6 +26,10 @@ const projectSchema = z.object({
 });
 
 const projectUpdateSchema = projectSchema.partial();
+
+const objectIdRegex = /^[a-f\d]{24}$/i;
+const idParamSchema = z.object({ id: z.string().regex(objectIdRegex, 'Invalid id') });
+const projectIdParamSchema = z.object({ projectId: z.string().regex(objectIdRegex, 'Invalid project id') });
 
 const router = Router();
 
@@ -42,18 +46,18 @@ router.post("/", requireWorkspaceAuth, validateBody(projectSchema), createProjec
 // Get all projects (requires workspace context)
 router.get("/", requireWorkspaceAuth, getProjects);
 // Get a single project by ID (requires workspace context)
-router.get("/:id", requireWorkspaceAuth, getProject);
+router.get("/:id", requireWorkspaceAuth, validateParams(idParamSchema), getProject);
 // Get all tests for a project (requires workspace context)
-router.get("/:projectId/tests", requireWorkspaceAuth, getProjectTests);
+router.get("/:projectId/tests", requireWorkspaceAuth, validateParams(projectIdParamSchema), getProjectTests);
 // Get all testruns for a project (requires workspace context)
-router.get("/:projectId/testruns", requireWorkspaceAuth, getProjectTestruns);
+router.get("/:projectId/testruns", requireWorkspaceAuth, validateParams(projectIdParamSchema), getProjectTestruns);
 // Update a project (requires workspace context)
-router.patch("/:id", requireWorkspaceAuth, validateBody(projectUpdateSchema), updateProject);
+router.patch("/:id", requireWorkspaceAuth, validateParams(idParamSchema), validateBody(projectUpdateSchema), updateProject);
 // Move a project to trash (requires workspace context)
-router.patch("/:id/trash", requireWorkspaceAuth, moveProjectToTrash);
+router.patch("/:id/trash", requireWorkspaceAuth, validateParams(idParamSchema), moveProjectToTrash);
 // Restore a trashed project (requires workspace context)
-router.patch("/:id/restore", requireWorkspaceAuth, restoreProjectFromTrash);
+router.patch("/:id/restore", requireWorkspaceAuth, validateParams(idParamSchema), restoreProjectFromTrash);
 // Delete a project (requires workspace context)
-router.delete("/:id", requireWorkspaceAuth, deleteProject);
+router.delete("/:id", requireWorkspaceAuth, validateParams(idParamSchema), deleteProject);
 
 export default router; 

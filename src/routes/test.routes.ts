@@ -1,10 +1,11 @@
 import { Router } from "express";
 import { createTest, updateTest, getTests, getTest, deleteTest, moveTestToTrash, restoreTestFromTrash, duplicateTest, getTestAnalysisHistory, getTestsCount, searchTests, getTestRunsForTest, getTrashedTests, emptyTestTrash } from "../controllers/test.controller";
 import { requireWorkspaceAuth } from "../middleware/auth";
-import { validateBody } from "../middleware/validate";
+import { validateBody, validateParams } from "../middleware/validate";
 import { z } from "zod";
 
 const objectIdRegex = /^[a-f\d]{24}$/i;
+const idParamSchema = z.object({ id: z.string().regex(objectIdRegex, 'Invalid id') });
 
 const testSchema = z.object({
   name: z.string().min(1),
@@ -41,24 +42,24 @@ router.delete("/trash/empty", requireWorkspaceAuth, emptyTestTrash);
 router.get("/search", requireWorkspaceAuth, searchTests);
 
 // Get a single test by ID (requires workspace context)
-router.get("/:id", requireWorkspaceAuth, getTest);
+router.get("/:id", requireWorkspaceAuth, validateParams(idParamSchema), getTest);
 
 // Delete a test (requires workspace context)
-router.delete("/:id", requireWorkspaceAuth, deleteTest);
+router.delete("/:id", requireWorkspaceAuth, validateParams(idParamSchema), deleteTest);
 
 // Move a test to trash (requires workspace context)
-router.patch("/:id/trash", requireWorkspaceAuth, moveTestToTrash);
+router.patch("/:id/trash", requireWorkspaceAuth, validateParams(idParamSchema), moveTestToTrash);
 
 // Restore a trashed test (requires workspace context)
-router.patch("/:id/restore", requireWorkspaceAuth, restoreTestFromTrash);
+router.patch("/:id/restore", requireWorkspaceAuth, validateParams(idParamSchema), restoreTestFromTrash);
 
 // Duplicate a test (requires workspace context)
-router.post("/:id/duplicate", requireWorkspaceAuth, duplicateTest);
+router.post("/:id/duplicate", requireWorkspaceAuth, validateParams(idParamSchema), duplicateTest);
 
 // Get full analysis history for a test (requires workspace context)
-router.get("/:id/analysis-history", requireWorkspaceAuth, getTestAnalysisHistory);
+router.get("/:id/analysis-history", requireWorkspaceAuth, validateParams(idParamSchema), getTestAnalysisHistory);
 
 // Get all testruns for a test (requires workspace context)
-router.get('/:id/testruns', requireWorkspaceAuth, getTestRunsForTest);
+router.get('/:id/testruns', requireWorkspaceAuth, validateParams(idParamSchema), getTestRunsForTest);
 
 export default router; 

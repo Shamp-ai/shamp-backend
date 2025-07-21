@@ -23,7 +23,7 @@ import {
   actualDeleteUser,
 } from "../controllers/user.controller";
 import { requireAuth, requireWorkspaceAuth } from "../middleware/auth";
-import { validateBody } from "../middleware/validate";
+import { validateBody, validateParams } from "../middleware/validate";
 import { z } from "zod";
 
 const emailSchema = z.string().email();
@@ -47,6 +47,8 @@ const resetRequestSchema = z.object({ email: emailSchema });
 const resetSchema = z.object({ token: z.string().min(1), newPassword: passwordSchema });
 
 const router = Router();
+const objectIdRegex = /^[a-f\d]{24}$/i;
+const idParamSchema = z.object({ id: z.string().regex(objectIdRegex, 'Invalid id') });
 
 // Signup route
 router.post("/create-account", validateBody(signupSchema), createUserAccount);
@@ -76,8 +78,8 @@ router.post("/change-password", requireAuth, validateBody(changePasswordSchema),
 router.delete("/actual-delete", requireAuth, actualDeleteUser);
 
 // Generic user routes
-router.put("/:id", requireAuth, updateUser);
-router.delete("/:id", requireWorkspaceAuth, deleteUser); // Requires workspace context
+router.put("/:id", requireAuth, validateParams(idParamSchema), updateUser);
+router.delete("/:id", requireWorkspaceAuth, validateParams(idParamSchema), deleteUser); // Requires workspace context
 router.post("/invite", requireWorkspaceAuth, validateBody(inviteSchema), inviteUser); // Now requires workspace context
 router.post("/accept-invite", acceptInvite);
 router.post("/join-workspace", requireAuth, joinWorkspaceViaInvite); // For existing users to join workspaces
