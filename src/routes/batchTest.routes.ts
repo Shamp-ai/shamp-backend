@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { createBatchTest } from '../controllers/batchTest.controller';
 import { requireAuth, requireWorkspaceAuth } from '../middleware/auth';
-import { validateBody } from '../middleware/validate';
+import { validateBody, validateParams } from '../middleware/validate';
 import { z } from 'zod';
 import {
   getAllBatchTests,
@@ -32,6 +32,8 @@ const updateBatchTestSchema = z.object({
   test: z.string().regex(objectIdRegex).optional(),
 });
 
+const idParamSchema = z.object({ id: z.string().regex(objectIdRegex, 'Invalid id') });
+
 // POST /api/batchtests (requires workspace context)
 router.post('/', requireWorkspaceAuth, validateBody(createBatchTestSchema), createBatchTest);
 
@@ -45,27 +47,27 @@ router.get('/trashed', requireWorkspaceAuth, getTrashedBatchTests);
 router.delete('/trash/empty', requireWorkspaceAuth, emptyBatchTestTrash);
 
 // GET batch test by id (requires workspace context)
-router.get('/:id', requireWorkspaceAuth, getBatchTestById);
+router.get('/:id', requireWorkspaceAuth, validateParams(idParamSchema), getBatchTestById);
 
 // PARTIAL UPDATE batch test (requires workspace context)
-router.patch('/:id', requireWorkspaceAuth, validateBody(updateBatchTestSchema), updateBatchTest);
+router.patch('/:id', requireWorkspaceAuth, validateParams(idParamSchema), validateBody(updateBatchTestSchema), updateBatchTest);
 
 // MOVE batch test to trash (requires workspace context)
-router.post('/:id/trash', requireWorkspaceAuth, moveBatchTestToTrash);
+router.post('/:id/trash', requireWorkspaceAuth, validateParams(idParamSchema), moveBatchTestToTrash);
 
 // RESTORE batch test from trash (requires workspace context)
-router.patch('/:id/restore', requireWorkspaceAuth, restoreBatchTestFromTrash);
+router.patch('/:id/restore', requireWorkspaceAuth, validateParams(idParamSchema), restoreBatchTestFromTrash);
 
 // DUPLICATE batch test (requires workspace context)
-router.post('/:id/duplicate', requireWorkspaceAuth, duplicateBatchTest);
+router.post('/:id/duplicate', requireWorkspaceAuth, validateParams(idParamSchema), duplicateBatchTest);
 
 // DELETE batch test (requires workspace context)
-router.delete('/:id', requireWorkspaceAuth, deleteBatchTest);
+router.delete('/:id', requireWorkspaceAuth, validateParams(idParamSchema), deleteBatchTest);
 
 // Get full analysis history for a batch test (requires workspace context)
-router.get('/:id/analysis-history', requireWorkspaceAuth, getBatchTestAnalysisHistory);
+router.get('/:id/analysis-history', requireWorkspaceAuth, validateParams(idParamSchema), getBatchTestAnalysisHistory);
 
 // Get all test runs for a batch test (requires workspace context)
-router.get('/:id/testruns', requireWorkspaceAuth, getTestRunsForBatchTest);
+router.get('/:id/testruns', requireWorkspaceAuth, validateParams(idParamSchema), getTestRunsForBatchTest);
 
 export default router; 
