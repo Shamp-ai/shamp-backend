@@ -2,6 +2,7 @@ import UxUiBestPractice from '../models/uxUiBestPractice.model';
 import OpenAI from 'openai';
 
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY!;
+const COLLECTION = process.env.UX_UI_BEST_PRACTICES as string;
 const EMBEDDING_MODEL = 'text-embedding-3-small';
 const openai = new OpenAI({ apiKey: OPENAI_API_KEY });
 
@@ -39,7 +40,7 @@ export async function searchBestPracticeMemories({ query, topK = 5 }: { query: s
   // MongoDB Atlas Vector Search aggregation
   const pipeline = [
     { $search: {
-        index: 'ux-ui-best-practices', // your vector index name
+        index: COLLECTION,
         knnBeta: {
           vector: embedding,
           path: 'embedding',
