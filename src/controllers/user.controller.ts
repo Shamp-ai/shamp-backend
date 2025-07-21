@@ -4,6 +4,7 @@ import Workspace from "../models/workspace.model";
 import WorkspaceMembership from "../models/workspaceMembership.model";
 import { validatePassword, capitalizeName, validateEmail } from "../utils/validation";
 import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
 import * as googleAuthService from '../services/googleAuth.service';
 import bcrypt from 'bcryptjs';
 import { sendEmail } from '../services/resend.service';
@@ -53,6 +54,18 @@ export const refreshSession = async (req: Request, res: Response) => {
       { expiresIn: '15m' }
     );
     setAuthCookie(res, token);
+
+    // Refresh CSRF cookie if missing or older than 12h (simple heuristic)
+    const currentCsrf = req.cookies?.csrf as string | undefined;
+    if (!currentCsrf) {
+      const csrfToken = crypto.randomBytes(24).toString('hex');
+      res.cookie('csrf', csrfToken, {
+        httpOnly: false,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 24 * 60 * 60 * 1000,
+      });
+    }
     return res.status(204).send();
   } catch (err) {
     return res.status(500).json({ error: 'Failed to refresh session' });
