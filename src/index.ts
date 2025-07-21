@@ -41,7 +41,17 @@ const io = new SocketIOServer(server, {
 // Socket.IO authentication middleware
 io.use(async (socket, next) => {
   try {
-    const token = socket.handshake.auth?.token;
+    let token = socket.handshake.auth?.token as string | undefined;
+    // Fallback to auth cookie when no token sent explicitly
+    if (!token && socket.handshake.headers?.cookie) {
+      const cookieHeader = socket.handshake.headers.cookie;
+      const parsed: Record<string,string> = {};
+      cookieHeader.split(';').forEach(part => {
+        const [k,v] = part.trim().split('=');
+        if (k) parsed[k] = decodeURIComponent(v||'');
+      });
+      token = parsed['auth'];
+    }
     if (!token) {
       return next(new Error("Authentication error: No token provided"));
     }
