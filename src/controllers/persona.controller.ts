@@ -35,27 +35,17 @@ export const createPersona = async (req: Request, res: Response) => {
       return res.status(500).json({ error: 'Billing check failed' });
     }
 
-    // 1. Try OpenAI DALL·E 3 avatar; fall back to DiceBear SVG
+    // Generate avatar using DiceBear only
     const personaData = { name: capitalizedName, gender, traits, background, description, goals, frustrations, preferredDevices };
     let avatarUrl = '';
     try {
-      const avatarBuffer = await OpenAIImageService.generateAvatarBuffer(personaData);
-      avatarUrl = await CloudinaryService.uploadAvatarBuffer(
-        avatarBuffer,
-        capitalizedName.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now(),
-        'jpg'
+      const avatarSvg = await DicebearService.generateAvatarSvg(personaData);
+      avatarUrl = await CloudinaryService.uploadAvatarSvg(
+        avatarSvg,
+        capitalizedName.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
       );
-    } catch (uploadErr) {
-      console.error('OpenAI avatar generation failed, falling back to DiceBear:', uploadErr);
-      try {
-        const avatarSvg = await DicebearService.generateAvatarSvg(personaData);
-        avatarUrl = await CloudinaryService.uploadAvatarSvg(
-          avatarSvg,
-          capitalizedName.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
-        );
-      } catch (svgErr) {
-        avatarUrl = '';
-      }
+    } catch {
+      avatarUrl = '';
     }
 
     // 3. Create persona with avatarUrl
@@ -192,34 +182,18 @@ export const updatePersona = async (req: Request, res: Response) => {
       } as any;
 
       try {
-        const buffer = await OpenAIImageService.generateAvatarBuffer(personaDataForAvatar);
-        // delete old avatar
+        const svg = await DicebearService.generateAvatarSvg(personaDataForAvatar);
         if (persona.avatarUrl) {
           const matches = persona.avatarUrl.match(/\/personas\/([^\.\/]+)\./);
           if (matches && matches[1]) {
             await CloudinaryService.deleteAvatar(`personas/${matches[1]}`);
           }
         }
-        persona.avatarUrl = await CloudinaryService.uploadAvatarBuffer(
-          buffer,
-          persona.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now(),
-          'jpg'
+        persona.avatarUrl = await CloudinaryService.uploadAvatarSvg(
+          svg,
+          persona.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
         );
-      } catch (avatarErr) {
-        try {
-          const svg = await DicebearService.generateAvatarSvg(personaDataForAvatar);
-          if (persona.avatarUrl) {
-            const matches = persona.avatarUrl.match(/\/personas\/([^\.\/]+)\./);
-            if (matches && matches[1]) {
-              await CloudinaryService.deleteAvatar(`personas/${matches[1]}`);
-            }
-          }
-          persona.avatarUrl = await CloudinaryService.uploadAvatarSvg(
-            svg,
-            persona.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
-          );
-        } catch {}
-      }
+      } catch {}
     }
 
     await persona.save();
