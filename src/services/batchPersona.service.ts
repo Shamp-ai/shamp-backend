@@ -5,7 +5,7 @@ import { personaBatchPrompt } from '../prompts/personaBatch.prompts';
 import mongoose from 'mongoose';
 import { DicebearService } from './dicebear.service';
 import { CloudinaryService } from './cloudinary.service';
-import { OpenAIImageService } from './openaiImage.service';
+// Removed OpenAI image generation (DALL·E) – we now rely solely on DiceBear SVG avatars
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
 
@@ -74,25 +74,16 @@ export async function generateBatchPersona({
           throw new Error(`Persona missing required field: ${field}`);
         }
       }
-      // Try DALL·E 3 avatar generation first; fallback to DiceBear
+      // Generate avatar via DiceBear (deterministic SVG); if it fails fall back to empty string.
       let avatarUrl = '';
       try {
-        const avatarBuffer = await OpenAIImageService.generateAvatarBuffer(persona);
-        avatarUrl = await CloudinaryService.uploadAvatarBuffer(
-          avatarBuffer,
-          persona.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now(),
-          'jpg'
+        const avatarSvg = await DicebearService.generateAvatarSvg(persona);
+        avatarUrl = await CloudinaryService.uploadAvatarSvg(
+          avatarSvg,
+          persona.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
         );
-      } catch (imageErr) {
-        try {
-          const avatarSvg = await DicebearService.generateAvatarSvg(persona);
-          avatarUrl = await CloudinaryService.uploadAvatarSvg(
-            avatarSvg,
-            persona.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
-          );
-        } catch (uploadErr) {
-          avatarUrl = '';
-        }
+      } catch (avatarErr) {
+        avatarUrl = '';
       }
       // Save persona with avatarUrl
       const personaDoc = await Persona.create({
