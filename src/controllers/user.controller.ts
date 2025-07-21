@@ -39,38 +39,16 @@ function setAuthCookie(res: Response, token: string) {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
-    maxAge: 15 * 60 * 1000, // 15 minutes
+    maxAge: 24 * 60 * 60 * 1000, // 24 hours
   });
 }
 
 // Silent session refresh: verify existing auth cookie via requireAuth middleware,
 // then issue a fresh cookie with a new 15-minute window.
-export const refreshSession = async (req: Request, res: Response) => {
-  try {
-    if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
-    const token = jwt.sign(
-      { userId: req.user._id },
-      process.env.JWT_SECRET!,
-      { expiresIn: '15m' }
-    );
-    setAuthCookie(res, token);
-
-    // Refresh CSRF cookie if missing or older than 12h (simple heuristic)
-    const currentCsrf = req.cookies?.csrf as string | undefined;
-    if (!currentCsrf) {
-      const csrfToken = crypto.randomBytes(24).toString('hex');
-      res.cookie('csrf', csrfToken, {
-        httpOnly: false,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 24 * 60 * 60 * 1000,
-      });
-    }
-    return res.status(204).send();
-  } catch (err) {
-    return res.status(500).json({ error: 'Failed to refresh session' });
-  }
-};
+// export const refreshSession = async (req: Request, res: Response) => {
+//   // Session now lasts 24h; silent refresh not required. Keeping endpoint for compatibility.
+//   return res.status(204).send();
+// };
 
 export const createUserAccount = async (req: Request, res: Response) => {
   try {
