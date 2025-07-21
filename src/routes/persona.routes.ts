@@ -11,7 +11,7 @@ import {
   getPersonasCount
 } from "../controllers/persona.controller";
 import { requireWorkspaceAuth } from "../middleware/auth";
-import { validateBody } from "../middleware/validate";
+import { validateBody, validateParams } from "../middleware/validate";
 import { z } from "zod";
 
 const PreferredDeviceEnum = z.enum(["Desktop", "Tablet", "Mobile"]);
@@ -32,6 +32,8 @@ const personaUpdateSchema = personaSchema.partial().extend({
 });
 
 const router = Router();
+const objectIdRegex = /^[a-f\d]{24}$/i;
+const idParamSchema = z.object({ id: z.string().regex(objectIdRegex, 'Invalid id') });
 const upload = multer();
 
 // Get total personas count (analytics - requires workspace context)
@@ -43,12 +45,12 @@ router.post("/", requireWorkspaceAuth, validateBody(personaSchema), createPerson
 // Get all personas (requires workspace context)
 router.get("/", requireWorkspaceAuth, getPersonas);
 // Get a single persona by ID (requires workspace context)
-router.get("/:id", requireWorkspaceAuth, getPersona);
+router.get("/:id", requireWorkspaceAuth, validateParams(idParamSchema), getPersona);
 // Update a persona (requires workspace context)
-router.patch("/:id", requireWorkspaceAuth, validateBody(personaUpdateSchema), updatePersona);
+router.patch("/:id", requireWorkspaceAuth, validateParams(idParamSchema), validateBody(personaUpdateSchema), updatePersona);
 // Delete a persona (requires workspace context)
-router.delete("/:id", requireWorkspaceAuth, deletePersona);
+router.delete("/:id", requireWorkspaceAuth, validateParams(idParamSchema), deletePersona);
 // Stop/cancel an in-progress persona creation (requires workspace context)
-router.post("/:id/stop", requireWorkspaceAuth, cancelPersonaCreation);
+router.post("/:id/stop", requireWorkspaceAuth, validateParams(idParamSchema), cancelPersonaCreation);
 
 export default router; 
