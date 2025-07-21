@@ -677,7 +677,7 @@ export const chatWithAgent = async (req: Request, res: Response) => {
 
     // Get LLM response
     const completion = await openai.chat.completions.create({
-      model: 'gpt-4.1',
+      model: 'gpt-4o',
       messages: [{ role: 'system', content: prompt }],
       max_tokens: 300,
     });
