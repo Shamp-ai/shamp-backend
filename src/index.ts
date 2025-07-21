@@ -4,6 +4,7 @@ import express, { Request, Response } from "express";
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
+import { attachCsrfCookie, requireCsrf } from './middleware/csrf';
 import rateLimit from 'express-rate-limit';
 import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
@@ -64,8 +65,12 @@ const PORT = process.env.PORT || 4000;
 app.use(express.json());
 // Parse cookies
 app.use(cookieParser());
+// Set CSRF cookie if missing
+app.use(attachCsrfCookie);
 // Security middleware
 app.use(helmet());
+// CSRF validation for non-safe methods (after CORS, before routers)
+app.use(requireCsrf);
 
 // Selective rate-limiting
 // 1. Auth-related routes: protect against brute-force
