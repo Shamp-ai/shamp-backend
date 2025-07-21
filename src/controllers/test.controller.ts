@@ -492,6 +492,9 @@ export const duplicateTest = async (req: Request, res: Response) => {
       workspace: req.workspaceId,
       personas: original.personas,
       createdBy: req.user._id,
+      browserViewportWidth: (original as any).browserViewportWidth,
+      browserViewportHeight: (original as any).browserViewportHeight,
+      maxAgentSteps: (original as any).maxAgentSteps,
     });
 
     // Emit realtime event with workspace context
