@@ -64,14 +64,37 @@ app.use(express.json());
 // Security middleware
 app.use(helmet());
 
-// Basic rate-limiting: 100 requests per 15 min per IP
-const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 100,
+// Selective rate-limiting
+// 1. Auth-related routes: protect against brute-force
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20,                 // 20 attempts per IP
   standardHeaders: true,
   legacyHeaders: false,
 });
-app.use(limiter);
+
+// 2. Password reset endpoints: tighter limit
+const pwLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// 3. TTS generation (fallback – we already have custom limiter middleware)
+const ttsLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Mount the selective limiters before routers
+app.use('/api/users/login', authLimiter);
+app.use('/api/users/create-account', authLimiter);
+app.use('/api/users/forgot-password', pwLimiter);
+app.use('/api/users/reset-password', pwLimiter);
+app.use('/api/tts', ttsLimiter);
 // Enable CORS for frontend
 app.use(cors({
   origin: process.env.FRONTEND_URL || 'http://localhost:3000',
