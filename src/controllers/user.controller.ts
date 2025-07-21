@@ -38,9 +38,26 @@ function setAuthCookie(res: Response, token: string) {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
-    maxAge: 24 * 60 * 60 * 1000, // 1 day
+    maxAge: 15 * 60 * 1000, // 15 minutes
   });
 }
+
+// Silent session refresh: verify existing auth cookie via requireAuth middleware,
+// then issue a fresh cookie with a new 15-minute window.
+export const refreshSession = async (req: Request, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
+    const token = jwt.sign(
+      { userId: req.user._id },
+      process.env.JWT_SECRET!,
+      { expiresIn: '15m' }
+    );
+    setAuthCookie(res, token);
+    return res.status(204).send();
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to refresh session' });
+  }
+};
 
 export const createUserAccount = async (req: Request, res: Response) => {
   try {

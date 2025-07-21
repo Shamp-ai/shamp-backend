@@ -21,6 +21,7 @@ import {
   updateWorkspace,
   getWorkspaceAdmin,
   actualDeleteUser,
+  refreshSession,
 } from "../controllers/user.controller";
 import { requireAuth, requireWorkspaceAuth } from "../middleware/auth";
 import { validateBody, validateParams } from "../middleware/validate";
@@ -63,6 +64,8 @@ router.get("/verify-email", verifyEmail);
 
 // Authentication and user management routes
 router.post("/login", validateBody(loginSchema), emailLogin);
+// Silent session refresh – cookie only
+router.post("/refresh", requireAuth, refreshSession);
 router.get("/", requireWorkspaceAuth, getUsers); // Requires workspace context
 router.get("/me", requireAuth, getCurrentUser);
 
