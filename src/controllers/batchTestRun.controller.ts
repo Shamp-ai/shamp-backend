@@ -5,6 +5,8 @@ import TestRun from '../models/testrun.model';
 import { pauseBrowserUseTask, resumeBrowserUseTask, stopBrowserUseTask } from '../services/browseruse.service';
 import { analyzeBatchTestOutputs as analyzeBatchTestOutputsService } from '../services/analysis.service';
 import { checkWorkspaceAccess } from '../utils/permissions';
+import { checkPermission } from '../services/autumn.service';
+import { handleUnexpectedError } from '../utils/errors';
 
 export const startBatchTestRuns = async (req: Request, res: Response) => {
   try {
@@ -183,7 +185,7 @@ export const startBatchTestRuns = async (req: Request, res: Response) => {
 
     res.json(batchTest);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to start batch test runs');
   }
 };
 
@@ -241,7 +243,7 @@ export const pauseBatchTestRuns = async (req: Request, res: Response) => {
 
     res.json({ success: true, testRuns: affectedTestRuns, batchTest });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to pause batch test runs');
   }
 };
 
@@ -298,7 +300,7 @@ export const resumeBatchTestRuns = async (req: Request, res: Response) => {
 
     res.json({ success: true, testRuns: affectedTestRuns, batchTest });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to resume batch test runs');
   }
 };
 
@@ -357,6 +359,6 @@ export const stopBatchTestRuns = async (req: Request, res: Response) => {
 
     res.json({ success: true, testRuns: affectedTestRuns, batchTest });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to stop batch test runs');
   }
 }; 
