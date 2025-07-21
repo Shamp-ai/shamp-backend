@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import RunIssues from '../models/issue.model';
 import { checkWorkspaceAccess, getWorkspaceTests } from '../utils/permissions';
+import { handleUnexpectedError } from '../utils/errors';
 
 // Helper to convert any ObjectId-like to string
 const toStr = (id: any) => (typeof id === 'string' ? id : id?.toString());
@@ -48,7 +49,7 @@ export const getAllIssues = async (req: Request, res: Response) => {
 
     res.json(result);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to fetch issues');
   }
 };
 
@@ -95,7 +96,7 @@ export const deleteIssue = async (req: Request, res: Response) => {
 
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to delete issue');
   }
 };
 
@@ -157,7 +158,7 @@ export const markIssueResolved = async (req: Request, res: Response) => {
     }
     res.json({ success: true, resolved: true });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to mark issue as resolved');
   }
 };
 
@@ -177,6 +178,6 @@ export const markIssueUnresolved = async (req: Request, res: Response) => {
     }
     res.json({ success: true, resolved: false });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to mark issue as unresolved');
   }
 }; 

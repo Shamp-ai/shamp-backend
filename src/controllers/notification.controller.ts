@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import Notification from '../models/notification.model';
 import { getUserWorkspaces, checkWorkspaceAccess } from "../utils/permissions";
+import { handleUnexpectedError } from "../utils/errors";
 
 // Get notifications (all workspaces or specific)
 export const getNotifications = async (req: Request, res: Response) => {
@@ -37,7 +38,7 @@ export const getNotifications = async (req: Request, res: Response) => {
 
     res.json(notifications);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to fetch notifications');
   }
 };
 
@@ -77,7 +78,7 @@ export const markAllNotificationsAsRead = async (req: Request, res: Response) =>
 
     res.json({ message: 'All notifications marked as read', modifiedCount: result.modifiedCount });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to mark all notifications as read');
   }
 };
 
@@ -115,7 +116,7 @@ export const clearAllNotifications = async (req: Request, res: Response) => {
 
     res.json({ message: 'All notifications cleared', deletedCount: result.deletedCount });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to clear all notifications');
   }
 }; 
 
@@ -158,6 +159,6 @@ export const markNotificationAsRead = async (req: Request, res: Response) => {
 
     res.json(notif);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to mark notification as read');
   }
 }; 

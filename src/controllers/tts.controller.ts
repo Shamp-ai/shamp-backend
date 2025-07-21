@@ -6,6 +6,7 @@ import TTSAudio from '../models/ttsAudio.model';
 import { CloudinaryService } from '../services/cloudinary.service';
 import crypto from 'crypto';
 import axios from 'axios';
+import { handleUnexpectedError } from '../utils/errors';
 
 // Helper: extract narration text from browserUseOutput
 function extractNarration(output?: string): string | null {
@@ -74,6 +75,6 @@ export const generateRunNarration = async (req: Request, res: Response) => {
     res.send(audioBuffer);
   } catch (err) {
     console.error('TTS generation error:', err);
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to generate narration');
   }
 }; 
