@@ -2,6 +2,8 @@ import dotenv from "dotenv";
 dotenv.config({ path: __dirname + '/../.env' });
 import express, { Request, Response } from "express";
 import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { connectDB } from "./lib/mongo";
@@ -59,6 +61,17 @@ app.set('io', io);
 const PORT = process.env.PORT || 4000;
 
 app.use(express.json());
+// Security middleware
+app.use(helmet());
+
+// Basic rate-limiting: 100 requests per 15 min per IP
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use(limiter);
 // Enable CORS for frontend
 app.use(cors({
   origin: process.env.FRONTEND_URL || 'http://localhost:3000',
