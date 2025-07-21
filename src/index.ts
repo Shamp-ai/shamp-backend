@@ -50,7 +50,7 @@ io.use(async (socket, next) => {
       return next(new Error("Authentication error: User not found"));
     }
     // Attach user info to socket
-    (socket as any).user = { _id: user._id.toString() };
+    (socket as any).user = { _id: (user as any)._id.toString() };
     next();
   } catch (err) {
     next(new Error("Authentication error: Invalid or expired token"));
@@ -68,7 +68,7 @@ app.use(helmet());
 // 1. Auth-related routes: protect against brute-force
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10,                 // 10 attempts per IP
+  max: 5,                 // 5 attempts per IP
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -101,6 +101,17 @@ app.use(cors({
   credentials: true,
   exposedHeaders: ['set-auth-token'],
 }));
+
+// Trust proxy so req.secure works behind load balancer
+if (process.env.NODE_ENV === 'production') {
+  app.set('trust proxy', 1);
+  app.use((req, res, next) => {
+    if (!req.secure) {
+      return res.redirect(`https://${req.headers.host}${req.url}`);
+    }
+    next();
+  });
+}
 
 // Quick test routes for Firecrawl
 app.post('/api/firecrawl/extract-best-practices', runExtractUxUiBestPracticesController);

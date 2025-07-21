@@ -34,7 +34,22 @@ const personaUpdateSchema = personaSchema.partial().extend({
 const router = Router();
 const objectIdRegex = /^[a-f\d]{24}$/i;
 const idParamSchema = z.object({ id: z.string().regex(objectIdRegex, 'Invalid id') });
-const upload = multer();
+// Multer config: accept PDF, DOCX, CSV up to 5 MB
+const upload = multer({
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
+  fileFilter: (_req, file, cb) => {
+    const allowed = [
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/msword',
+      'text/csv',
+      'application/csv',
+      'text/plain'
+    ];
+    if (allowed.includes(file.mimetype)) return cb(null, true);
+    cb(new Error('Unsupported file type'));
+  },
+});
 
 // Get total personas count (analytics - requires workspace context)
 router.get("/count", requireWorkspaceAuth, getPersonasCount);

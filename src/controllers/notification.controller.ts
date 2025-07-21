@@ -118,7 +118,7 @@ export const clearAllNotifications = async (req: Request, res: Response) => {
   } catch (err) {
     handleUnexpectedError(res, err, 'Failed to clear all notifications');
   }
-}; 
+};
 
 // Mark a single notification as read
 export const markNotificationAsRead = async (req: Request, res: Response) => {
@@ -154,7 +154,7 @@ export const markNotificationAsRead = async (req: Request, res: Response) => {
     // Emit socket event so other sessions can update in real-time
     const io = req.app.get('io');
     if (io) {
-      io.emit('notification:read', { id: notif._id.toString(), workspace: notif.workspace?.toString() });
+      io.emit('notification:read', { id: (notif as any)._id.toString(), workspace: (notif as any).workspace?.toString() });
     }
 
     res.json(notif);

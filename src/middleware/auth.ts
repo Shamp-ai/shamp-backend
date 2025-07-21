@@ -23,20 +23,20 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
       // Find the user in your DB
       const user = await User.findById((payload as any).userId);
       if (!user) return res.status(401).json({ error: "User not found" });
-      req.user = { _id: user._id.toString(), invitedBy: user.invitedBy } as any;
+      req.user = { _id: (user as any)._id.toString(), invitedBy: user.invitedBy } as any;
       
       // Extract workspace context (optional - will be set to user's default if not provided)
       const workspaceId = req.headers['x-workspace-id'] as string || req.query.workspace as string;
       if (workspaceId) {
         // Verify user has access to this workspace
-        const hasAccess = await checkWorkspaceAccess(user._id.toString(), workspaceId);
+        const hasAccess = await checkWorkspaceAccess((user as any)._id.toString(), workspaceId);
         if (!hasAccess) {
           return res.status(403).json({ error: "Access denied to workspace" });
         }
         req.workspaceId = workspaceId;
       } else {
         // Use user's default workspace
-        const defaultWorkspace = await getUserDefaultWorkspace(user._id.toString());
+        const defaultWorkspace = await getUserDefaultWorkspace((user as any)._id.toString());
         if (defaultWorkspace) {
           req.workspaceId = defaultWorkspace;
         }

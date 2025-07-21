@@ -56,7 +56,7 @@ export const attachProductCheckout = async (req: Request, res: Response) => {
     }
 
     const result = await attachProduct({
-      workspaceId: workspace._id.toString(),
+      workspaceId: (workspace as any)._id.toString(),
       productId,
       customerName: workspace.name,
       customerEmail: userDoc.email,

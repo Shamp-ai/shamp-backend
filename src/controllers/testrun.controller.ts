@@ -326,7 +326,7 @@ async function finalizeTestRun(
               createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
               source: "browseruse",
             });
-            testRun.artifacts.push(artifact._id);
+            testRun.artifacts.push((artifact as any)._id);
             if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
             lastScreenshotUrls.add(url);
           } catch (err) {}
@@ -360,7 +360,7 @@ async function finalizeTestRun(
               createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
               source: 'browseruse',
             });
-            testRun.artifacts.push(artifact._id);
+            testRun.artifacts.push((artifact as any)._id);
             if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
             lastStepHashes.add(stepHash);
             // Memory
@@ -710,7 +710,7 @@ export const moveTestRunToTrash = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(req.params.id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
     
-    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    const hasAccess = await checkTestRunWorkspaceAccess((testRun as any)._id.toString(), req.workspaceId);
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -780,7 +780,7 @@ export const getTestRun = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(id).populate({ path: 'test persona artifacts', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "TestRun not found" });
     
-    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    const hasAccess = await checkTestRunWorkspaceAccess((testRun as any)._id.toString(), req.workspaceId);
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -821,7 +821,7 @@ export const stopTestRun = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
     
-    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    const hasAccess = await checkTestRunWorkspaceAccess((testRun as any)._id.toString(), req.workspaceId);
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -868,7 +868,7 @@ export const pauseTestRun = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
     
-    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    const hasAccess = await checkTestRunWorkspaceAccess((testRun as any)._id.toString(), req.workspaceId);
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -913,7 +913,7 @@ export const resumeTestRun = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
     
-    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    const hasAccess = await checkTestRunWorkspaceAccess((testRun as any)._id.toString(), req.workspaceId);
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -1060,7 +1060,7 @@ export const getTestRunMedia = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(id);
     if (!testRun) return res.status(404).json({ error: "TestRun not found" });
     
-    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    const hasAccess = await checkTestRunWorkspaceAccess((testRun as any)._id.toString(), req.workspaceId);
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -1096,7 +1096,7 @@ export const getTestRunMedia = async (req: Request, res: Response) => {
           createdBy: req.user._id,
           source: 'browseruse',
         });
-        testRun.artifacts.push(artifact._id);
+        testRun.artifacts.push((artifact as any)._id);
         if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
       } catch {}
     }
@@ -1118,7 +1118,7 @@ export const restoreTestRunFromTrash = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(req.params.id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
     
-    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    const hasAccess = await checkTestRunWorkspaceAccess((testRun as any)._id.toString(), req.workspaceId);
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -1397,7 +1397,7 @@ export const deleteTestRun = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
     
-    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    const hasAccess = await checkTestRunWorkspaceAccess((testRun as any)._id.toString(), req.workspaceId);
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }

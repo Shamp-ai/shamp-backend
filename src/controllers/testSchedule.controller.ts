@@ -97,8 +97,8 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
     };
 
     const payload = {
-      _id: schedule._id.toString(),
-      testId: test._id.toString(),
+      _id: (schedule as any)._id.toString(),
+      testId: (test as any)._id.toString(),
       testName: test.name,
       testDescription: test.description,
       projectName: (test.project && typeof test.project==='object' && 'name' in test.project) ? (test.project as any).name : undefined,
@@ -168,7 +168,7 @@ export const updateRecurringSchedule = async (req: Request, res: Response) => {
     if(populated){
       const t:any = populated.test;
       payload = {
-        _id: populated._id.toString(),
+        _id: (populated as any)._id.toString(),
         testId: t?._id?.toString(),
         testName: t?.name,
         testDescription: t?.description,
@@ -521,8 +521,8 @@ export const getWorkspaceSchedules = async (req: Request, res: Response) => {
       if (!t || t.trashed) continue;
 
       result.push({
-        _id: sch._id.toString(),
-        testId: t._id.toString(),
+        _id: (sch as any)._id.toString(),
+        testId: (t as any)._id.toString(),
         testName: t.name,
         testDescription: t.description,
         projectName: (t.project && typeof t.project === 'object' && 'name' in t.project) ? (t.project as any).name : undefined,
@@ -610,7 +610,7 @@ export const restoreScheduleFromTrash = async (req: Request, res: Response) => {
     if(populated){
       const t:any = populated.test;
       payload = {
-        _id: populated._id.toString(),
+        _id: (populated as any)._id.toString(),
         testId: t?._id?.toString(),
         testName: t?.name,
         testDescription: t?.description,
@@ -695,7 +695,7 @@ export const getTrashedSchedules = async (req: Request, res: Response) => {
     };
 
     const result = schedules.map(schedule => ({
-      _id: schedule._id.toString(),
+      _id: (schedule as any)._id.toString(),
       testId: (schedule.test as any)?._id?.toString(),
       testName: (schedule.test as any)?.name,
       testDescription: (schedule.test as any)?.description,

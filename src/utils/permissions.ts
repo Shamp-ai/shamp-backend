@@ -126,7 +126,7 @@ export async function checkLegacyAdminGroupAccess(requestingUserId: string, reso
   
   if (!requestingUser.invitedBy) {
     // Requester is admin
-    return requestingUser._id.toString() === owningAdminId;
+    return (requestingUser as any)._id.toString() === owningAdminId;
   } else {
     // Requester is member
     return requestingUser.invitedBy.toString() === owningAdminId;

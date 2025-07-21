@@ -50,7 +50,8 @@
     "resend": "^4.5.1",
     "socket.io": "^4.8.1",
     "streamifier": "^0.1.1",
-    "typescript": "^5.4.2"
+    "typescript": "^5.4.2",
+    "zxcvbn": "^4.4.2"
   },
   "overrides": {
     "axios": "^1.10.0",

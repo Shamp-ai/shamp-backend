@@ -99,14 +99,14 @@ export const createUserAccount = async (req: Request, res: Response) => {
     });
 
     // Set the user's default workspace
-    user.defaultWorkspace = workspace._id;
+    user.defaultWorkspace = (workspace as any)._id;
     await user.save();
 
     // Seed Free plan in Autumn for this new workspace and capture potential checkout URL
     let checkoutUrl: string | undefined;
     try {
       await createCustomer({
-        workspaceId: workspace._id.toString(),
+        workspaceId: (workspace as any)._id.toString(),
         customerName: `${firstName} ${lastName}`.trim(),
         customerEmail: user.email,
       });
@@ -531,13 +531,13 @@ export const acceptInvite = async (req: Request, res: Response) => {
         joinedAt: new Date(),
       });
 
-      user.defaultWorkspace = personalWs._id;
+      user.defaultWorkspace = (personalWs as any)._id;
       await user.save();
 
       // Seed Free plan in Autumn for personal workspace
       try {
         await createCustomer({
-          workspaceId: personalWs._id.toString(),
+          workspaceId: (personalWs as any)._id.toString(),
           customerName: `${firstName} ${lastName}`.trim(),
           customerEmail: user.email,
         });
@@ -700,12 +700,12 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
         });
 
         // Set the user's default workspace
-        user.defaultWorkspace = workspace._id;
+        user.defaultWorkspace = (workspace as any)._id;
 
         // Seed Free plan in Autumn for this new workspace – capture checkout URL if returned
         try {
           await createCustomer({
-            workspaceId: workspace._id.toString(),
+            workspaceId: (workspace as any)._id.toString(),
             customerName: `${user.firstName} ${user.lastName}`.trim(),
             customerEmail: user.email,
           });
@@ -1227,7 +1227,7 @@ export const actualDeleteUser = async (req: Request, res: Response) => {
 
     // Collect test ids before we wipe tests so we can delete agent memories
     const testsInOwnedWorkspaces = await Test.find({ workspace: { $in: workspaceIds } }).select("_id");
-    const testIdsForMemDeletion = testsInOwnedWorkspaces.map((t) => t._id.toString());
+    const testIdsForMemDeletion = testsInOwnedWorkspaces.map((t: any) => t._id.toString());
 
     // 2. Before wiping collections, delete TTS audio (Cloudinary + DB) and ElevenLabs voices tied to personas in these workspaces
     if (workspaceIds.length > 0) {
@@ -1283,7 +1283,7 @@ export const actualDeleteUser = async (req: Request, res: Response) => {
       // Attempt to cancel the product subscription(s) in Autumn for each workspace (best-effort)
       await Promise.all(
         workspaceIds.map((wsId) =>
-          cancelProduct({ workspaceId: wsId.toString(), productId: "free" }).catch(() => null)
+          cancelProduct({ workspaceId: (wsId as any).toString(), productId: "free" }).catch(() => null)
         )
       );
     }

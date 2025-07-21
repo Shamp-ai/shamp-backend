@@ -24,10 +24,11 @@ import {
 } from "../controllers/user.controller";
 import { requireAuth, requireWorkspaceAuth } from "../middleware/auth";
 import { validateBody, validateParams } from "../middleware/validate";
+import zxcvbn from 'zxcvbn';
 import { z } from "zod";
 
 const emailSchema = z.string().email();
-const passwordSchema = z.string().min(8);
+const passwordSchema = z.string().min(8).refine(pw => zxcvbn(pw).score >= 3, { message: 'Password too weak' });
 
 const signupSchema = z.object({
   firstName: z.string().min(1),

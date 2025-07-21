@@ -272,12 +272,12 @@ export const deletePersona = async (req: Request, res: Response) => {
     const BatchPersona = (await import('../models/batchPersona.model')).default;
     const batch = await BatchPersona.findOne({ personas: persona._id });
     if (batch) {
-      batch.personas = batch.personas.filter((pid: any) => pid.toString() !== persona._id.toString());
+      batch.personas = batch.personas.filter((pid: any) => pid.toString() !== (persona as any)._id.toString());
       if (batch.personas.length === 0) {
         await batch.deleteOne();
         const ioDel = req.app.get('io');
         if (ioDel) {
-          ioDel.emit('batchPersona:deleted', { _id: batch._id.toString(), workspace: req.workspaceId });
+          ioDel.emit('batchPersona:deleted', { _id: (batch as any)._id.toString(), workspace: req.workspaceId });
         }
       } else {
         await batch.save();
@@ -300,7 +300,7 @@ export const deletePersona = async (req: Request, res: Response) => {
         workspaceId: req.workspaceId,
         featureId: 'personas',
         value: -1,
-        idempotencyKey: `delpers_${persona._id}`,
+        idempotencyKey: `delpers_${(persona as any)._id}`,
       });
     } catch (refundErr) {
       console.error('Autumn trackUsage error (delete persona):', refundErr);
