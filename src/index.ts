@@ -3,6 +3,7 @@ dotenv.config({ path: __dirname + '/../.env' });
 import express, { Request, Response } from "express";
 import cors from 'cors';
 import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
 import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
@@ -61,6 +62,8 @@ app.set('io', io);
 const PORT = process.env.PORT || 4000;
 
 app.use(express.json());
+// Parse cookies
+app.use(cookieParser());
 // Security middleware
 app.use(helmet());
 

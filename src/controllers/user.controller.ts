@@ -32,6 +32,16 @@ import { handleUnexpectedError } from "../utils/errors";
 
 const INVITE_SECRET = process.env.INVITE_SECRET || 'supersecret';
 
+// Helper to set auth cookie consistently
+function setAuthCookie(res: Response, token: string) {
+  res.cookie('auth', token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 24 * 60 * 60 * 1000, // 1 day
+  });
+}
+
 export const createUserAccount = async (req: Request, res: Response) => {
   try {
     let { firstName, lastName, email, password, profilePicture } = req.body;
@@ -122,6 +132,9 @@ export const createUserAccount = async (req: Request, res: Response) => {
       process.env.JWT_SECRET!,
       { expiresIn: '1d' }
     );
+
+    // Set HttpOnly auth cookie
+    setAuthCookie(res, token);
     // Send verification email
     const frontendLoginUrl = `${process.env.FRONTEND_URL}?verified=1`;
     const backendVerifyUrl = `${process.env.BACKEND_URL || 'http://localhost:4000'}/api/users/verify-email?token=${verificationToken}&callbackURL=${encodeURIComponent(frontendLoginUrl)}`;
@@ -331,6 +344,7 @@ export const emailLogin = async (req: Request, res: Response) => {
       { expiresIn: '1d' }
     );
     res.setHeader("set-auth-token", token);
+    setAuthCookie(res, token);
     return res.status(200).json({ user, token });
   } catch (err) {
     handleUnexpectedError(res, err, 'Login failed');
@@ -673,9 +687,11 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
       { expiresIn: '1d' }
     );
 
+    // Set auth cookie for OAuth flow
+    setAuthCookie(res, token);
     const redirectUrl = invitePayload
-      ? `${process.env.FRONTEND_URL}/home?token=${token}&invited=true`
-      : `${process.env.FRONTEND_URL}/home?token=${token}`;
+      ? `${process.env.FRONTEND_URL}/home?invited=true`
+      : `${process.env.FRONTEND_URL}/home`;
 
     // Variable to hold potential checkout URL coming from Autumn
     let checkoutUrl: string | undefined;
