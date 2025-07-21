@@ -28,6 +28,7 @@ import { cancelProduct } from "../services/autumn.service";
 import TTSAudio from "../models/ttsAudio.model";
 import { CloudinaryService } from "../services/cloudinary.service";
 import { deleteVoice } from "../services/elevenlabs.service";
+import { handleUnexpectedError } from "../utils/errors";
 
 const INVITE_SECRET = process.env.INVITE_SECRET || 'supersecret';
 
@@ -146,7 +147,7 @@ export const createUserAccount = async (req: Request, res: Response) => {
     }
     return res.status(201).json({ user, token, checkoutUrl });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to create account');
   }
 };
 
@@ -175,7 +176,7 @@ export const getUsers = async (req: Request, res: Response) => {
 
     res.json(formatted);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to fetch users');
   }
 };
 
@@ -198,7 +199,7 @@ export const updateUser = async (req: Request, res: Response) => {
     if (!user) return res.status(404).json({ error: "User not found" });
     res.json(user);
   } catch (err) {
-    res.status(400).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to update user');
   }
 };
 
@@ -241,7 +242,7 @@ export const deleteUser = async (req: Request, res: Response) => {
     
     res.json({ message: "User removed from workspace" });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to delete user');
   }
 };
 
@@ -299,37 +300,41 @@ export const getCurrentUser = async (req: Request, res: Response) => {
       defaultWorkspace: user.defaultWorkspace
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to fetch current user');
   }
 };
 
 export const emailLogin = async (req: Request, res: Response) => {
-  const { email, password } = req.body;
-  if (!email || !password) {
-    return res.status(400).json({ error: "Email and password are required." });
+  try {
+    const { email, password } = req.body;
+    if (!email || !password) {
+      return res.status(400).json({ error: "Email and password are required." });
+    }
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(400).json({ error: "No account found with this email." });
+    }
+    if (!user.password) {
+      return res.status(400).json({ error: "This account does not have a password set. Please log in with Google or use 'Forgot password' to set a password." });
+    }
+    const isMatch = await bcrypt.compare(password, user.password || '');
+    if (!isMatch) {
+      return res.status(400).json({ error: "Incorrect password. Please try again." });
+    }
+    if (!user.emailVerified) {
+      return res.status(400).json({ error: "Please verify your email address before logging in." });
+    }
+    // Issue JWT
+    const token = jwt.sign(
+      { userId: user._id, email: user.email },
+      process.env.JWT_SECRET!,
+      { expiresIn: '1d' }
+    );
+    res.setHeader("set-auth-token", token);
+    return res.status(200).json({ user, token });
+  } catch (err) {
+    handleUnexpectedError(res, err, 'Login failed');
   }
-  const user = await User.findOne({ email });
-  if (!user) {
-    return res.status(400).json({ error: "No account found with this email." });
-  }
-  if (!user.password) {
-    return res.status(400).json({ error: "This account does not have a password set. Please log in with Google or use 'Forgot password' to set a password." });
-  }
-  const isMatch = await bcrypt.compare(password, user.password || '');
-  if (!isMatch) {
-    return res.status(400).json({ error: "Incorrect password. Please try again." });
-  }
-  if (!user.emailVerified) {
-    return res.status(400).json({ error: "Please verify your email address before logging in." });
-  }
-  // Issue JWT
-  const token = jwt.sign(
-    { userId: user._id, email: user.email },
-    process.env.JWT_SECRET!,
-    { expiresIn: '1d' }
-  );
-  res.setHeader("set-auth-token", token);
-  return res.status(200).json({ user, token });
 };
 
 export const inviteUser = async (req: Request, res: Response) => {
@@ -408,7 +413,7 @@ export const inviteUser = async (req: Request, res: Response) => {
       userType // Optional: let frontend know what type of invite was sent
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to send invite');
   }
 };
 
@@ -568,7 +573,7 @@ export const acceptInvite = async (req: Request, res: Response) => {
       });
     }
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to accept invite');
   }
 };
 
@@ -847,7 +852,7 @@ export const hasPassword = async (req: Request, res: Response) => {
     if (!user) return res.status(404).json({ error: "User not found" });
     res.json({ hasPassword: !!user.password });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to check password');
   }
 };
 
@@ -877,7 +882,7 @@ export const changePassword = async (req: Request, res: Response) => {
     await user.save();
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to change password');
   }
 };
 
@@ -895,7 +900,7 @@ export const getWorkspaceMaxAgentSteps = async (req: Request, res: Response) => 
     
     res.json({ maxAgentStepsDefault: workspace.maxAgentStepsDefault });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get workspace max agent steps');
   }
 };
 
@@ -985,7 +990,7 @@ export const updateWorkspace = async (req: Request, res: Response) => {
       ownerId: workspace.ownerId
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to update workspace');
   }
 };
 
@@ -1013,7 +1018,7 @@ export const getWorkspaceAdmin = async (req: Request, res: Response) => {
       profilePicture: owner.profilePicture
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get workspace admin');
   }
 };
 
@@ -1088,7 +1093,7 @@ export const joinWorkspaceViaInvite = async (req: Request, res: Response) => {
       inviterName
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to join workspace via invite');
   }
 };
 
@@ -1194,7 +1199,7 @@ export const seamlessJoinWorkspace = async (req: Request, res: Response) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to join workspace');
   }
 }; 
 
