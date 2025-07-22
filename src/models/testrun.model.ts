@@ -20,6 +20,7 @@ export interface ITestRun extends Document {
   analysis?: any;
   // Browser Use integration fields
   browserUseTaskId?: string;
+  browserUseProfileId?: string;
   browserUseLiveUrl?: string;
   browserUseOutput?: string;
   browserUseSteps?: any[];
@@ -49,6 +50,7 @@ const TestRunSchema: Schema = new Schema(
     analysis: { type: Schema.Types.Mixed },
     // Browser Use integration fields
     browserUseTaskId: { type: String },
+    browserUseProfileId: { type: String },
     browserUseLiveUrl: { type: String },
     browserUseOutput: { type: String },
     browserUseSteps: { type: [Schema.Types.Mixed] },
