@@ -6,7 +6,7 @@ import Artifact from "../models/artifact.model";
 import TestRun from "../models/testrun.model";
 import { addMemory, searchMemories, addChatMessage, getChatHistory as getChatHistoryService } from '../services/agentMemory.service';
 import OpenAI from 'openai';
-import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask, getBrowserUseTaskMedia, getBrowserUseTaskScreenshots, deleteBrowserProfileForUser } from "../services/browseruse.service";
+import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask, getBrowserUseTaskMedia, getBrowserUseTaskScreenshots, deleteBrowserProfileForUser, createBrowserProfile as buCreateBrowserProfile, deleteBrowserProfile as buDeleteBrowserProfile } from "../services/browseruse.service";
 import { checkPermission, trackUsage } from '../services/autumn.service';
 import { handleUnexpectedError } from '../utils/errors';
 import { personaTaskPrompt, overrideSystemMessagePrompt } from '../prompts/testrun.prompts';
@@ -40,13 +40,22 @@ export async function runBrowserUseTestRunCore({
   browserViewportHeight?: number;
   maxAgentSteps?: number;
 }) {
-  // Ensure a fresh browser environment for every run by wiping any stored
-  // profile data tied to the API key before the task starts. We ignore
-  // errors here so a transient network hiccup doesn't block the test.
+  // Create a fresh Browser-Use profile for this run so session data is
+  // isolated. We fall back to no profile if creation fails.
+  let browserProfileId: string | undefined;
   try {
-    await deleteBrowserProfileForUser();
+    const profileResp = await buCreateBrowserProfile({
+      profile_name: `run-${Date.now()}`,
+      persist: true,
+      ad_blocker: true,
+      proxy: true,
+      proxy_country_code: 'us',
+      browser_viewport_width: browserViewportWidth ?? 1280,
+      browser_viewport_height: browserViewportHeight ?? 960,
+    });
+    browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
   } catch (err) {
-    console.warn("Failed to delete Browser-Use profile before run:", (err as Error).message);
+    console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
   }
 
   // Fetch test, project, persona
@@ -147,6 +156,7 @@ export async function runBrowserUseTestRunCore({
       browserViewportWidth: vpWidth,
       browserViewportHeight: vpHeight,
       maxAgentSteps: agentSteps,
+      browserProfileId,
     });
   } catch (err) {
     throw new Error("Failed to start Browser Use task: " + (err as Error).message);
@@ -175,6 +185,7 @@ export async function runBrowserUseTestRunCore({
     testRun.browserUseTaskId = browserUseTaskId;
     testRun.browserUseStatus = browserUseStatus;
     testRun.status = browserUseStatus === 'finished' ? 'succeeded' : 'running';
+    if (browserProfileId) (testRun as any).browserUseProfileId = browserProfileId;
     if (!testRun.workspace && (test as any).workspace) {
       testRun.workspace = (test as any).workspace;
     }
@@ -193,6 +204,7 @@ export async function runBrowserUseTestRunCore({
       browserUseStatus,
       browserUseCreatedAt: new Date(),
       workspace: (test as any).workspace || undefined,
+      ...(browserProfileId ? { browserUseProfileId: browserProfileId } : {}),
     });
   }
 
@@ -829,6 +841,12 @@ export const stopTestRun = async (req: Request, res: Response) => {
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
     await stopBrowserUseTask(testRun.browserUseTaskId);
 
+    // After stopping, delete the dedicated browser profile to free resources
+    if ((testRun as any).browserUseProfileId) {
+      try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); }
+      catch {}
+    }
+
     // Fetch latest Browser-Use status after stopping
     let buStatus = 'stopped';
     try {
@@ -1319,6 +1337,11 @@ async function cleanupBrowserUseTask(testRunId: string, io: any) {
 
     // Stop the browser task
     await stopBrowserUseTask(testRun.browserUseTaskId as string);
+    
+    // Delete the dedicated browser profile
+    if ((testRun as any).browserUseProfileId) {
+      try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); } catch {}
+    }
     
     // Verify the task was actually stopped (like stopTestRun does)
     let buStatus = 'stopped';

@@ -30,6 +30,9 @@ export function attachCsrfCookie(req: Request, res: Response, next: NextFunction
  * cookie is not present (first request will set it) or for safe methods.
  */
 export function requireCsrf(req: Request, res: Response, next: NextFunction) {
+  // Skip CSRF validation for specific testing routes
+  // const skipPaths = ['/api/testruns/browser-profile'];
+  // if (skipPaths.some(p => req.path.startsWith(p))) return next();
   const safeMethods = ['GET', 'HEAD', 'OPTIONS'];
   if (safeMethods.includes(req.method)) return next();
 

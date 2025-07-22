@@ -16,7 +16,7 @@ import {
   restoreTestRunFromTrash,
   getTestRuns,
   getTrashedTestRuns,
-  emptyTestRunTrash
+  emptyTestRunTrash,
 } from '../controllers/testrun.controller';
 import { requireWorkspaceAuth } from '../middleware/auth';
 import { validateBody, validateParams } from '../middleware/validate';
