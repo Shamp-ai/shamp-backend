@@ -274,7 +274,7 @@ async function finalizeTestRun(
   const TestRun = (await import('../models/testrun.model')).default;
   const { addMemory } = await import('../services/agentMemory.service');
   const { analyzeTestRunOutput, analyzeTestOutputs } = await import('../services/analysis.service');
-  const { getBrowserUseTask, getBrowserUseTaskScreenshots, getBrowserUseTaskMedia, getBrowserUseTaskStatus, stopBrowserUseTask } = await import('../services/browseruse.service');
+  const { getBrowserUseTask, getBrowserUseTaskScreenshots, getBrowserUseTaskMedia, getBrowserUseTaskStatus, stopBrowserUseTask, deleteBrowserProfile: buDeleteBrowserProfile } = await import('../services/browseruse.service');
   const Artifact = (await import('../models/artifact.model')).default;
 
   let testRun = await TestRun.findById(testRunId);
@@ -555,6 +555,11 @@ async function finalizeTestRun(
       // Recording saving has been deprecated – we no longer persist or emit recording artifacts
       testRun.browserUseStatus = 'stopped';
       if(!(await safeSave(testRun))) return;
+
+      // Delete dedicated browser profile now that run is stopped
+      if ((testRun as any).browserUseProfileId) {
+        try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); } catch {}
+      }
 
       if (io) io.emit('testRun:stopped', { testRunId: testRun._id, workspace: String(testRun.workspace) });
       polling = false;
