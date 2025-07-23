@@ -6,8 +6,9 @@ import Artifact from "../models/artifact.model";
 import TestRun from "../models/testrun.model";
 import { addMemory, searchMemories, addChatMessage, getChatHistory as getChatHistoryService } from '../services/agentMemory.service';
 import OpenAI from 'openai';
-import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask, getBrowserUseTaskMedia, getBrowserUseTaskScreenshots, deleteBrowserProfileForUser } from "../services/browseruse.service";
+import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask, getBrowserUseTaskMedia, getBrowserUseTaskScreenshots, deleteBrowserProfileForUser, createBrowserProfile as buCreateBrowserProfile, deleteBrowserProfile as buDeleteBrowserProfile } from "../services/browseruse.service";
 import { checkPermission, trackUsage } from '../services/autumn.service';
+import { handleUnexpectedError } from '../utils/errors';
 import { personaTaskPrompt, overrideSystemMessagePrompt } from '../prompts/testrun.prompts';
 import { chatAgentPrompt } from '../prompts/chat.prompts';
 import { decrypt } from '../utils/crypto';
@@ -39,13 +40,22 @@ export async function runBrowserUseTestRunCore({
   browserViewportHeight?: number;
   maxAgentSteps?: number;
 }) {
-  // Ensure a fresh browser environment for every run by wiping any stored
-  // profile data tied to the API key before the task starts. We ignore
-  // errors here so a transient network hiccup doesn't block the test.
+  // Create a fresh Browser-Use profile for this run so session data is
+  // isolated. We fall back to no profile if creation fails.
+  let browserProfileId: string | undefined;
   try {
-    await deleteBrowserProfileForUser();
+    const profileResp = await buCreateBrowserProfile({
+      profile_name: `run-${Date.now()}`,
+      persist: true,
+      ad_blocker: true,
+      proxy: true,
+      proxy_country_code: 'us',
+      browser_viewport_width: browserViewportWidth ?? 1280,
+      browser_viewport_height: browserViewportHeight ?? 960,
+    });
+    browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
   } catch (err) {
-    console.warn("Failed to delete Browser-Use profile before run:", (err as Error).message);
+    console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
   }
 
   // Fetch test, project, persona
@@ -146,6 +156,7 @@ export async function runBrowserUseTestRunCore({
       browserViewportWidth: vpWidth,
       browserViewportHeight: vpHeight,
       maxAgentSteps: agentSteps,
+      browserProfileId,
     });
   } catch (err) {
     throw new Error("Failed to start Browser Use task: " + (err as Error).message);
@@ -174,6 +185,7 @@ export async function runBrowserUseTestRunCore({
     testRun.browserUseTaskId = browserUseTaskId;
     testRun.browserUseStatus = browserUseStatus;
     testRun.status = browserUseStatus === 'finished' ? 'succeeded' : 'running';
+    if (browserProfileId) (testRun as any).browserUseProfileId = browserProfileId;
     if (!testRun.workspace && (test as any).workspace) {
       testRun.workspace = (test as any).workspace;
     }
@@ -192,6 +204,7 @@ export async function runBrowserUseTestRunCore({
       browserUseStatus,
       browserUseCreatedAt: new Date(),
       workspace: (test as any).workspace || undefined,
+      ...(browserProfileId ? { browserUseProfileId: browserProfileId } : {}),
     });
   }
 
@@ -246,7 +259,7 @@ export const startTestRun = async (req: Request, res: Response) => {
     
     return res.status(201).json({ testRun: testRunPayload, message: 'Test started. Results will be available when the task is finished.' });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to start test run');
   }
 };
 
@@ -261,7 +274,7 @@ async function finalizeTestRun(
   const TestRun = (await import('../models/testrun.model')).default;
   const { addMemory } = await import('../services/agentMemory.service');
   const { analyzeTestRunOutput, analyzeTestOutputs } = await import('../services/analysis.service');
-  const { getBrowserUseTask, getBrowserUseTaskScreenshots, getBrowserUseTaskMedia, getBrowserUseTaskStatus, stopBrowserUseTask } = await import('../services/browseruse.service');
+  const { getBrowserUseTask, getBrowserUseTaskScreenshots, getBrowserUseTaskMedia, getBrowserUseTaskStatus, stopBrowserUseTask, deleteBrowserProfile: buDeleteBrowserProfile } = await import('../services/browseruse.service');
   const Artifact = (await import('../models/artifact.model')).default;
 
   let testRun = await TestRun.findById(testRunId);
@@ -325,7 +338,7 @@ async function finalizeTestRun(
               createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
               source: "browseruse",
             });
-            testRun.artifacts.push(artifact._id);
+            testRun.artifacts.push((artifact as any)._id);
             if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
             lastScreenshotUrls.add(url);
           } catch (err) {}
@@ -359,7 +372,7 @@ async function finalizeTestRun(
               createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
               source: 'browseruse',
             });
-            testRun.artifacts.push(artifact._id);
+            testRun.artifacts.push((artifact as any)._id);
             if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
             lastStepHashes.add(stepHash);
             // Memory
@@ -543,6 +556,11 @@ async function finalizeTestRun(
       testRun.browserUseStatus = 'stopped';
       if(!(await safeSave(testRun))) return;
 
+      // Delete dedicated browser profile now that run is stopped
+      if ((testRun as any).browserUseProfileId) {
+        try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); } catch {}
+      }
+
       if (io) io.emit('testRun:stopped', { testRunId: testRun._id, workspace: String(testRun.workspace) });
       polling = false;
       break;
@@ -676,7 +694,7 @@ export const chatWithAgent = async (req: Request, res: Response) => {
 
     // Get LLM response
     const completion = await openai.chat.completions.create({
-      model: 'gpt-4.1',
+      model: 'gpt-4o',
       messages: [{ role: 'system', content: prompt }],
       max_tokens: 300,
     });
@@ -695,7 +713,7 @@ export const chatWithAgent = async (req: Request, res: Response) => {
     }
     res.json({ answer: agentResponse });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to chat with agent');
   }
 };
 
@@ -709,7 +727,7 @@ export const moveTestRunToTrash = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(req.params.id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
     
-    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    const hasAccess = await checkTestRunWorkspaceAccess((testRun as any)._id.toString(), req.workspaceId);
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -752,7 +770,7 @@ export const moveTestRunToTrash = async (req: Request, res: Response) => {
     }
     res.json({ message: "Test run moved to trash", testRun });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to move test run to trash');
   }
 };
 
@@ -779,7 +797,7 @@ export const getTestRun = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(id).populate({ path: 'test persona artifacts', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "TestRun not found" });
     
-    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    const hasAccess = await checkTestRunWorkspaceAccess((testRun as any)._id.toString(), req.workspaceId);
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -805,7 +823,7 @@ export const getTestRun = async (req: Request, res: Response) => {
         : String(testRun.test as any),
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get test run');
   }
 };
 
@@ -820,13 +838,19 @@ export const stopTestRun = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
     
-    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    const hasAccess = await checkTestRunWorkspaceAccess((testRun as any)._id.toString(), req.workspaceId);
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
     
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
     await stopBrowserUseTask(testRun.browserUseTaskId);
+
+    // After stopping, delete the dedicated browser profile to free resources
+    if ((testRun as any).browserUseProfileId) {
+      try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); }
+      catch {}
+    }
 
     // Fetch latest Browser-Use status after stopping
     let buStatus = 'stopped';
@@ -853,7 +877,7 @@ export const stopTestRun = async (req: Request, res: Response) => {
       browserUseStatus: testRun.browserUseStatus,
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to stop test run');
   }
 };
 
@@ -867,7 +891,7 @@ export const pauseTestRun = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
     
-    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    const hasAccess = await checkTestRunWorkspaceAccess((testRun as any)._id.toString(), req.workspaceId);
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -898,7 +922,7 @@ export const pauseTestRun = async (req: Request, res: Response) => {
       browserUseStatus: testRun.browserUseStatus,
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to pause test run');
   }
 };
 
@@ -912,7 +936,7 @@ export const resumeTestRun = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
     
-    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    const hasAccess = await checkTestRunWorkspaceAccess((testRun as any)._id.toString(), req.workspaceId);
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -943,7 +967,7 @@ export const resumeTestRun = async (req: Request, res: Response) => {
       browserUseStatus: testRun.browserUseStatus,
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to resume test run');
   }
 };
 
@@ -985,7 +1009,7 @@ export const getChatHistory = async (req: Request, res: Response) => {
     });
     res.json(messages);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get chat history');
   }
 };
 
@@ -1004,7 +1028,7 @@ export const getSuccessfulTestRunsCount = async (req: Request, res: Response) =>
     
     res.json({ count });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get successful test runs count');
   }
 };
 
@@ -1023,7 +1047,7 @@ export const getFailedTestRunsCount = async (req: Request, res: Response) => {
     
     res.json({ count });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get failed test runs count');
   }
 };
 
@@ -1045,7 +1069,7 @@ export const getTestRunsCounts = async (req: Request, res: Response) => {
       total: successfulCount + failedCount,
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get test runs counts');
   }
 };
 
@@ -1059,7 +1083,7 @@ export const getTestRunMedia = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(id);
     if (!testRun) return res.status(404).json({ error: "TestRun not found" });
     
-    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    const hasAccess = await checkTestRunWorkspaceAccess((testRun as any)._id.toString(), req.workspaceId);
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -1095,7 +1119,7 @@ export const getTestRunMedia = async (req: Request, res: Response) => {
           createdBy: req.user._id,
           source: 'browseruse',
         });
-        testRun.artifacts.push(artifact._id);
+        testRun.artifacts.push((artifact as any)._id);
         if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
       } catch {}
     }
@@ -1104,7 +1128,7 @@ export const getTestRunMedia = async (req: Request, res: Response) => {
 
     res.json(mediaArr);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get test run media');
   }
 };
 
@@ -1117,7 +1141,7 @@ export const restoreTestRunFromTrash = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(req.params.id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
     
-    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    const hasAccess = await checkTestRunWorkspaceAccess((testRun as any)._id.toString(), req.workspaceId);
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -1137,7 +1161,7 @@ export const restoreTestRunFromTrash = async (req: Request, res: Response) => {
     }
     res.json({ message: "Test run restored from trash", testRun });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to restore test run from trash');
   }
 };
 
@@ -1180,7 +1204,7 @@ export const getTestRuns = async (req: Request, res: Response) => {
 
     res.json(result);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get test runs');
   }
 };
 
@@ -1228,7 +1252,7 @@ export const getTrashedTestRuns = async (req: Request, res: Response) => {
 
     res.json(result);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get trashed test runs');
   }
 };
 
@@ -1304,7 +1328,7 @@ export const emptyTestRunTrash = async (req: Request, res: Response) => {
 
     res.json({ message: `${deletedCount} test runs permanently deleted from trash`, deletedCount });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to empty test run trash');
   }
 };
 
@@ -1318,6 +1342,11 @@ async function cleanupBrowserUseTask(testRunId: string, io: any) {
 
     // Stop the browser task
     await stopBrowserUseTask(testRun.browserUseTaskId as string);
+    
+    // Delete the dedicated browser profile
+    if ((testRun as any).browserUseProfileId) {
+      try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); } catch {}
+    }
     
     // Verify the task was actually stopped (like stopTestRun does)
     let buStatus = 'stopped';
@@ -1396,7 +1425,7 @@ export const deleteTestRun = async (req: Request, res: Response) => {
     const testRun = await TestRun.findById(id).populate({ path: 'test', populate: { path: 'createdBy' } });
     if (!testRun) return res.status(404).json({ error: "Test run not found" });
     
-    const hasAccess = await checkTestRunWorkspaceAccess(testRun._id.toString(), req.workspaceId);
+    const hasAccess = await checkTestRunWorkspaceAccess((testRun as any)._id.toString(), req.workspaceId);
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
@@ -1449,6 +1478,6 @@ export const deleteTestRun = async (req: Request, res: Response) => {
     }
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to delete test run');
   }
 };

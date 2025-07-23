@@ -2,8 +2,8 @@ import { MongoClient } from 'mongodb';
 import OpenAI from 'openai';
 
 const MONGODB_URI = process.env.MONGODB_URI!;
-const DB_NAME = process.env.MONGODB_DB || 'test';
-const COLLECTION = process.env.AGENT_MEMORY_COLLECTION || 'agent_memories';
+const DB_NAME = process.env.MONGODB_DB;
+const COLLECTION = process.env.AGENT_MEMORY_COLLECTION as string;
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY!;
 const EMBEDDING_MODEL = 'text-embedding-3-small';
 
@@ -64,7 +64,7 @@ export async function searchMemories({ testId, testRunId, query, topK = 5 }: {
   const col = await getCollection();
 
   const vectorStage: any = {
-    index: 'agent_memories',
+    index: COLLECTION,
     path: 'embedding',
     queryVector: embedding,
     numCandidates: topK * 5,

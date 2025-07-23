@@ -12,6 +12,7 @@ import {
   getWorkspaceBatchTests
 } from "../utils/permissions";
 import { checkPermission } from '../services/autumn.service';
+import { handleUnexpectedError } from '../utils/errors';
 
 export const createBatchTest = async (req: Request, res: Response) => {
   try {
@@ -68,7 +69,7 @@ export const createBatchTest = async (req: Request, res: Response) => {
     }
     res.status(201).json(batchTest);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to create batch test');
   }
 };
 
@@ -126,7 +127,7 @@ export const getAllBatchTests = async (req: Request, res: Response) => {
 
     res.json(formatted);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get all batch tests');
   }
 };
 
@@ -197,7 +198,7 @@ export const getBatchTestById = async (req: Request, res: Response) => {
         : String(batchTest.batchPersona),
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get batch test by ID');
   }
 };
 
@@ -238,7 +239,7 @@ export const updateBatchTest = async (req: Request, res: Response) => {
     }
     res.json(batchTest);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to update batch test');
   }
 };
 
@@ -273,7 +274,7 @@ export const moveBatchTestToTrash = async (req: Request, res: Response) => {
     }
     res.json({ message: 'BatchTest moved to trash', batchTest });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to move batch test to trash');
   }
 };
 
@@ -306,7 +307,7 @@ export const restoreBatchTestFromTrash = async (req: Request, res: Response) => 
     if (io) io.emit('batchTest:updated', { ...batchTest.toObject(), workspace: req.workspaceId });
     res.json({ message: 'BatchTest restored', batchTest });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to restore batch test from trash');
   }
 };
 
@@ -375,7 +376,7 @@ export const deleteBatchTest = async (req: Request, res: Response) => {
     }
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to delete batch test');
   }
 };
 
@@ -400,7 +401,7 @@ export const getBatchTestAnalysisHistory = async (req: Request, res: Response) =
     const analysisHistory = Array.isArray(batchTest.analysis) ? batchTest.analysis : [];
     res.json(analysisHistory);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get batch test analysis history');
   }
 };
 
@@ -437,7 +438,7 @@ export const duplicateBatchTest = async (req: Request, res: Response) => {
     if (io) io.emit('batchTest:created', { ...duplicated.toObject(), workspace: req.workspaceId });
     res.status(201).json(duplicated);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to duplicate batch test');
   }
 };
 
@@ -497,7 +498,7 @@ export const getTestRunsForBatchTest = async (req: Request, res: Response) => {
 
     res.json(result);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get test runs for batch test');
   }
 };
 
@@ -556,7 +557,7 @@ export const getTrashedBatchTests = async (req: Request, res: Response) => {
 
     res.json(formatted);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get trashed batch tests');
   }
 };
 
@@ -622,6 +623,6 @@ export const emptyBatchTestTrash = async (req: Request, res: Response) => {
 
     res.json({ message: `${deletedCount} batch tests permanently deleted from trash`, deletedCount });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to empty batch test trash');
   }
 }; 

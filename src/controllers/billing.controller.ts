@@ -3,6 +3,7 @@ import { getCustomerSummary, attachProduct, getProduct, getBillingPortalUrl } fr
 import { getUserWorkspaceRole } from '../utils/permissions';
 import Workspace from '../models/workspace.model';
 import User from '../models/user.model';
+import { handleUnexpectedError } from '../utils/errors';
 
 /**
  * GET /api/billing/summary
@@ -17,7 +18,7 @@ export const getBillingSummary = async (req: Request, res: Response) => {
     const summary = await getCustomerSummary(req.workspaceId);
     res.json(summary);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message || 'Failed to fetch billing summary' });
+    handleUnexpectedError(res, err, 'Failed to fetch billing summary');
   }
 };
 
@@ -55,7 +56,7 @@ export const attachProductCheckout = async (req: Request, res: Response) => {
     }
 
     const result = await attachProduct({
-      workspaceId: workspace._id.toString(),
+      workspaceId: (workspace as any)._id.toString(),
       productId,
       customerName: workspace.name,
       customerEmail: userDoc.email,
@@ -65,8 +66,7 @@ export const attachProductCheckout = async (req: Request, res: Response) => {
 
     res.json(result);
   } catch (err: any) {
-    console.error('attachProductCheckout error:', err?.response?.data || err);
-    res.status(500).json({ error: (err as Error).message || 'Failed to create checkout session' });
+    handleUnexpectedError(res, err, 'Failed to create checkout session');
   }
 };
 
@@ -91,8 +91,7 @@ export const createBillingPortalSession = async (req: Request, res: Response) =>
     const result = await getBillingPortalUrl({ workspaceId: req.workspaceId, returnUrl });
     res.json(result);
   } catch (err) {
-    console.error('createBillingPortalSession error:', err);
-    res.status(500).json({ error: (err as Error).message || 'Failed to create billing portal session' });
+    handleUnexpectedError(res, err, 'Failed to create billing portal session');
   }
 };
 
@@ -120,6 +119,6 @@ export const getProductInfo = async (req: Request, res: Response) => {
     const product = await getProduct(productId);
     res.json(product);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message || 'Failed to fetch product info' });
+    handleUnexpectedError(res, err, 'Failed to fetch product info');
   }
 }; 

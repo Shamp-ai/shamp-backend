@@ -35,21 +35,17 @@ function emit(event: string, payload: any) {
 // This is a simple polling worker. In production, use a job queue or scheduler.
 export async function processScheduledTestRuns() {
   const now = new Date();
-  // Find all pending runs whose scheduledFor time has arrived
-  const pendingRuns = await TestRun.find({
-    status: 'pending',
-    scheduledFor: { $lte: now }
-  });
-  for (const run of pendingRuns) {
+  while (true) {
+    // Atomically claim one pending run at a time to prevent duplicate workers
+    const run = await TestRun.findOneAndUpdate(
+      { status: 'pending', scheduledFor: { $lte: now }, trashed: { $ne: true } },
+      { $set: { status: 'running', browserUseStatus: 'running', startedAt: new Date() } },
+      { new: true }
+    );
+    if (!run) break; // none left to process
+
     try {
-      // Mark as running *first* (so duplicate checks consider it active),
-      // but delay the real-time "started" emit until after Browser-Use task
-      // is created – this guarantees `browserUseTaskId` is present when the
-      // UI subsequently calls stop/pause/resume.
-      run.status = 'running';
-      run.browserUseStatus = 'running';
-      run.startedAt = new Date();
-      await run.save();
+      // Already claimed and status set to running above
 
       // Fetch related docs and launch Browser-Use task. This also writes the
       // new `browserUseTaskId` into the same TestRun row via

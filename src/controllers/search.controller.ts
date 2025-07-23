@@ -5,9 +5,10 @@ import { generateEmbedding } from "../services/embedding.service";
 import { 
   checkWorkspaceAccess
 } from "../utils/permissions";
+import { handleUnexpectedError } from "../utils/errors";
 
 // Name of the MongoDB Atlas vector search index to use. Keep it configurable via env but fallback to a sensible default.
-const TEST_VECTOR_INDEX = process.env.TEST_VECTOR_INDEX || "tests_vector_index";
+const TEST_VECTOR_INDEX = process.env.TEST_VECTOR_INDEX as string;
 
 // Maximum number of search results to return if the client does not specify a limit.
 const DEFAULT_LIMIT = 20;
@@ -164,7 +165,7 @@ export const searchTests = async (req: Request, res: Response) => {
     res.json(finalResp);
   } catch (err) {
     console.error("searchTests error", err);
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Search failed');
   }
 };
 
@@ -265,6 +266,6 @@ export const searchNames = async (req: Request, res: Response) => {
     res.json({ tests, projects, personas, batchpersonas });
   } catch (err) {
     console.error("searchNames error", err);
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Name search failed');
   }
 }; 

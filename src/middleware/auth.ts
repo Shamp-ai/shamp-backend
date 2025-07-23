@@ -1,7 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { betterAuthService } from "../services/betterAuth.service";
 import User from "../models/user.model";
-import { fromNodeHeaders } from "better-auth/node";
 import jwt from "jsonwebtoken";
 import { getUserDefaultWorkspace, checkWorkspaceAccess } from "../utils/permissions";
 
@@ -14,42 +12,48 @@ declare global {
 }
 
 export const requireAuth = async (req: Request, res: Response, next: NextFunction) => {
-  // 1. Check for Bearer JWT
+  // Attempt to locate JWT in Authorization header or auth cookie
   const authHeader = req.headers.authorization;
+  let token: string | undefined;
+
   if (authHeader && authHeader.startsWith("Bearer ")) {
-    const token = authHeader.substring(7);
-    try {
-      const payload = jwt.verify(token, process.env.JWT_SECRET!);
-      // Find the user in your DB
-      const user = await User.findById((payload as any).userId);
-      if (!user) return res.status(401).json({ error: "User not found" });
-      req.user = { _id: user._id.toString(), invitedBy: user.invitedBy } as any;
-      
-      // Extract workspace context (optional - will be set to user's default if not provided)
-      const workspaceId = req.headers['x-workspace-id'] as string || req.query.workspace as string;
-      if (workspaceId) {
-        // Verify user has access to this workspace
-        const hasAccess = await checkWorkspaceAccess(user._id.toString(), workspaceId);
-        if (!hasAccess) {
-          return res.status(403).json({ error: "Access denied to workspace" });
-        }
-        req.workspaceId = workspaceId;
-      } else {
-        // Use user's default workspace
-        const defaultWorkspace = await getUserDefaultWorkspace(user._id.toString());
-        if (defaultWorkspace) {
-          req.workspaceId = defaultWorkspace;
-        }
-      }
-      
-      return next();
-    } catch (err) {
-      console.error('JWT verification error:', err);
+    token = authHeader.substring(7);
+  } else if (req.cookies && typeof req.cookies.auth === 'string') {
+    token = req.cookies.auth;
+  }
+
+  if (!token) {
     return res.status(401).json({ error: "Invalid or expired token" });
   }
+
+  try {
+    const payload = jwt.verify(token, process.env.JWT_SECRET!);
+    // Find the user in your DB
+    const user = await User.findById((payload as any).userId);
+    if (!user) return res.status(401).json({ error: "User not found" });
+    req.user = { _id: (user as any)._id.toString(), invitedBy: user.invitedBy } as any;
+    
+    // Extract workspace context (optional - will be set to user's default if not provided)
+    const workspaceId = req.headers['x-workspace-id'] as string || req.query.workspace as string;
+    if (workspaceId) {
+      // Verify user has access to this workspace
+      const hasAccess = await checkWorkspaceAccess((user as any)._id.toString(), workspaceId);
+      if (!hasAccess) {
+        return res.status(403).json({ error: "Access denied to workspace" });
+      }
+      req.workspaceId = workspaceId;
+    } else {
+      // Use user's default workspace
+      const defaultWorkspace = await getUserDefaultWorkspace((user as any)._id.toString());
+      if (defaultWorkspace) {
+        req.workspaceId = defaultWorkspace;
+      }
+    }
+    return next();
+  } catch (err) {
+    console.error('JWT verification error:', err);
+    return res.status(401).json({ error: "Invalid or expired token" });
   }
-  // No valid JWT found
-  return res.status(401).json({ error: "Invalid or expired token" });
 };
 
 export function extractBearerToken(req: Request, res: Response, next: NextFunction) {

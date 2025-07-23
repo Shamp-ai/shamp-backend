@@ -40,6 +40,7 @@ export async function runBrowserUseTask({
   browserViewportWidth,
   browserViewportHeight,
   maxAgentSteps,
+  browserProfileId,
 }: {
   task: string;
   model?: string;
@@ -58,6 +59,7 @@ export async function runBrowserUseTask({
   browserViewportWidth?: number;
   browserViewportHeight?: number;
   maxAgentSteps?: number;
+  browserProfileId?: string;
 }) {
   const payload: any = {
     task,
@@ -77,6 +79,7 @@ export async function runBrowserUseTask({
   if (typeof browserViewportWidth === 'number') payload.browser_viewport_width = browserViewportWidth;
   if (typeof browserViewportHeight === 'number') payload.browser_viewport_height = browserViewportHeight;
   if (typeof maxAgentSteps === 'number') payload.max_agent_steps = maxAgentSteps;
+  if (browserProfileId) payload.browser_profile_id = browserProfileId;
   // To guarantee a fresh session, pass browserSettings: { user_data_dir: null }
   const response = await axios.post(`${BASE_URL}/run-task`, payload, { headers: getHeaders() });
   return response.data; // Contains taskId, live_url, etc.
@@ -152,6 +155,38 @@ export async function deleteBrowserProfileForUser() {
   const response = await axios.post(
     `${BASE_URL}/delete-browser-profile-for-user`,
     null,
+    { headers: getHeaders() }
+  );
+  return response.data;
+}
+
+// ------------------- Browser Profile Management -------------------
+
+/**
+ * Create a Browser-Use profile.
+ * Expected payload keys (per latest API spec):
+ *   profile_name            – string (required)
+ *   description             – string (optional)
+ *   browser_viewport_width  – number (px)
+ *   browser_viewport_height – number (px)
+ *   persist                 – boolean (persist browser data)
+ *   ad_blocker              – boolean
+ *   proxy                   – boolean (enable proxy)
+ *   proxy_country_code      – string ISO-3166 country code e.g. "us"
+ */
+export async function createBrowserProfile(payload: Record<string, any>) {
+  const response = await axios.post(
+    `${BASE_URL}/browser-profiles`,
+    payload,
+    { headers: getHeaders() }
+  );
+  return response.data; // Returns created profile object
+}
+
+// Delete an existing browser profile by ID
+export async function deleteBrowserProfile(profileId: string) {
+  const response = await axios.delete(
+    `${BASE_URL}/browser-profiles/${encodeURIComponent(profileId)}`,
     { headers: getHeaders() }
   );
   return response.data;

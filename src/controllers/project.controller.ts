@@ -12,6 +12,7 @@ import {
   getUserWorkspaceRole
 } from "../utils/permissions";
 import { checkPermission, trackUsage } from '../services/autumn.service';
+import { handleUnexpectedError } from '../utils/errors';
 
 function isEncrypted(val: string) {
   return typeof val === 'string' && val.split(':').length === 3;
@@ -111,7 +112,7 @@ export const createProject = async (req: Request, res: Response) => {
 
     res.status(201).json(projectObj);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to create project');
   }
 };
 
@@ -219,7 +220,7 @@ export const getProjects = async (req: Request, res: Response) => {
     });
     res.json(accessibleProjects);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to fetch projects');
   }
 };
 
@@ -274,7 +275,7 @@ export const getProject = async (req: Request, res: Response) => {
     }
     res.json(projectObj);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get project');
   }
 };
 
@@ -371,7 +372,7 @@ export const updateProject = async (req: Request, res: Response) => {
     }
     res.json(projectObj);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to update project');
   }
 };
 
@@ -488,7 +489,7 @@ export const deleteProject = async (req: Request, res: Response) => {
 
     res.json({ message: "Project deleted" });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to delete project');
   }
 };
 
@@ -527,7 +528,7 @@ export const moveProjectToTrash = async (req: Request, res: Response) => {
     }
     res.json({ message: "Project moved to trash", project });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to move project to trash');
   }
 };
 
@@ -566,7 +567,7 @@ export const restoreProjectFromTrash = async (req: Request, res: Response) => {
     
     res.json({ message: 'Project restored', project });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to restore project from trash');
   }
 };
 
@@ -591,7 +592,7 @@ export const getProjectsCount = async (req: Request, res: Response) => {
     
     res.json({ count });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get projects count');
   }
 };
 
@@ -616,7 +617,7 @@ export const getTrashedProjects = async (req: Request, res: Response) => {
     
     res.json(trashedProjects);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get trashed projects');
   }
 };
 
@@ -748,7 +749,7 @@ export const emptyProjectTrash = async (req: Request, res: Response) => {
  
     res.json({ message: `${deletedCount} projects permanently deleted from trash`, deletedCount });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to empty project trash');
   }
 };
 
@@ -778,7 +779,7 @@ export const getProjectTests = async (req: Request, res: Response) => {
     const tests = await Test.find({ project: req.params.projectId, trashed: { $ne: true } });
     res.json(tests);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get project tests');
   }
 };
 
@@ -833,6 +834,6 @@ export const getProjectTestruns = async (req: Request, res: Response) => {
 
     res.json(result);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get project testruns');
   }
 }; 

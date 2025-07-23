@@ -10,6 +10,7 @@ import {
   checkTestScheduleWorkspaceAccess
 } from "../utils/permissions";
 import { checkPermission } from '../services/autumn.service';
+import { handleUnexpectedError } from '../utils/errors';
 
 // Create a recurring schedule
 export const createRecurringSchedule = async (req: Request, res: Response) => {
@@ -28,7 +29,7 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
       }
     } catch (billErr: any) {
       console.error('Billing check failed (createRecurringSchedule):', billErr);
-      return res.status(500).json({ error: 'Billing check failed' });
+      return handleUnexpectedError(res, billErr, 'Billing check failed');
     }
     
     const { testId, personaId, recurrenceRule } = req.body;
@@ -96,8 +97,8 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
     };
 
     const payload = {
-      _id: schedule._id.toString(),
-      testId: test._id.toString(),
+      _id: (schedule as any)._id.toString(),
+      testId: (test as any)._id.toString(),
       testName: test.name,
       testDescription: test.description,
       projectName: (test.project && typeof test.project==='object' && 'name' in test.project) ? (test.project as any).name : undefined,
@@ -112,7 +113,7 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
     }
     res.status(201).json(payload);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to create recurring schedule');
   }
 };
 
@@ -167,7 +168,7 @@ export const updateRecurringSchedule = async (req: Request, res: Response) => {
     if(populated){
       const t:any = populated.test;
       payload = {
-        _id: populated._id.toString(),
+        _id: (populated as any)._id.toString(),
         testId: t?._id?.toString(),
         testName: t?.name,
         testDescription: t?.description,
@@ -187,7 +188,7 @@ export const updateRecurringSchedule = async (req: Request, res: Response) => {
 
     res.json(payload);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to update recurring schedule');
   }
 };
 
@@ -217,7 +218,7 @@ export const deleteRecurringSchedule = async (req: Request, res: Response) => {
 
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to delete recurring schedule');
   }
 };
 
@@ -249,7 +250,7 @@ export const getRecurringSchedules = async (req: Request, res: Response) => {
     
     res.json(accessibleSchedules);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get recurring schedules');
   }
 };
 
@@ -270,7 +271,7 @@ export const scheduleTestRun = async (req: Request, res: Response) => {
       }
     } catch (billErr: any) {
       console.error('Billing check failed (scheduleTestRun):', billErr);
-      return res.status(500).json({ error: 'Billing check failed' });
+      return handleUnexpectedError(res, billErr, 'Billing check failed');
     }
     
     const { testId, personaId, scheduledFor } = req.body;
@@ -318,7 +319,7 @@ export const scheduleTestRun = async (req: Request, res: Response) => {
     }
     res.status(201).json(testRun);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to schedule test run');
   }
 };
 
@@ -360,7 +361,7 @@ export const updateScheduledTestRun = async (req: Request, res: Response) => {
 
     res.json(testRun);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to update scheduled test run');
   }
 };
 
@@ -390,7 +391,7 @@ export const deleteScheduledTestRun = async (req: Request, res: Response) => {
 
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to delete scheduled test run');
   }
 };
 
@@ -425,7 +426,7 @@ export const cancelScheduledTestRun = async (req: Request, res: Response) => {
 
     res.json({ success: true, testRun });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to cancel scheduled test run');
   }
 };
 
@@ -459,7 +460,7 @@ export const cancelRecurringSchedule = async (req: Request, res: Response) => {
 
     res.json({ success: true, schedule });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to cancel recurring schedule');
   }
 };
 
@@ -520,8 +521,8 @@ export const getWorkspaceSchedules = async (req: Request, res: Response) => {
       if (!t || t.trashed) continue;
 
       result.push({
-        _id: sch._id.toString(),
-        testId: t._id.toString(),
+        _id: (sch as any)._id.toString(),
+        testId: (t as any)._id.toString(),
         testName: t.name,
         testDescription: t.description,
         projectName: (t.project && typeof t.project === 'object' && 'name' in t.project) ? (t.project as any).name : undefined,
@@ -537,7 +538,7 @@ export const getWorkspaceSchedules = async (req: Request, res: Response) => {
 
     res.json(result);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get workspace schedules');
   }
 };
 
@@ -567,7 +568,7 @@ export const moveScheduleToTrash = async (req: Request, res: Response) => {
 
     res.json({ message: "Schedule moved to trash", schedule });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to move schedule to trash');
   }
 };
 
@@ -609,7 +610,7 @@ export const restoreScheduleFromTrash = async (req: Request, res: Response) => {
     if(populated){
       const t:any = populated.test;
       payload = {
-        _id: populated._id.toString(),
+        _id: (populated as any)._id.toString(),
         testId: t?._id?.toString(),
         testName: t?.name,
         testDescription: t?.description,
@@ -627,7 +628,7 @@ export const restoreScheduleFromTrash = async (req: Request, res: Response) => {
 
     res.json({ message: "Schedule restored", schedule: payload });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to restore schedule from trash');
   }
 };
 
@@ -694,7 +695,7 @@ export const getTrashedSchedules = async (req: Request, res: Response) => {
     };
 
     const result = schedules.map(schedule => ({
-      _id: schedule._id.toString(),
+      _id: (schedule as any)._id.toString(),
       testId: (schedule.test as any)?._id?.toString(),
       testName: (schedule.test as any)?.name,
       testDescription: (schedule.test as any)?.description,
@@ -708,7 +709,7 @@ export const getTrashedSchedules = async (req: Request, res: Response) => {
 
     res.json(result);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get trashed schedules');
   }
 };
 
@@ -749,6 +750,6 @@ export const emptyTestScheduleTrash = async (req: Request, res: Response) => {
 
     res.json({ message: `${deletedCount} test schedules permanently deleted from trash`, deletedCount });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to empty test schedule trash');
   }
 }; 

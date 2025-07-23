@@ -4,6 +4,7 @@ import Workspace from "../models/workspace.model";
 import WorkspaceMembership from "../models/workspaceMembership.model";
 import { validatePassword, capitalizeName, validateEmail } from "../utils/validation";
 import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
 import * as googleAuthService from '../services/googleAuth.service';
 import bcrypt from 'bcryptjs';
 import { sendEmail } from '../services/resend.service';
@@ -28,8 +29,26 @@ import { cancelProduct } from "../services/autumn.service";
 import TTSAudio from "../models/ttsAudio.model";
 import { CloudinaryService } from "../services/cloudinary.service";
 import { deleteVoice } from "../services/elevenlabs.service";
+import { handleUnexpectedError } from "../utils/errors";
 
 const INVITE_SECRET = process.env.INVITE_SECRET || 'supersecret';
+
+// Helper to set auth cookie consistently
+function setAuthCookie(res: Response, token: string) {
+  res.cookie('auth', token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 24 * 60 * 60 * 1000, // 24 hours
+  });
+}
+
+// Silent session refresh: verify existing auth cookie via requireAuth middleware,
+// then issue a fresh cookie with a new 15-minute window.
+// export const refreshSession = async (req: Request, res: Response) => {
+//   // Session now lasts 24h; silent refresh not required. Keeping endpoint for compatibility.
+//   return res.status(204).send();
+// };
 
 export const createUserAccount = async (req: Request, res: Response) => {
   try {
@@ -98,14 +117,14 @@ export const createUserAccount = async (req: Request, res: Response) => {
     });
 
     // Set the user's default workspace
-    user.defaultWorkspace = workspace._id;
+    user.defaultWorkspace = (workspace as any)._id;
     await user.save();
 
     // Seed Free plan in Autumn for this new workspace and capture potential checkout URL
     let checkoutUrl: string | undefined;
     try {
       await createCustomer({
-        workspaceId: workspace._id.toString(),
+        workspaceId: (workspace as any)._id.toString(),
         customerName: `${firstName} ${lastName}`.trim(),
         customerEmail: user.email,
       });
@@ -121,6 +140,9 @@ export const createUserAccount = async (req: Request, res: Response) => {
       process.env.JWT_SECRET!,
       { expiresIn: '1d' }
     );
+
+    // Set HttpOnly auth cookie
+    setAuthCookie(res, token);
     // Send verification email
     const frontendLoginUrl = `${process.env.FRONTEND_URL}?verified=1`;
     const backendVerifyUrl = `${process.env.BACKEND_URL || 'http://localhost:4000'}/api/users/verify-email?token=${verificationToken}&callbackURL=${encodeURIComponent(frontendLoginUrl)}`;
@@ -146,7 +168,7 @@ export const createUserAccount = async (req: Request, res: Response) => {
     }
     return res.status(201).json({ user, token, checkoutUrl });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to create account');
   }
 };
 
@@ -175,7 +197,7 @@ export const getUsers = async (req: Request, res: Response) => {
 
     res.json(formatted);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to fetch users');
   }
 };
 
@@ -198,7 +220,7 @@ export const updateUser = async (req: Request, res: Response) => {
     if (!user) return res.status(404).json({ error: "User not found" });
     res.json(user);
   } catch (err) {
-    res.status(400).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to update user');
   }
 };
 
@@ -241,7 +263,7 @@ export const deleteUser = async (req: Request, res: Response) => {
     
     res.json({ message: "User removed from workspace" });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to delete user');
   }
 };
 
@@ -299,37 +321,42 @@ export const getCurrentUser = async (req: Request, res: Response) => {
       defaultWorkspace: user.defaultWorkspace
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to fetch current user');
   }
 };
 
 export const emailLogin = async (req: Request, res: Response) => {
-  const { email, password } = req.body;
-  if (!email || !password) {
-    return res.status(400).json({ error: "Email and password are required." });
+  try {
+    const { email, password } = req.body;
+    if (!email || !password) {
+      return res.status(400).json({ error: "Email and password are required." });
+    }
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(400).json({ error: "No account found with this email." });
+    }
+    if (!user.password) {
+      return res.status(400).json({ error: "This account does not have a password set. Please log in with Google or use 'Forgot password' to set a password." });
+    }
+    const isMatch = await bcrypt.compare(password, user.password || '');
+    if (!isMatch) {
+      return res.status(400).json({ error: "Incorrect password. Please try again." });
+    }
+    if (!user.emailVerified) {
+      return res.status(400).json({ error: "Please verify your email address before logging in." });
+    }
+    // Issue JWT
+    const token = jwt.sign(
+      { userId: user._id, email: user.email },
+      process.env.JWT_SECRET!,
+      { expiresIn: '1d' }
+    );
+    res.setHeader("set-auth-token", token);
+    setAuthCookie(res, token);
+    return res.status(200).json({ user, token });
+  } catch (err) {
+    handleUnexpectedError(res, err, 'Login failed');
   }
-  const user = await User.findOne({ email });
-  if (!user) {
-    return res.status(400).json({ error: "No account found with this email." });
-  }
-  if (!user.password) {
-    return res.status(400).json({ error: "This account does not have a password set. Please log in with Google or use 'Forgot password' to set a password." });
-  }
-  const isMatch = await bcrypt.compare(password, user.password || '');
-  if (!isMatch) {
-    return res.status(400).json({ error: "Incorrect password. Please try again." });
-  }
-  if (!user.emailVerified) {
-    return res.status(400).json({ error: "Please verify your email address before logging in." });
-  }
-  // Issue JWT
-  const token = jwt.sign(
-    { userId: user._id, email: user.email },
-    process.env.JWT_SECRET!,
-    { expiresIn: '1d' }
-  );
-  res.setHeader("set-auth-token", token);
-  return res.status(200).json({ user, token });
 };
 
 export const inviteUser = async (req: Request, res: Response) => {
@@ -408,7 +435,7 @@ export const inviteUser = async (req: Request, res: Response) => {
       userType // Optional: let frontend know what type of invite was sent
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to send invite');
   }
 };
 
@@ -526,13 +553,13 @@ export const acceptInvite = async (req: Request, res: Response) => {
         joinedAt: new Date(),
       });
 
-      user.defaultWorkspace = personalWs._id;
+      user.defaultWorkspace = (personalWs as any)._id;
       await user.save();
 
       // Seed Free plan in Autumn for personal workspace
       try {
         await createCustomer({
-          workspaceId: personalWs._id.toString(),
+          workspaceId: (personalWs as any)._id.toString(),
           customerName: `${firstName} ${lastName}`.trim(),
           customerEmail: user.email,
         });
@@ -568,7 +595,7 @@ export const acceptInvite = async (req: Request, res: Response) => {
       });
     }
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to accept invite');
   }
 };
 
@@ -668,9 +695,11 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
       { expiresIn: '1d' }
     );
 
+    // Set auth cookie for OAuth flow
+    setAuthCookie(res, token);
     const redirectUrl = invitePayload
-      ? `${process.env.FRONTEND_URL}/home?token=${token}&invited=true`
-      : `${process.env.FRONTEND_URL}/home?token=${token}`;
+      ? `${process.env.FRONTEND_URL}/home?invited=true`
+      : `${process.env.FRONTEND_URL}/home`;
 
     // Variable to hold potential checkout URL coming from Autumn
     let checkoutUrl: string | undefined;
@@ -695,12 +724,12 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
         });
 
         // Set the user's default workspace
-        user.defaultWorkspace = workspace._id;
+        user.defaultWorkspace = (workspace as any)._id;
 
         // Seed Free plan in Autumn for this new workspace – capture checkout URL if returned
         try {
           await createCustomer({
-            workspaceId: workspace._id.toString(),
+            workspaceId: (workspace as any)._id.toString(),
             customerName: `${user.firstName} ${user.lastName}`.trim(),
             customerEmail: user.email,
           });
@@ -847,7 +876,7 @@ export const hasPassword = async (req: Request, res: Response) => {
     if (!user) return res.status(404).json({ error: "User not found" });
     res.json({ hasPassword: !!user.password });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to check password');
   }
 };
 
@@ -877,7 +906,7 @@ export const changePassword = async (req: Request, res: Response) => {
     await user.save();
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to change password');
   }
 };
 
@@ -895,7 +924,7 @@ export const getWorkspaceMaxAgentSteps = async (req: Request, res: Response) => 
     
     res.json({ maxAgentStepsDefault: workspace.maxAgentStepsDefault });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get workspace max agent steps');
   }
 };
 
@@ -985,7 +1014,7 @@ export const updateWorkspace = async (req: Request, res: Response) => {
       ownerId: workspace.ownerId
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to update workspace');
   }
 };
 
@@ -1013,7 +1042,7 @@ export const getWorkspaceAdmin = async (req: Request, res: Response) => {
       profilePicture: owner.profilePicture
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get workspace admin');
   }
 };
 
@@ -1088,7 +1117,7 @@ export const joinWorkspaceViaInvite = async (req: Request, res: Response) => {
       inviterName
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to join workspace via invite');
   }
 };
 
@@ -1194,7 +1223,7 @@ export const seamlessJoinWorkspace = async (req: Request, res: Response) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to join workspace');
   }
 }; 
 
@@ -1222,7 +1251,7 @@ export const actualDeleteUser = async (req: Request, res: Response) => {
 
     // Collect test ids before we wipe tests so we can delete agent memories
     const testsInOwnedWorkspaces = await Test.find({ workspace: { $in: workspaceIds } }).select("_id");
-    const testIdsForMemDeletion = testsInOwnedWorkspaces.map((t) => t._id.toString());
+    const testIdsForMemDeletion = testsInOwnedWorkspaces.map((t: any) => t._id.toString());
 
     // 2. Before wiping collections, delete TTS audio (Cloudinary + DB) and ElevenLabs voices tied to personas in these workspaces
     if (workspaceIds.length > 0) {
@@ -1278,7 +1307,7 @@ export const actualDeleteUser = async (req: Request, res: Response) => {
       // Attempt to cancel the product subscription(s) in Autumn for each workspace (best-effort)
       await Promise.all(
         workspaceIds.map((wsId) =>
-          cancelProduct({ workspaceId: wsId.toString(), productId: "free" }).catch(() => null)
+          cancelProduct({ workspaceId: (wsId as any).toString(), productId: "free" }).catch(() => null)
         )
       );
     }

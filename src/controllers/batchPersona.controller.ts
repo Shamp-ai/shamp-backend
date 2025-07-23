@@ -10,6 +10,7 @@ import {
   getWorkspaceBatchPersonas
 } from "../utils/permissions";
 import { checkPermission } from '../services/autumn.service';
+import { handleUnexpectedError } from '../utils/errors';
 
 export const createBatchPersona = async (req: Request, res: Response) => {
   try {
@@ -60,7 +61,7 @@ export const createBatchPersona = async (req: Request, res: Response) => {
     }
     res.status(201).json(batchPersona);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to create batch persona');
   }
 };
 
@@ -85,7 +86,7 @@ export const getAllBatchPersonas = async (req: Request, res: Response) => {
     
     res.json(sortedBatchPersonas);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to fetch batch personas');
   }
 };
 
@@ -114,7 +115,7 @@ export const getBatchPersonaById = async (req: Request, res: Response) => {
     
     res.json(batchPersona);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to fetch batch persona');
   }
 };
 
@@ -182,7 +183,7 @@ export const deleteBatchPersona = async (req: Request, res: Response) => {
     }
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to delete batch persona');
   }
 };
 
@@ -227,7 +228,7 @@ export const updateBatchPersonaName = async (req: Request, res: Response) => {
 
     res.json(batchPersona);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to update batch persona');
   }
 }; 
 

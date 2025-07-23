@@ -2,6 +2,10 @@ import dotenv from "dotenv";
 dotenv.config({ path: __dirname + '/../.env' });
 import express, { Request, Response } from "express";
 import cors from 'cors';
+import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
+import { attachCsrfCookie, requireCsrf } from './middleware/csrf';
+import rateLimit from 'express-rate-limit';
 import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { connectDB } from "./lib/mongo";
@@ -37,7 +41,17 @@ const io = new SocketIOServer(server, {
 // Socket.IO authentication middleware
 io.use(async (socket, next) => {
   try {
-    const token = socket.handshake.auth?.token;
+    let token = socket.handshake.auth?.token as string | undefined;
+    // Fallback to auth cookie when no token sent explicitly
+    if (!token && socket.handshake.headers?.cookie) {
+      const cookieHeader = socket.handshake.headers.cookie;
+      const parsed: Record<string,string> = {};
+      cookieHeader.split(';').forEach(part => {
+        const [k,v] = part.trim().split('=');
+        if (k) parsed[k] = decodeURIComponent(v||'');
+      });
+      token = parsed['auth'];
+    }
     if (!token) {
       return next(new Error("Authentication error: No token provided"));
     }
@@ -48,7 +62,7 @@ io.use(async (socket, next) => {
       return next(new Error("Authentication error: User not found"));
     }
     // Attach user info to socket
-    (socket as any).user = { _id: user._id.toString() };
+    (socket as any).user = { _id: (user as any)._id.toString() };
     next();
   } catch (err) {
     next(new Error("Authentication error: Invalid or expired token"));
@@ -59,12 +73,63 @@ app.set('io', io);
 const PORT = process.env.PORT || 4000;
 
 app.use(express.json());
+// Parse cookies
+app.use(cookieParser());
+// Set CSRF cookie if missing
+app.use(attachCsrfCookie);
+// Security middleware
+app.use(helmet());
+// CSRF validation for non-safe methods (after CORS, before routers)
+app.use(requireCsrf);
+
+// Selective rate-limiting
+// 1. Auth-related routes: protect against brute-force
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,                 // 10 attempts per IP
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// 2. Password reset endpoints: tighter limit
+const pwLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// 3. TTS generation (fallback – we already have custom limiter middleware)
+const ttsLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Mount the selective limiters before routers
+app.use('/api/users/login', authLimiter);
+app.use('/api/users/create-account', authLimiter);
+app.use('/api/users/forgot-password', pwLimiter);
+app.use('/api/users/reset-password', pwLimiter);
+app.use('/api/tts', ttsLimiter);
 // Enable CORS for frontend
 app.use(cors({
   origin: process.env.FRONTEND_URL || 'http://localhost:3000',
   credentials: true,
   exposedHeaders: ['set-auth-token'],
 }));
+
+// Trust proxy so req.secure works behind load balancer
+if (process.env.NODE_ENV === 'production') {
+  app.set('trust proxy', 1);
+  app.use((req, res, next) => {
+    if (!req.secure) {
+      return res.redirect(`https://${req.headers.host}${req.url}`);
+    }
+    next();
+  });
+}
 
 // Quick test routes for Firecrawl
 app.post('/api/firecrawl/extract-best-practices', runExtractUxUiBestPracticesController);

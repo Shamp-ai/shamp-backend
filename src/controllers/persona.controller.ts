@@ -5,6 +5,7 @@ import { DicebearService } from '../services/dicebear.service';
 import { CloudinaryService } from '../services/cloudinary.service';
 import { capitalizeName } from "../utils/validation";
 import { checkPermission, trackUsage } from '../services/autumn.service';
+import { handleUnexpectedError } from '../utils/errors';
 import { 
   checkWorkspaceAccess,
   getWorkspacePersonas
@@ -34,27 +35,17 @@ export const createPersona = async (req: Request, res: Response) => {
       return res.status(500).json({ error: 'Billing check failed' });
     }
 
-    // 1. Try OpenAI DALL·E 3 avatar; fall back to DiceBear SVG
+    // Generate avatar using DiceBear only
     const personaData = { name: capitalizedName, gender, traits, background, description, goals, frustrations, preferredDevices };
     let avatarUrl = '';
     try {
-      const avatarBuffer = await OpenAIImageService.generateAvatarBuffer(personaData);
-      avatarUrl = await CloudinaryService.uploadAvatarBuffer(
-        avatarBuffer,
-        capitalizedName.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now(),
-        'jpg'
+      const avatarSvg = await DicebearService.generateAvatarSvg(personaData);
+      avatarUrl = await CloudinaryService.uploadAvatarSvg(
+        avatarSvg,
+        capitalizedName.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
       );
-    } catch (uploadErr) {
-      console.error('OpenAI avatar generation failed, falling back to DiceBear:', uploadErr);
-      try {
-        const avatarSvg = await DicebearService.generateAvatarSvg(personaData);
-        avatarUrl = await CloudinaryService.uploadAvatarSvg(
-          avatarSvg,
-          capitalizedName.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
-        );
-      } catch (svgErr) {
-        avatarUrl = '';
-      }
+    } catch {
+      avatarUrl = '';
     }
 
     // 3. Create persona with avatarUrl
@@ -91,7 +82,7 @@ export const createPersona = async (req: Request, res: Response) => {
 
     res.status(201).json(persona);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to create persona');
   }
 };
 
@@ -110,7 +101,7 @@ export const getPersonas = async (req: Request, res: Response) => {
     
     res.json(sortedPersonas);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to fetch personas');
   }
 };
 
@@ -138,7 +129,7 @@ export const getPersona = async (req: Request, res: Response) => {
     
     res.json(persona);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to fetch persona');
   }
 };
 
@@ -191,34 +182,18 @@ export const updatePersona = async (req: Request, res: Response) => {
       } as any;
 
       try {
-        const buffer = await OpenAIImageService.generateAvatarBuffer(personaDataForAvatar);
-        // delete old avatar
+        const svg = await DicebearService.generateAvatarSvg(personaDataForAvatar);
         if (persona.avatarUrl) {
           const matches = persona.avatarUrl.match(/\/personas\/([^\.\/]+)\./);
           if (matches && matches[1]) {
             await CloudinaryService.deleteAvatar(`personas/${matches[1]}`);
           }
         }
-        persona.avatarUrl = await CloudinaryService.uploadAvatarBuffer(
-          buffer,
-          persona.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now(),
-          'jpg'
+        persona.avatarUrl = await CloudinaryService.uploadAvatarSvg(
+          svg,
+          persona.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
         );
-      } catch (avatarErr) {
-        try {
-          const svg = await DicebearService.generateAvatarSvg(personaDataForAvatar);
-          if (persona.avatarUrl) {
-            const matches = persona.avatarUrl.match(/\/personas\/([^\.\/]+)\./);
-            if (matches && matches[1]) {
-              await CloudinaryService.deleteAvatar(`personas/${matches[1]}`);
-            }
-          }
-          persona.avatarUrl = await CloudinaryService.uploadAvatarSvg(
-            svg,
-            persona.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
-          );
-        } catch {}
-      }
+      } catch {}
     }
 
     await persona.save();
@@ -229,7 +204,7 @@ export const updatePersona = async (req: Request, res: Response) => {
     }
     res.json(persona);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to update persona');
   }
 };
 
@@ -271,12 +246,12 @@ export const deletePersona = async (req: Request, res: Response) => {
     const BatchPersona = (await import('../models/batchPersona.model')).default;
     const batch = await BatchPersona.findOne({ personas: persona._id });
     if (batch) {
-      batch.personas = batch.personas.filter((pid: any) => pid.toString() !== persona._id.toString());
+      batch.personas = batch.personas.filter((pid: any) => pid.toString() !== (persona as any)._id.toString());
       if (batch.personas.length === 0) {
         await batch.deleteOne();
         const ioDel = req.app.get('io');
         if (ioDel) {
-          ioDel.emit('batchPersona:deleted', { _id: batch._id.toString(), workspace: req.workspaceId });
+          ioDel.emit('batchPersona:deleted', { _id: (batch as any)._id.toString(), workspace: req.workspaceId });
         }
       } else {
         await batch.save();
@@ -299,7 +274,7 @@ export const deletePersona = async (req: Request, res: Response) => {
         workspaceId: req.workspaceId,
         featureId: 'personas',
         value: -1,
-        idempotencyKey: `delpers_${persona._id}`,
+        idempotencyKey: `delpers_${(persona as any)._id}`,
       });
     } catch (refundErr) {
       console.error('Autumn trackUsage error (delete persona):', refundErr);
@@ -307,7 +282,7 @@ export const deletePersona = async (req: Request, res: Response) => {
 
     res.json({ message: "Persona deleted" });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to delete persona');
   }
 };
 
@@ -384,7 +359,7 @@ export const uploadPersonaDocument = async (req: Request, res: Response) => {
 
     res.status(201).json({ created: createdPersonas, errors });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to upload persona document');
   }
 }; 
 
@@ -401,7 +376,7 @@ export const getPersonasCount = async (req: Request, res: Response) => {
     
     res.json({ count });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    handleUnexpectedError(res, err, 'Failed to get personas count');
   }
 };    
 
