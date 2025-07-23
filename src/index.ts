@@ -79,7 +79,14 @@ app.use(cookieParser());
 app.use(attachCsrfCookie);
 // Security middleware
 app.use(helmet());
-// CSRF validation for non-safe methods (after CORS, before routers)
+// Enable CORS for frontend (must run before CSRF so all responses include CORS headers)
+app.use(cors({
+  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+  credentials: true,
+  exposedHeaders: ['set-auth-token'],
+}));
+
+// CSRF validation for non-safe methods (runs after CORS)
 app.use(requireCsrf);
 
 // Selective rate-limiting
@@ -113,12 +120,6 @@ app.use('/api/users/create-account', authLimiter);
 app.use('/api/users/forgot-password', pwLimiter);
 app.use('/api/users/reset-password', pwLimiter);
 app.use('/api/tts', ttsLimiter);
-// Enable CORS for frontend
-app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
-  credentials: true,
-  exposedHeaders: ['set-auth-token'],
-}));
 
 // Trust proxy so req.secure works behind load balancer
 if (process.env.NODE_ENV === 'production') {
