@@ -18,6 +18,8 @@ export function attachCsrfCookie(req: Request, res: Response, next: NextFunction
       httpOnly: false, // must be readable by JS so the header can be set
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
+      // Allow cross-subdomain sharing in production (web.<domain> & api.<domain>)
+      domain: process.env.COOKIE_DOMAIN || undefined,
       maxAge: 24 * 60 * 60 * 1000, // 1 day – not sensitive
     });
   }
