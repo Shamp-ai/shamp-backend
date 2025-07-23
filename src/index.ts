@@ -135,7 +135,7 @@ if (process.env.NODE_ENV === 'production') {
 app.post('/api/firecrawl/extract-best-practices', runExtractUxUiBestPracticesController);
 app.post('/api/firecrawl/extract-single', runExtractBestPracticeFromUrlController);
 
-app.get("/health", (_req: Request, res: Response) => {
+app.get("/api/health", (_req: Request, res: Response) => {
   res.status(200).json({ status: "ok" });
 });
 
