@@ -22,6 +22,17 @@ export function attachCsrfCookie(req: Request, res: Response, next: NextFunction
       domain: process.env.COOKIE_DOMAIN || undefined,
       maxAge: 24 * 60 * 60 * 1000, // 1 day – not sensitive
     });
+    // If we're on a subdomain like api.example.com and there is an older
+    // host-only cookie (without Domain attribute) still lingering, clear it so
+    // downstream CSRF checks don't see two different tokens.
+    if (process.env.COOKIE_DOMAIN && req.hostname && req.hostname !== process.env.COOKIE_DOMAIN.replace(/^\./, '')) {
+      res.cookie('csrf', '', {
+        httpOnly: false,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 0, // delete immediately
+      });
+    }
   }
   next();
 }
