@@ -7,6 +7,12 @@ export interface IProject extends Document {
   description?: string;
   url: string;
   authCredentials?: Record<string, string>;
+  /**
+   * Optional persistent Browser-Use profile that stores the saved login session
+   * (cookies, localStorage, etc.) for this project. When present we re-use this
+   * profile in test runs so the agent starts in an already-authenticated state.
+   */
+  browserProfileId?: string;
   paymentCredentials?: Record<string, string>;
   trashed?: boolean;
   createdAt: Date;
@@ -25,6 +31,7 @@ const ProjectSchema: Schema = new Schema(
     paymentCredentials: { type: Schema.Types.Mixed },
     trashed: { type: Boolean, default: false },
     previewImageUrl: { type: String },
+    browserProfileId: { type: String },
   },
   { timestamps: true }
 );
