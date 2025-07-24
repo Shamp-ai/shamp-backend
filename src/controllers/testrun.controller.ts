@@ -110,6 +110,8 @@ export async function runBrowserUseTestRunCore({
 
   // Add both auth and payment credentials to secrets
   let secrets: Record<string,string> = {};
+  // Base browser settings (fresh session by default)
+  let browserSettings: any = { user_data_dir: null };
   if (project.authCredentials && Object.keys(project.authCredentials).length) {
     const decryptedAuth = Object.fromEntries(
       Object.entries(project.authCredentials).map(([k, v]) => {
@@ -121,6 +123,16 @@ export async function runBrowserUseTestRunCore({
       })
     );
     secrets = { ...secrets, ...decryptedAuth };
+
+    // If storageState is present, prepare browserSettings
+    if (decryptedAuth.storageState) {
+      try {
+        const parsedStorage = JSON.parse(decryptedAuth.storageState as string);
+        browserSettings = { ...(browserSettings || {}), storage_state: parsedStorage };
+        // Remove from secrets so it's not sent as plain text
+        delete secrets.storageState;
+      } catch {}
+    }
   }
   if (project.paymentCredentials && Object.keys(project.paymentCredentials).length) {
     const decryptedPayment = Object.fromEntries(
@@ -150,7 +162,7 @@ export async function runBrowserUseTestRunCore({
     browserUseTask = await runBrowserUseTask({
       task,
       overrideSystemMessage,
-      browserSettings: { user_data_dir: null },
+      browserSettings,
       secrets,
       allowedDomains,
       browserViewportWidth: vpWidth,
