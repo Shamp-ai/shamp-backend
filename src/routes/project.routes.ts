@@ -13,6 +13,7 @@ import {
   getProjectTestruns,
   emptyProjectTrash,
   createProjectAuthSession,
+  finishProjectAuthSession,
 } from "../controllers/project.controller";
 import { requireWorkspaceAuth } from "../middleware/auth";
 import { validateBody, validateParams } from "../middleware/validate";
@@ -63,5 +64,6 @@ router.patch("/:id/restore", requireWorkspaceAuth, validateParams(idParamSchema)
 // Delete a project (requires workspace context)
 router.delete("/:id", requireWorkspaceAuth, validateParams(idParamSchema), deleteProject);
 router.post("/auth-session", requireWorkspaceAuth, validateBody(authSessionSchema), createProjectAuthSession);
+router.post("/auth-session/:taskId/complete", requireWorkspaceAuth, finishProjectAuthSession);
 
 export default router; 

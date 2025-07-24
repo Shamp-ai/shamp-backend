@@ -901,9 +901,47 @@ export const createProjectAuthSession = async (req: Request, res: Response) => {
     const fullTask = await getBrowserUseTask(taskId);
     const liveUrl = fullTask.live_url || fullTask.liveUrl;
 
-    res.status(201).json({ live_url: liveUrl });
+    res.status(201).json({ live_url: liveUrl, taskId, browserProfileId: profileId });
 
   } catch (err) {
     handleUnexpectedError(res, err, 'Failed to start auth session');
+  }
+}; 
+
+// Complete auth session: fetch cookies and return encrypted storageState
+export const finishProjectAuthSession = async (req: Request, res: Response) => {
+  try {
+    const { taskId } = req.params as { taskId?: string };
+    const { browserProfileId } = req.body as { browserProfileId?: string };
+    if (!taskId) return res.status(400).json({ error: 'taskId param required' });
+
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
+    }
+
+    const role = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (role !== 'admin') {
+      return res.status(403).json({ error: 'Only workspace admins can finish authentication sessions' });
+    }
+
+    const { getBrowserUseTask, deleteBrowserProfile } = await import('../services/browseruse.service');
+
+    const taskDetails = await getBrowserUseTask(taskId);
+    const cookies = taskDetails?.browser_data?.cookies || [];
+    if (!Array.isArray(cookies) || cookies.length === 0) {
+      return res.status(400).json({ error: 'No cookies found in task. Did you complete login?' });
+    }
+
+    const storageState = JSON.stringify({ cookies, origins: [] });
+    const encrypted = encrypt(storageState);
+
+    // Clean up profile if provided
+    if (browserProfileId) {
+      try { await deleteBrowserProfile(browserProfileId); } catch {}
+    }
+
+    res.json({ storageState: encrypted });
+  } catch (err) {
+    handleUnexpectedError(res, err, 'Failed to finish auth session');
   }
 }; 
