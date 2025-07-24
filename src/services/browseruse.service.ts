@@ -70,7 +70,7 @@ export async function runBrowserUseTask({
   if (messageContext) payload.message_context = messageContext;
   if (browserSettings) payload.browser_settings = browserSettings;
   if (agentSettings) payload.agent_settings = agentSettings;
-  payload.save_browser_data = !!saveBrowserData;
+  if (saveBrowserData) payload.save_browser_data = true;
   if (useAdBlock) payload.use_adblock = useAdBlock;
   if (useProxy) payload.use_proxy = useProxy;
   payload.highlight_elements = !!highlightElements;
