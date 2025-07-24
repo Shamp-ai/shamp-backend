@@ -12,8 +12,6 @@ import {
   getProjectTests,
   getProjectTestruns,
   emptyProjectTrash,
-  createProjectAuthSession,
-  finishProjectAuthSession,
 } from "../controllers/project.controller";
 import { requireWorkspaceAuth } from "../middleware/auth";
 import { validateBody, validateParams } from "../middleware/validate";
@@ -25,7 +23,6 @@ const projectSchema = z.object({
   description: z.string().optional(),
   authCredentials: z.record(z.string()).optional(),
   paymentCredentials: z.record(z.string()).optional(),
-  browserProfileId: z.string().optional(),
 });
 
 const projectUpdateSchema = projectSchema.partial();
@@ -33,8 +30,6 @@ const projectUpdateSchema = projectSchema.partial();
 const objectIdRegex = /^[a-f\d]{24}$/i;
 const idParamSchema = z.object({ id: z.string().regex(objectIdRegex, 'Invalid id') });
 const projectIdParamSchema = z.object({ projectId: z.string().regex(objectIdRegex, 'Invalid project id') });
-
-const authSessionSchema = z.object({ url: z.string().url() });
 
 const router = Router();
 
@@ -64,7 +59,5 @@ router.patch("/:id/trash", requireWorkspaceAuth, validateParams(idParamSchema), 
 router.patch("/:id/restore", requireWorkspaceAuth, validateParams(idParamSchema), restoreProjectFromTrash);
 // Delete a project (requires workspace context)
 router.delete("/:id", requireWorkspaceAuth, validateParams(idParamSchema), deleteProject);
-router.post("/auth-session", requireWorkspaceAuth, validateBody(authSessionSchema), createProjectAuthSession);
-router.post("/auth-session/:taskId/complete", requireWorkspaceAuth, finishProjectAuthSession);
 
 export default router; 

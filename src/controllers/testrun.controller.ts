@@ -41,36 +41,28 @@ export async function runBrowserUseTestRunCore({
   maxAgentSteps?: number;
 }) {
   // Create a fresh Browser-Use profile for this run so session data is
-  // Decide which Browser-Use profile to use.
-  // 1) If the project already has a persistent profile (recorded during the
-  //    interactive auth session) we always re-use it so the session is logged-in.
-  // 2) Otherwise we create a brand-new profile for isolation.
+  // isolated. We fall back to no profile if creation fails.
   let browserProfileId: string | undefined;
+  try {
+    const profileResp = await buCreateBrowserProfile({
+      profile_name: `run-${Date.now()}`,
+      persist: true,
+      ad_blocker: true,
+      proxy: true,
+      proxy_country_code: 'us',
+      browser_viewport_width: browserViewportWidth ?? 1280,
+      browser_viewport_height: browserViewportHeight ?? 960,
+    });
+    browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
+  } catch (err) {
+    console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
+  }
 
   // Fetch test, project, persona
   const test = await Test.findById(testId);
   if (!test) throw new Error("Test not found");
   const project = await Project.findById(test.project);
   if (!project) throw new Error("Project not found");
-
-  if ((project as any).browserProfileId) {
-    browserProfileId = String((project as any).browserProfileId);
-  } else {
-    try {
-      const profileResp = await buCreateBrowserProfile({
-        profile_name: `run-${Date.now()}`,
-        persist: true,
-        ad_blocker: true,
-        proxy: true,
-        proxy_country_code: 'us',
-        browser_viewport_width: browserViewportWidth ?? 1280,
-        browser_viewport_height: browserViewportHeight ?? 960,
-      });
-      browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
-    } catch (err) {
-      console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
-    }
-  }
 
   // ----- Billing: ensure workspace has enough credits (20) to start a test run -----
   const workspaceId = (test as any).workspace ? String((test as any).workspace) : undefined;
@@ -116,15 +108,8 @@ export async function runBrowserUseTestRunCore({
     allowedDomains.push(urlObj.hostname);
   } catch {}
 
-  // Ensure Google OAuth endpoints are reachable (needed for sessions using
-  // saved browser profiles).
-  if (!allowedDomains.includes('accounts.google.com')) {
-    allowedDomains.push('accounts.google.com');
-  }
-
   // Add both auth and payment credentials to secrets
   let secrets: Record<string,string> = {};
-  // No browserSettings overrides; we rely on Browser-Use profile for auth session.
   if (project.authCredentials && Object.keys(project.authCredentials).length) {
     const decryptedAuth = Object.fromEntries(
       Object.entries(project.authCredentials).map(([k, v]) => {
@@ -136,8 +121,6 @@ export async function runBrowserUseTestRunCore({
       })
     );
     secrets = { ...secrets, ...decryptedAuth };
-
-    // storageState is no longer supported – we only use persistent Browser-Use profiles.
   }
   if (project.paymentCredentials && Object.keys(project.paymentCredentials).length) {
     const decryptedPayment = Object.fromEntries(
@@ -167,6 +150,7 @@ export async function runBrowserUseTestRunCore({
     browserUseTask = await runBrowserUseTask({
       task,
       overrideSystemMessage,
+      browserSettings: { user_data_dir: null },
       secrets,
       allowedDomains,
       browserViewportWidth: vpWidth,

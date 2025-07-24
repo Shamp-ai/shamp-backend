@@ -21,7 +21,7 @@ function isEncrypted(val: string) {
 // Create a new project
 export const createProject = async (req: Request, res: Response) => {
   try {
-    let { name, description, url, authCredentials, paymentCredentials, browserProfileId } = req.body;
+    let { name, description, url, authCredentials, paymentCredentials } = req.body;
     if (!name || !url) {
       return res.status(400).json({ error: "Project name and url are required." });
     }
@@ -82,7 +82,6 @@ export const createProject = async (req: Request, res: Response) => {
       createdBy: req.user._id,
       workspace: req.workspaceId,
       previewImageUrl,
-      ...(browserProfileId ? { browserProfileId } : {}),
     });
 
     // Populate createdBy for Socket.IO event
@@ -306,7 +305,7 @@ export const updateProject = async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Forbidden' });
     }
     
-    let { name, description, url, authCredentials, paymentCredentials, browserProfileId } = req.body;
+    let { name, description, url, authCredentials, paymentCredentials } = req.body;
     let urlChanged = false;
     if (name !== undefined) project.name = capitalizeName(name);
     if (description !== undefined) project.description = description;
@@ -331,14 +330,6 @@ export const updateProject = async (req: Request, res: Response) => {
         if (typeof v === 'string') encryptedPayment[k] = isEncrypted(v) ? v : encrypt(v);
       }
       project.paymentCredentials = encryptedPayment;
-    }
-    if (browserProfileId !== undefined) {
-      // Allow clearing by passing empty string/null
-      if (browserProfileId) {
-        (project as any).browserProfileId = browserProfileId;
-      } else {
-        (project as any).browserProfileId = undefined;
-      }
     }
     // If URL changed, regenerate screenshot
     if (urlChanged) {
@@ -844,115 +835,5 @@ export const getProjectTestruns = async (req: Request, res: Response) => {
     res.json(result);
   } catch (err) {
     handleUnexpectedError(res, err, 'Failed to get project testruns');
-  }
-}; 
-
-export const createProjectAuthSession = async (req: Request, res: Response) => {
-  try {
-    const { url } = req.body as { url?: string };
-    if (!url) return res.status(400).json({ error: 'url required' });
-
-    if (!req.user || !req.workspaceId) {
-      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
-    }
-
-    // Only workspace admins can record an auth session (they hold credentials)
-    const role = await getUserWorkspaceRole(req.user._id, req.workspaceId);
-    if (role !== 'admin') {
-      return res.status(403).json({ error: 'Only workspace admins can record authentication sessions' });
-    }
-
-    // Build allowed domains array
-    const allowedDomains: string[] = [];
-    try {
-      const urlObj = new URL(url);
-      allowedDomains.push(urlObj.hostname);
-    } catch {}
-    allowedDomains.push('accounts.google.com');
-
-    // Browser profile to isolate this interactive session
-    const {
-      runBrowserUseTask,
-      getBrowserUseTask,
-      createBrowserProfile,
-    } = await import('../services/browseruse.service');
-
-    let profileId: string | undefined;
-    try {
-      const profileResp = await createBrowserProfile({
-        profile_name: `auth-${Date.now()}`,
-        persist: true,
-        ad_blocker: true,
-        proxy: true,
-        proxy_country_code: 'us',
-        browser_viewport_width: 1280,
-        browser_viewport_height: 960,
-      });
-      profileId = profileResp.profile_id || profileResp.id || profileResp._id;
-    } catch (err) {
-      console.warn('Failed to create Browser-Use profile for auth session:', (err as Error).message);
-    }
-
-    const buTask = await runBrowserUseTask({
-      task: `Open ${url} and wait for the user to complete login`,
-      allowedDomains,
-      saveBrowserData: true,
-      browserViewportWidth: 1280,
-      browserViewportHeight: 960,
-      browserProfileId: profileId,
-    });
-
-    const taskId = buTask.id || buTask.task_id || buTask._id;
-    if (!taskId) return res.status(500).json({ error: 'Failed to create Browser-Use task' });
-
-    // Poll for live_url availability (max ~5s)
-    let liveUrl: string | undefined = undefined;
-    for (let i = 0; i < 5; i++) {
-      const taskDet = await getBrowserUseTask(taskId);
-      liveUrl = taskDet.live_url || taskDet.liveUrl;
-      if (liveUrl) break;
-      await new Promise(r=>setTimeout(r,1000));
-    }
-
-    res.status(201).json({ live_url: liveUrl || null, taskId, browserProfileId: profileId });
-
-  } catch (err) {
-    handleUnexpectedError(res, err, 'Failed to start auth session');
-  }
-}; 
-
-// Complete auth session: simply verify that browser data exists so the
-// persistent Browser-Use profile is valid. No cookies are extracted or stored
-// in the database – the profile itself now holds the session.
-export const finishProjectAuthSession = async (req: Request, res: Response) => {
-  try {
-    const { taskId } = req.params as { taskId?: string };
-    const { browserProfileId } = req.body as { browserProfileId?: string };
-
-    if (!taskId) return res.status(400).json({ error: 'taskId param required' });
-
-    if (!req.user || !req.workspaceId) {
-      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
-    }
-
-    const role = await getUserWorkspaceRole(req.user._id, req.workspaceId);
-    if (role !== 'admin') {
-      return res.status(403).json({ error: 'Only workspace admins can finish authentication sessions' });
-    }
-
-    // We still hit the task once to make sure the browser data was saved; this
-    // gives early feedback if the user forgot to log in.
-    const { getBrowserUseTask } = await import('../services/browseruse.service');
-    const taskDetails = await getBrowserUseTask(taskId);
-    const cookies = taskDetails?.browser_data?.cookies || [];
-    if (!Array.isArray(cookies) || cookies.length === 0) {
-      return res.status(400).json({ error: 'No cookies found in task. Did you complete login?' });
-    }
-
-    // Profile is kept (persist=true) so we do not delete it.
-
-    res.json({ ok: true, browserProfileId });
-  } catch (err) {
-    handleUnexpectedError(res, err, 'Failed to finish auth session');
   }
 }; 
