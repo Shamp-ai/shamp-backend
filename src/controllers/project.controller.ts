@@ -837,3 +837,73 @@ export const getProjectTestruns = async (req: Request, res: Response) => {
     handleUnexpectedError(res, err, 'Failed to get project testruns');
   }
 }; 
+
+export const createProjectAuthSession = async (req: Request, res: Response) => {
+  try {
+    const { url } = req.body as { url?: string };
+    if (!url) return res.status(400).json({ error: 'url required' });
+
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: 'Not authenticated or workspace context missing' });
+    }
+
+    // Only workspace admins can record an auth session (they hold credentials)
+    const role = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (role !== 'admin') {
+      return res.status(403).json({ error: 'Only workspace admins can record authentication sessions' });
+    }
+
+    // Build allowed domains array
+    const allowedDomains: string[] = [];
+    try {
+      const urlObj = new URL(url);
+      allowedDomains.push(urlObj.hostname);
+    } catch {}
+    allowedDomains.push('accounts.google.com');
+
+    // Browser profile to isolate this interactive session
+    const {
+      runBrowserUseTask,
+      getBrowserUseTask,
+      createBrowserProfile,
+    } = await import('../services/browseruse.service');
+
+    let profileId: string | undefined;
+    try {
+      const profileResp = await createBrowserProfile({
+        profile_name: `auth-${Date.now()}`,
+        persist: true,
+        ad_blocker: true,
+        proxy: true,
+        proxy_country_code: 'us',
+        browser_viewport_width: 1280,
+        browser_viewport_height: 960,
+      });
+      profileId = profileResp.profile_id || profileResp.id || profileResp._id;
+    } catch (err) {
+      console.warn('Failed to create Browser-Use profile for auth session:', (err as Error).message);
+    }
+
+    const buTask = await runBrowserUseTask({
+      task: `Open ${url} and wait for the user to complete login`,
+      allowedDomains,
+      saveBrowserData: true,
+      highlightElements: true,
+      browserViewportWidth: 1280,
+      browserViewportHeight: 960,
+      browserProfileId: profileId,
+    });
+
+    const taskId = buTask.id || buTask.task_id || buTask._id;
+    if (!taskId) return res.status(500).json({ error: 'Failed to create Browser-Use task' });
+
+    // Retrieve live_url
+    const fullTask = await getBrowserUseTask(taskId);
+    const liveUrl = fullTask.live_url || fullTask.liveUrl;
+
+    res.status(201).json({ live_url: liveUrl });
+
+  } catch (err) {
+    handleUnexpectedError(res, err, 'Failed to start auth session');
+  }
+}; 
