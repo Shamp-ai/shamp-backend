@@ -403,6 +403,7 @@ export const deleteProject = async (req: Request, res: Response) => {
     }
     
     const io = req.app.get('io');
+    let testsDeleted = 0;
     const deleteTests = req.query.deleteTests === 'true';
     
     if (deleteTests) {
@@ -448,6 +449,7 @@ export const deleteProject = async (req: Request, res: Response) => {
           }
         }
         await test.deleteOne();
+        testsDeleted++;
         if (io) {
           io.emit('test:deleted', { _id: test._id, workspace: req.workspaceId });
         }
@@ -487,6 +489,20 @@ export const deleteProject = async (req: Request, res: Response) => {
       console.error('Autumn trackUsage error (project delete):', refundErr);
     }
 
+    // Refund test credits as well
+    if (testsDeleted > 0) {
+      try {
+        await trackUsage({
+          workspaceId: req.workspaceId,
+          featureId: 'tests',
+          value: -testsDeleted,
+          idempotencyKey: `delproj_tests_${project._id}`,
+        });
+      } catch (testRefundErr) {
+        console.error('Autumn trackUsage error (tests delete):', testRefundErr);
+      }
+    }
+ 
     res.json({ message: "Project deleted" });
   } catch (err) {
     handleUnexpectedError(res, err, 'Failed to delete project');
@@ -653,6 +669,7 @@ export const emptyProjectTrash = async (req: Request, res: Response) => {
 
     const deleteTests = req.query.deleteTests === 'true';
     let deletedCount = 0;
+    let testsDeletedTotal = 0;
     const io = req.app.get('io');
 
     for (const project of trashedProjects) {
@@ -699,6 +716,7 @@ export const emptyProjectTrash = async (req: Request, res: Response) => {
             }
           }
           await test.deleteOne();
+          testsDeletedTotal++;
           if (io) {
             io.emit('test:deleted', { _id: test._id, workspace: req.workspaceId });
           }
@@ -744,6 +762,20 @@ export const emptyProjectTrash = async (req: Request, res: Response) => {
         });
       } catch (refundErr) {
         console.error('Autumn trackUsage error (empty project trash):', refundErr);
+      }
+    }
+
+    // refund tests
+    if (testsDeletedTotal > 0) {
+      try {
+        await trackUsage({
+          workspaceId: req.workspaceId,
+          featureId: 'tests',
+          value: -testsDeletedTotal,
+          idempotencyKey: `emptyprojtrash_tests_${req.workspaceId}_${Date.now()}`,
+        });
+      } catch (testsRefundErr) {
+        console.error('Autumn trackUsage error (empty project trash tests):', testsRefundErr);
       }
     }
  
