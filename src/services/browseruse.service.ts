@@ -182,4 +182,13 @@ export async function deleteBrowserProfile(profileId: string) {
   return response.data;
 }
 
+// Retrieve an existing browser profile by ID – returns profile JSON or throws (404/400)
+export async function getBrowserProfile(profileId: string) {
+  const response = await axios.get(
+    `${BASE_URL}/browser-profiles/${encodeURIComponent(profileId)}`,
+    { headers: getHeaders() }
+  );
+  return response.data;
+}
+
 // You can add more functions for other endpoints as needed (e.g., scheduling, etc.) 
