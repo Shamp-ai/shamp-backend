@@ -46,33 +46,25 @@ export async function runBrowserUseTestRunCore({
   const project = await Project.findById(test.project);
   if (!project) throw new Error("Project not found");
 
-  // Decide which Browser-Use profile to use.
-  let browserProfileId: string | undefined;
-  if ((project as any).authMode === 'oauth' && (project as any).browserUseProfileId) {
-    // Reuse existing persistent profile
-    browserProfileId = (project as any).browserUseProfileId;
-  } else {
-    // Create a fresh profile (credentials mode OR first-time oauth)
-    try {
-      const profileResp = await buCreateBrowserProfile({
-        profile_name: `run-${Date.now()}`,
-        persist: true,
-        ad_blocker: true,
-        proxy: true,
-        proxy_country_code: 'us',
-        browser_viewport_width: browserViewportWidth ?? 1280,
-        browser_viewport_height: browserViewportHeight ?? 960,
-      });
-      browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
+  // TEMPORARY WORKAROUND: always start with a fresh Browser-Use profile to avoid 400 errors when
+  // re-using a stored profile on OAuth projects. Remove this block once Browser-Use resolves the
+  // profile_id + payload validation issue.
 
-      // If this is an OAuth project without a stored profile, persist it for future runs
-      if ((project as any).authMode === 'oauth' && !(project as any).browserUseProfileId && browserProfileId) {
-        (project as any).browserUseProfileId = browserProfileId;
-        try { await project.save(); } catch {}
-      }
-    } catch (err) {
-      console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
-    }
+  let browserProfileId: string | undefined;
+
+  try {
+    const profileResp = await buCreateBrowserProfile({
+      profile_name: `run-${Date.now()}`,
+      persist: true,
+      ad_blocker: true,
+      proxy: true,
+      proxy_country_code: 'us',
+      browser_viewport_width: browserViewportWidth ?? 1280,
+      browser_viewport_height: browserViewportHeight ?? 960,
+    });
+    browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
+  } catch (err) {
+    console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
   }
 
   // ----- Billing: ensure workspace has enough credits (20) to start a test run -----
@@ -169,7 +161,6 @@ export async function runBrowserUseTestRunCore({
     browserUseTask = await runBrowserUseTask({
       task,
       overrideSystemMessage,
-      browserSettings: { user_data_dir: null },
       secrets,
       allowedDomains,
       browserViewportWidth: vpWidth,

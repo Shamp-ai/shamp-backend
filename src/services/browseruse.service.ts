@@ -29,7 +29,6 @@ export async function runBrowserUseTask({
   extendSystemMessage,
   overrideSystemMessage,
   messageContext,
-  browserSettings, // Pass browser settings (e.g., { user_data_dir: null })
   agentSettings,   // Pass agent settings if needed
   saveBrowserData = false,
   useAdBlock = true,
@@ -48,7 +47,6 @@ export async function runBrowserUseTask({
   extendSystemMessage?: string;
   overrideSystemMessage?: string;
   messageContext?: string;
-  browserSettings?: any; // e.g., { user_data_dir: null } for fresh session
   agentSettings?: any;
   saveBrowserData?: boolean;
   useAdBlock?: boolean;
@@ -68,7 +66,6 @@ export async function runBrowserUseTask({
   };
   applySystemMessageOptions(payload, extendSystemMessage, overrideSystemMessage);
   if (messageContext) payload.message_context = messageContext;
-  if (browserSettings) payload.browser_settings = browserSettings;
   if (agentSettings) payload.agent_settings = agentSettings;
   if (saveBrowserData) payload.save_browser_data = true;
   if (useAdBlock) payload.use_adblock = useAdBlock;
