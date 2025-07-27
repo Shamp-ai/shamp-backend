@@ -56,7 +56,7 @@ export async function runBrowserUseTestRunCore({
       browserProfileId = existingId; // still valid, reuse it
     } catch (err: any) {
       // Invalid profile (404/400) – fall through to create new one
-      console.warn('Saved Browser-Use profile invalid, creating new:', err?.response?.status || err?.message);
+      console.warn(`Saved Browser-Use profile (${existingId}) invalid, creating new:`, err?.response?.status || err?.message);
     }
   }
 
