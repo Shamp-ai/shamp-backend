@@ -40,29 +40,40 @@ export async function runBrowserUseTestRunCore({
   browserViewportHeight?: number;
   maxAgentSteps?: number;
 }) {
-  // Create a fresh Browser-Use profile for this run so session data is
-  // isolated. We fall back to no profile if creation fails.
-  let browserProfileId: string | undefined;
-  try {
-    const profileResp = await buCreateBrowserProfile({
-      profile_name: `run-${Date.now()}`,
-      persist: true,
-      ad_blocker: true,
-      proxy: true,
-      proxy_country_code: 'us',
-      browser_viewport_width: browserViewportWidth ?? 1280,
-      browser_viewport_height: browserViewportHeight ?? 960,
-    });
-    browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
-  } catch (err) {
-    console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
-  }
-
   // Fetch test, project, persona
   const test = await Test.findById(testId);
   if (!test) throw new Error("Test not found");
   const project = await Project.findById(test.project);
   if (!project) throw new Error("Project not found");
+
+  // Decide which Browser-Use profile to use.
+  let browserProfileId: string | undefined;
+  if ((project as any).authMode === 'oauth' && (project as any).browserUseProfileId) {
+    // Reuse existing persistent profile
+    browserProfileId = (project as any).browserUseProfileId;
+  } else {
+    // Create a fresh profile (credentials mode OR first-time oauth)
+    try {
+      const profileResp = await buCreateBrowserProfile({
+        profile_name: `run-${Date.now()}`,
+        persist: true,
+        ad_blocker: true,
+        proxy: true,
+        proxy_country_code: 'us',
+        browser_viewport_width: browserViewportWidth ?? 1280,
+        browser_viewport_height: browserViewportHeight ?? 960,
+      });
+      browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
+
+      // If this is an OAuth project without a stored profile, persist it for future runs
+      if ((project as any).authMode === 'oauth' && !(project as any).browserUseProfileId && browserProfileId) {
+        (project as any).browserUseProfileId = browserProfileId;
+        try { await project.save(); } catch {}
+      }
+    } catch (err) {
+      console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
+    }
+  }
 
   // ----- Billing: ensure workspace has enough credits (20) to start a test run -----
   const workspaceId = (test as any).workspace ? String((test as any).workspace) : undefined;
@@ -556,9 +567,14 @@ async function finalizeTestRun(
       testRun.browserUseStatus = 'stopped';
       if(!(await safeSave(testRun))) return;
 
-      // Delete dedicated browser profile now that run is stopped
+      // Delete profile only for credentials projects
       if ((testRun as any).browserUseProfileId) {
-        try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); } catch {}
+        try {
+          const projDoc = await (await import('../models/project.model')).default.findById(test.project);
+          if (!projDoc || (projDoc as any).authMode !== 'oauth') {
+            await buDeleteBrowserProfile((testRun as any).browserUseProfileId);
+          }
+        } catch {}
       }
 
       if (io) io.emit('testRun:stopped', { testRunId: testRun._id, workspace: String(testRun.workspace) });
@@ -846,10 +862,15 @@ export const stopTestRun = async (req: Request, res: Response) => {
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
     await stopBrowserUseTask(testRun.browserUseTaskId);
 
-    // After stopping, delete the dedicated browser profile to free resources
+    // Delete profile only for credential-auth projects
     if ((testRun as any).browserUseProfileId) {
-      try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); }
-      catch {}
+      try {
+        const ProjectModel = (await import('../models/project.model')).default;
+        const proj = await ProjectModel.findById((testRun as any).test);
+        if (!proj || (proj as any).authMode !== 'oauth') {
+          await buDeleteBrowserProfile((testRun as any).browserUseProfileId);
+        }
+      } catch {}
     }
 
     // Fetch latest Browser-Use status after stopping
@@ -1343,9 +1364,15 @@ async function cleanupBrowserUseTask(testRunId: string, io: any) {
     // Stop the browser task
     await stopBrowserUseTask(testRun.browserUseTaskId as string);
     
-    // Delete the dedicated browser profile
+    // Delete profile only for credentials projects
     if ((testRun as any).browserUseProfileId) {
-      try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); } catch {}
+      try {
+        const ProjectModel = (await import('../models/project.model')).default;
+        const proj = await ProjectModel.findById(testRun.test ? (testRun as any).test : undefined);
+        if (!proj || (proj as any).authMode !== 'oauth') {
+          await buDeleteBrowserProfile((testRun as any).browserUseProfileId);
+        }
+      } catch {}
     }
     
     // Verify the task was actually stopped (like stopTestRun does)
