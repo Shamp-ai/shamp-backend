@@ -26,14 +26,6 @@ export const createProject = async (req: Request, res: Response) => {
       return res.status(400).json({ error: "Project name and url are required." });
     }
     name = capitalizeName(name);
-
-    // Determine authMode if not explicitly provided
-    if (!authMode) {
-      authMode = authCredentials && Object.keys(authCredentials || {}).length ? 'credentials' : 'oauth';
-    }
-    if (!['credentials','oauth'].includes(authMode)) {
-      return res.status(400).json({ error: 'Invalid authMode. Must be "credentials" or "oauth".' });
-    }
     if (!validateUrl(url)) {
       return res.status(400).json({ error: "Invalid project URL. Please provide a valid http(s):// URL." });
     }
@@ -60,7 +52,7 @@ export const createProject = async (req: Request, res: Response) => {
 
     // Encrypt credentials if present
     let encryptedAuth: Record<string, string> | undefined = undefined;
-    if (authMode === 'credentials' && authCredentials && typeof authCredentials === 'object') {
+    if (authCredentials && typeof authCredentials === 'object') {
       encryptedAuth = {};
       for (const [k, v] of Object.entries(authCredentials)) {
         if (typeof v === 'string') encryptedAuth[k] = isEncrypted(v) ? v : encrypt(v);
@@ -81,16 +73,17 @@ export const createProject = async (req: Request, res: Response) => {
     } catch (err) {
       previewImageUrl = undefined;
     }
+    const mode: 'credentials' | 'oauth' = ['oauth'].includes(String(authMode)) ? 'oauth' : 'credentials';
     const project = await Project.create({
       name,
       description,
       url,
       authCredentials: encryptedAuth,
       paymentCredentials: encryptedPayment,
-      authMode,
       createdBy: req.user._id,
       workspace: req.workspaceId,
       previewImageUrl,
+      authMode: mode,
     });
 
     // Populate createdBy for Socket.IO event
@@ -314,7 +307,7 @@ export const updateProject = async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Forbidden' });
     }
     
-    let { name, description, url, authCredentials, paymentCredentials, authMode } = req.body;
+    let { name, description, url, authCredentials, paymentCredentials, authMode, browserUseProfileId } = req.body;
     let urlChanged = false;
     if (name !== undefined) project.name = capitalizeName(name);
     if (description !== undefined) project.description = description;
@@ -325,14 +318,7 @@ export const updateProject = async (req: Request, res: Response) => {
       project.url = url;
       urlChanged = true;
     }
-    if (authMode && ['credentials','oauth'].includes(authMode)) {
-      project.set('authMode', authMode);
-      if (authMode === 'oauth') {
-        project.authCredentials = undefined;
-      }
-    }
-
-    if (authCredentials !== undefined && project.authMode === 'credentials') {
+    if (authCredentials !== undefined) {
       // Replace credentials with new/updated ones (removes deleted/renamed keys)
       const encryptedAuth: Record<string, string> = {};
       for (const [k, v] of Object.entries(authCredentials)) {
@@ -346,6 +332,16 @@ export const updateProject = async (req: Request, res: Response) => {
         if (typeof v === 'string') encryptedPayment[k] = isEncrypted(v) ? v : encrypt(v);
       }
       project.paymentCredentials = encryptedPayment;
+    }
+    if (authMode === 'credentials' || authMode === 'oauth') {
+      (project as any).authMode = authMode;
+      // if switching to credentials, clear profile id
+      if (authMode === 'credentials') {
+        (project as any).browserUseProfileId = undefined;
+      }
+    }
+    if (browserUseProfileId !== undefined) {
+      (project as any).browserUseProfileId = browserUseProfileId;
     }
     // If URL changed, regenerate screenshot
     if (urlChanged) {

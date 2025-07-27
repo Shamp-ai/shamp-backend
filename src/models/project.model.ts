@@ -8,7 +8,7 @@ export interface IProject extends Document {
   url: string;
   authCredentials?: Record<string, string>;
   paymentCredentials?: Record<string, string>;
-  authMode: string;
+  authMode?: 'credentials' | 'oauth'; // how Shamp authenticates
   browserUseProfileId?: string;
   trashed?: boolean;
   createdAt: Date;
