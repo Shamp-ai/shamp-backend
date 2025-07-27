@@ -182,6 +182,7 @@ export async function runBrowserUseTestRunCore({
       browserViewportWidth: vpWidth,
       browserViewportHeight: vpHeight,
       maxAgentSteps: agentSteps,
+      saveBrowserData: (project as any).authMode === 'oauth',
       browserProfileId,
     });
   } catch (err) {
