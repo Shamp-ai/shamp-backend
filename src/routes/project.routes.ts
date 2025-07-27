@@ -23,6 +23,8 @@ const projectSchema = z.object({
   description: z.string().optional(),
   authCredentials: z.record(z.string()).optional(),
   paymentCredentials: z.record(z.string()).optional(),
+  authMode: z.enum(["credentials", "oauth"]).optional(),
+  browserUseProfileId: z.string().optional(),
 });
 
 const projectUpdateSchema = projectSchema.partial();
