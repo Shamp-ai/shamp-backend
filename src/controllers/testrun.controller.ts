@@ -6,7 +6,7 @@ import Artifact from "../models/artifact.model";
 import TestRun from "../models/testrun.model";
 import { addMemory, searchMemories, addChatMessage, getChatHistory as getChatHistoryService } from '../services/agentMemory.service';
 import OpenAI from 'openai';
-import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask, getBrowserUseTaskMedia, createBrowserProfile as buCreateBrowserProfile, deleteBrowserProfile as buDeleteBrowserProfile } from "../services/browseruse.service";
+import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask, getBrowserUseTaskMedia, getBrowserUseTaskScreenshots, deleteBrowserProfileForUser, createBrowserProfile as buCreateBrowserProfile, deleteBrowserProfile as buDeleteBrowserProfile } from "../services/browseruse.service";
 import { checkPermission, trackUsage } from '../services/autumn.service';
 import { handleUnexpectedError } from '../utils/errors';
 import { personaTaskPrompt, overrideSystemMessagePrompt } from '../prompts/testrun.prompts';
@@ -40,48 +40,29 @@ export async function runBrowserUseTestRunCore({
   browserViewportHeight?: number;
   maxAgentSteps?: number;
 }) {
+  // Create a fresh Browser-Use profile for this run so session data is
+  // isolated. We fall back to no profile if creation fails.
+  let browserProfileId: string | undefined;
+  try {
+    const profileResp = await buCreateBrowserProfile({
+      profile_name: `run-${Date.now()}`,
+      persist: true,
+      ad_blocker: true,
+      proxy: true,
+      proxy_country_code: 'us',
+      browser_viewport_width: browserViewportWidth ?? 1280,
+      browser_viewport_height: browserViewportHeight ?? 960,
+    });
+    browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
+  } catch (err) {
+    console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
+  }
+
   // Fetch test, project, persona
   const test = await Test.findById(testId);
   if (!test) throw new Error("Test not found");
   const project = await Project.findById(test.project);
   if (!project) throw new Error("Project not found");
-
-  // Validate existing persistent profile (if any) otherwise create a new one
-  let browserProfileId: string | undefined;
-
-  if ((project as any).authMode === 'oauth' && (project as any).browserUseProfileId) {
-    const existingId = String((project as any).browserUseProfileId);
-    try {
-      await (await import('../services/browseruse.service')).getBrowserProfile(existingId);
-      browserProfileId = existingId; // still valid, reuse it
-    } catch (err: any) {
-      // Invalid profile (404/400) – fall through to create new one
-      console.warn(`Saved Browser-Use profile (${existingId}) invalid, creating new:`, err?.response?.status || err?.message);
-    }
-  }
-
-  if (!browserProfileId) {
-    try {
-      const profileResp = await buCreateBrowserProfile({
-        profile_name: `run-${Date.now()}`,
-        persist: true,
-        ad_blocker: true,
-        proxy: true,
-        proxy_country_code: 'us',
-        browser_viewport_width: browserViewportWidth ?? 1280,
-        browser_viewport_height: browserViewportHeight ?? 960,
-      });
-      browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
-
-      // Save to project for future reuse when in oauth mode
-      if (browserProfileId && (project as any).authMode === 'oauth') {
-        (project as any).browserUseProfileId = browserProfileId;
-        try { await project.save(); } catch {}
-      }
-    } catch (err) {
-      console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
-    }
-  }
 
   // ----- Billing: ensure workspace has enough credits (20) to start a test run -----
   const workspaceId = (test as any).workspace ? String((test as any).workspace) : undefined;
@@ -127,14 +108,6 @@ export async function runBrowserUseTestRunCore({
     allowedDomains.push(urlObj.hostname);
   } catch {}
 
-  // Always allow common OAuth/Social login domains so the agent can complete SSO flows
-  const oauthDomains = [
-    'accounts.google.com', 'google.com', 'www.google.com',
-    'facebook.com', 'www.facebook.com',
-    'github.com', 'www.github.com',
-  ];
-  allowedDomains = Array.from(new Set([...allowedDomains, ...oauthDomains]));
-
   // Add both auth and payment credentials to secrets
   let secrets: Record<string,string> = {};
   if (project.authCredentials && Object.keys(project.authCredentials).length) {
@@ -177,12 +150,12 @@ export async function runBrowserUseTestRunCore({
     browserUseTask = await runBrowserUseTask({
       task,
       overrideSystemMessage,
+      browserSettings: { user_data_dir: null },
       secrets,
       allowedDomains,
       browserViewportWidth: vpWidth,
       browserViewportHeight: vpHeight,
       maxAgentSteps: agentSteps,
-      saveBrowserData: (project as any).authMode === 'oauth',
       browserProfileId,
     });
   } catch (err) {
@@ -583,14 +556,9 @@ async function finalizeTestRun(
       testRun.browserUseStatus = 'stopped';
       if(!(await safeSave(testRun))) return;
 
-      // Delete profile only for credentials projects
+      // Delete dedicated browser profile now that run is stopped
       if ((testRun as any).browserUseProfileId) {
-        try {
-          const projDoc = await (await import('../models/project.model')).default.findById(test.project);
-          if (!projDoc || (projDoc as any).authMode !== 'oauth') {
-            await buDeleteBrowserProfile((testRun as any).browserUseProfileId);
-          }
-        } catch {}
+        try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); } catch {}
       }
 
       if (io) io.emit('testRun:stopped', { testRunId: testRun._id, workspace: String(testRun.workspace) });
@@ -878,15 +846,10 @@ export const stopTestRun = async (req: Request, res: Response) => {
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
     await stopBrowserUseTask(testRun.browserUseTaskId);
 
-    // Delete profile only for credential-auth projects
+    // After stopping, delete the dedicated browser profile to free resources
     if ((testRun as any).browserUseProfileId) {
-      try {
-        const ProjectModel = (await import('../models/project.model')).default;
-        const proj = await ProjectModel.findById((testRun as any).test);
-        if (!proj || (proj as any).authMode !== 'oauth') {
-          await buDeleteBrowserProfile((testRun as any).browserUseProfileId);
-        }
-      } catch {}
+      try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); }
+      catch {}
     }
 
     // Fetch latest Browser-Use status after stopping
@@ -1380,15 +1343,9 @@ async function cleanupBrowserUseTask(testRunId: string, io: any) {
     // Stop the browser task
     await stopBrowserUseTask(testRun.browserUseTaskId as string);
     
-    // Delete profile only for credentials projects
+    // Delete the dedicated browser profile
     if ((testRun as any).browserUseProfileId) {
-      try {
-        const ProjectModel = (await import('../models/project.model')).default;
-        const proj = await ProjectModel.findById(testRun.test ? (testRun as any).test : undefined);
-        if (!proj || (proj as any).authMode !== 'oauth') {
-          await buDeleteBrowserProfile((testRun as any).browserUseProfileId);
-        }
-      } catch {}
+      try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); } catch {}
     }
     
     // Verify the task was actually stopped (like stopTestRun does)

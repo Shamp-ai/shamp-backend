@@ -21,7 +21,7 @@ function isEncrypted(val: string) {
 // Create a new project
 export const createProject = async (req: Request, res: Response) => {
   try {
-    let { name, description, url, authCredentials, paymentCredentials, authMode } = req.body;
+    let { name, description, url, authCredentials, paymentCredentials } = req.body;
     if (!name || !url) {
       return res.status(400).json({ error: "Project name and url are required." });
     }
@@ -73,7 +73,6 @@ export const createProject = async (req: Request, res: Response) => {
     } catch (err) {
       previewImageUrl = undefined;
     }
-    const mode: 'credentials' | 'oauth' = ['oauth'].includes(String(authMode)) ? 'oauth' : 'credentials';
     const project = await Project.create({
       name,
       description,
@@ -83,7 +82,6 @@ export const createProject = async (req: Request, res: Response) => {
       createdBy: req.user._id,
       workspace: req.workspaceId,
       previewImageUrl,
-      authMode: mode,
     });
 
     // Populate createdBy for Socket.IO event
@@ -307,7 +305,7 @@ export const updateProject = async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Forbidden' });
     }
     
-    let { name, description, url, authCredentials, paymentCredentials, authMode, browserUseProfileId } = req.body;
+    let { name, description, url, authCredentials, paymentCredentials } = req.body;
     let urlChanged = false;
     if (name !== undefined) project.name = capitalizeName(name);
     if (description !== undefined) project.description = description;
@@ -332,16 +330,6 @@ export const updateProject = async (req: Request, res: Response) => {
         if (typeof v === 'string') encryptedPayment[k] = isEncrypted(v) ? v : encrypt(v);
       }
       project.paymentCredentials = encryptedPayment;
-    }
-    if (authMode === 'credentials' || authMode === 'oauth') {
-      (project as any).authMode = authMode;
-      // if switching to credentials, clear profile id
-      if (authMode === 'credentials') {
-        (project as any).browserUseProfileId = undefined;
-      }
-    }
-    if (browserUseProfileId !== undefined) {
-      (project as any).browserUseProfileId = browserUseProfileId;
     }
     // If URL changed, regenerate screenshot
     if (urlChanged) {

@@ -29,6 +29,7 @@ export async function runBrowserUseTask({
   extendSystemMessage,
   overrideSystemMessage,
   messageContext,
+  browserSettings, // Pass browser settings (e.g., { user_data_dir: null })
   agentSettings,   // Pass agent settings if needed
   saveBrowserData = false,
   useAdBlock = true,
@@ -47,6 +48,7 @@ export async function runBrowserUseTask({
   extendSystemMessage?: string;
   overrideSystemMessage?: string;
   messageContext?: string;
+  browserSettings?: any; // e.g., { user_data_dir: null } for fresh session
   agentSettings?: any;
   saveBrowserData?: boolean;
   useAdBlock?: boolean;
@@ -66,6 +68,7 @@ export async function runBrowserUseTask({
   };
   applySystemMessageOptions(payload, extendSystemMessage, overrideSystemMessage);
   if (messageContext) payload.message_context = messageContext;
+  if (browserSettings) payload.browser_settings = browserSettings;
   if (agentSettings) payload.agent_settings = agentSettings;
   if (saveBrowserData) payload.save_browser_data = true;
   if (useAdBlock) payload.use_adblock = useAdBlock;
@@ -148,7 +151,14 @@ export async function resumeBrowserUseTask(taskId: string) {
 // Useful to ensure each test starts with a clean slate, especially when
 // credentials or saved session data may interfere with subsequent runs.
 // Docs: https://docs.browser-use.com/cloud/api-v10/delete-browser-profile-for-user
-
+export async function deleteBrowserProfileForUser() {
+  const response = await axios.post(
+    `${BASE_URL}/delete-browser-profile-for-user`,
+    null,
+    { headers: getHeaders() }
+  );
+  return response.data;
+}
 
 // ------------------- Browser Profile Management -------------------
 
@@ -176,15 +186,6 @@ export async function createBrowserProfile(payload: Record<string, any>) {
 // Delete an existing browser profile by ID
 export async function deleteBrowserProfile(profileId: string) {
   const response = await axios.delete(
-    `${BASE_URL}/browser-profiles/${encodeURIComponent(profileId)}`,
-    { headers: getHeaders() }
-  );
-  return response.data;
-}
-
-// Retrieve an existing browser profile by ID – returns profile JSON or throws (404/400)
-export async function getBrowserProfile(profileId: string) {
-  const response = await axios.get(
     `${BASE_URL}/browser-profiles/${encodeURIComponent(profileId)}`,
     { headers: getHeaders() }
   );

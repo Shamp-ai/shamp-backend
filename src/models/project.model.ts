@@ -8,8 +8,6 @@ export interface IProject extends Document {
   url: string;
   authCredentials?: Record<string, string>;
   paymentCredentials?: Record<string, string>;
-  authMode?: 'credentials' | 'oauth'; // how Shamp authenticates
-  browserUseProfileId?: string;
   trashed?: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -25,8 +23,6 @@ const ProjectSchema: Schema = new Schema(
     url: { type: String, required: true },
     authCredentials: { type: Schema.Types.Mixed },
     paymentCredentials: { type: Schema.Types.Mixed },
-    authMode: { type: String, enum: ['credentials', 'oauth'], default: 'credentials' },
-    browserUseProfileId: { type: String },
     trashed: { type: Boolean, default: false },
     previewImageUrl: { type: String },
   },
