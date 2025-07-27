@@ -150,7 +150,6 @@ export async function runBrowserUseTestRunCore({
     browserUseTask = await runBrowserUseTask({
       task,
       overrideSystemMessage,
-      browserSettings: { user_data_dir: null },
       secrets,
       allowedDomains,
       browserViewportWidth: vpWidth,
