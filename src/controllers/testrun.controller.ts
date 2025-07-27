@@ -119,6 +119,14 @@ export async function runBrowserUseTestRunCore({
     allowedDomains.push(urlObj.hostname);
   } catch {}
 
+  // Always allow common OAuth/Social login domains so the agent can complete SSO flows
+  const oauthDomains = [
+    'accounts.google.com', 'google.com', 'www.google.com',
+    'facebook.com', 'www.facebook.com',
+    'github.com', 'www.github.com',
+  ];
+  allowedDomains = Array.from(new Set([...allowedDomains, ...oauthDomains]));
+
   // Add both auth and payment credentials to secrets
   let secrets: Record<string,string> = {};
   if (project.authCredentials && Object.keys(project.authCredentials).length) {
