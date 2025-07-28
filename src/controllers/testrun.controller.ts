@@ -107,6 +107,16 @@ export async function runBrowserUseTestRunCore({
     const urlObj = new URL(project.url);
     allowedDomains.push(urlObj.hostname);
   } catch {}
+   // Include common OAuth provider domains so login redirects work
+   const oauthDomains = [
+     'accounts.google.com',
+     'www.facebook.com',
+     'github.com',
+     'login.microsoftonline.com'
+   ];
+   oauthDomains.forEach(d => {
+     if (!allowedDomains.includes(d)) allowedDomains.push(d);
+   });
 
   // Add both auth and payment credentials to secrets
   let secrets: Record<string,string> = {};
