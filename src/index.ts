@@ -23,6 +23,7 @@ import batchTestRoutes from "./routes/batchTest.routes";
 import batchTestRunRoutes from "./routes/batchTestRun.routes";
 import notificationRoutes from "./routes/notification.routes";
 import issueRoutes from "./routes/issue.routes";
+import linkRoutes from "./routes/link.routes";
 import searchRoutes from "./routes/search.routes";
 import ttsRoutes from "./routes/tts.routes";
 import jwt from "jsonwebtoken";
@@ -155,6 +156,9 @@ app.use("/api/issues", issueRoutes);
 app.use("/api/search", searchRoutes);
 app.use("/api/tts", ttsRoutes);
 app.use("/api/billing", billingRoutes);
+
+// Short link redirects (no CSRF needed, public)
+app.use("/l", linkRoutes);
 
 connectDB().then(() => {
   server.listen(PORT, () => {

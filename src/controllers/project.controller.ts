@@ -8,6 +8,7 @@ import { CloudinaryService } from '../services/cloudinary.service';
 import { deleteVoice } from '../services/elevenlabs.service';
 import Persona from '../models/persona.model';
 import { validateUrl, capitalizeName } from '../utils/validation';
+import { shortenFigmaLink } from "../utils/urlShortener";
 import { 
   getUserWorkspaceRole
 } from "../utils/permissions";
@@ -34,6 +35,15 @@ export const createProject = async (req: Request, res: Response) => {
     }
     if (!req.workspaceId) {
       return res.status(400).json({ error: "Workspace context missing" });
+    }
+
+    // Attempt to generate a shortLink for display (keep original url for agents)
+    let shortUrl: string | undefined = undefined;
+    try {
+      const maybeShort = await shortenFigmaLink(url, req.workspaceId);
+      if (maybeShort) shortUrl = maybeShort;
+    } catch (shortErr) {
+      console.error('URL shortening failed:', shortErr);
     }
 
     // ----- Billing: ensure workspace can create a project -----
@@ -77,6 +87,7 @@ export const createProject = async (req: Request, res: Response) => {
       name,
       description,
       url,
+      shortUrl,
       authCredentials: encryptedAuth,
       paymentCredentials: encryptedPayment,
       createdBy: req.user._id,
@@ -91,6 +102,8 @@ export const createProject = async (req: Request, res: Response) => {
     const projectObj = project.toObject();
     projectObj.authCredentials = undefined;
     projectObj.paymentCredentials = undefined;
+    // Include shortUrl field for client display
+    if (shortUrl) projectObj.shortUrl = shortUrl;
     
     // Emit Socket.IO event for real-time updates with workspace context
     const io = req.app.get('io');
@@ -313,7 +326,16 @@ export const updateProject = async (req: Request, res: Response) => {
       if (!validateUrl(url)) {
         return res.status(400).json({ error: "Invalid project URL. Please provide a valid http(s):// URL." });
       }
-      project.url = url;
+      // Attempt to shorten for display purposes
+      let shortUrl: string | null = null;
+      try {
+        shortUrl = await shortenFigmaLink(url, req.workspaceId);
+      } catch (shortErr) {
+        console.error('URL shortening failed:', shortErr);
+      }
+      project.url = url; // keep original for agent
+      if (shortUrl) project.shortUrl = shortUrl;
+      else project.shortUrl = undefined;
       urlChanged = true;
     }
     if (authCredentials !== undefined) {
