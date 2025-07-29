@@ -12,6 +12,7 @@ export interface IProject extends Document {
   createdAt: Date;
   updatedAt: Date;
   previewImageUrl?: string;
+  shortUrl?: string;
 }
 
 const ProjectSchema: Schema = new Schema(
@@ -25,6 +26,7 @@ const ProjectSchema: Schema = new Schema(
     paymentCredentials: { type: Schema.Types.Mixed },
     trashed: { type: Boolean, default: false },
     previewImageUrl: { type: String },
+    shortUrl: { type: String },
   },
   { timestamps: true }
 );

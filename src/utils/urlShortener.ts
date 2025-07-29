@@ -51,5 +51,10 @@ export async function shortenFigmaLink(url: string, workspaceId?: string): Promi
   if (!slug) throw new Error('Failed to generate unique slug');
 
   await LinkModel.create({ slug, originalUrl: url, workspace: workspaceId });
-  return `/l/${slug}`;
+  let base = process.env.PUBLIC_BACKEND_URL;
+  if (!base && process.env.API_BASE_URL) {
+    base = process.env.API_BASE_URL.replace(/\/api$/, '');
+  }
+  if (!base) base = '';
+  return `${base}/l/${slug}`;
 } 
