@@ -8,6 +8,7 @@ import { CloudinaryService } from '../services/cloudinary.service';
 import { deleteVoice } from '../services/elevenlabs.service';
 import Persona from '../models/persona.model';
 import { validateUrl, capitalizeName } from '../utils/validation';
+import { shortenFigmaLink } from "../utils/urlShortener";
 import { 
   getUserWorkspaceRole
 } from "../utils/permissions";
@@ -34,6 +35,15 @@ export const createProject = async (req: Request, res: Response) => {
     }
     if (!req.workspaceId) {
       return res.status(400).json({ error: "Workspace context missing" });
+    }
+
+    // Try shorten Figma prototype links for cleaner UI
+    let urlToStore = url;
+    try {
+      const short = await shortenFigmaLink(url, req.workspaceId);
+      if (short) urlToStore = short;
+    } catch (shortErr) {
+      console.error('URL shortening failed:', shortErr);
     }
 
     // ----- Billing: ensure workspace can create a project -----
@@ -76,7 +86,7 @@ export const createProject = async (req: Request, res: Response) => {
     const project = await Project.create({
       name,
       description,
-      url,
+      url: urlToStore,
       authCredentials: encryptedAuth,
       paymentCredentials: encryptedPayment,
       createdBy: req.user._id,
@@ -313,7 +323,15 @@ export const updateProject = async (req: Request, res: Response) => {
       if (!validateUrl(url)) {
         return res.status(400).json({ error: "Invalid project URL. Please provide a valid http(s):// URL." });
       }
-      project.url = url;
+      // Attempt to shorten if Figma prototype link
+      let urlToStore = url;
+      try {
+        const short = await shortenFigmaLink(url, req.workspaceId);
+        if (short) urlToStore = short;
+      } catch (shortErr) {
+        console.error('URL shortening failed:', shortErr);
+      }
+      project.url = urlToStore;
       urlChanged = true;
     }
     if (authCredentials !== undefined) {
