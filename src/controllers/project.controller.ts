@@ -13,6 +13,7 @@ import {
   getUserWorkspaceRole
 } from "../utils/permissions";
 import { checkPermission, trackUsage } from '../services/autumn.service';
+import { pauseBrowserUseTask, resumeBrowserUseTask, stopBrowserUseTask } from '../services/browseruse.service';
 import { handleUnexpectedError } from '../utils/errors';
 import { runBrowserUseTestRunCore } from './testrun.controller';
 
@@ -894,7 +895,12 @@ export const getProjectTestruns = async (req: Request, res: Response) => {
 };
 
 // Run all tests within a project in parallel (fan-out into existing single-run pipeline)
-export const runAllProjectTests = async (req: Request, res: Response) => {
+// Helper to emit status
+function emitProjectStatus(io:any, projectId:string, status:string, workspaceId:string){
+  if(io) io.emit('project:testsStatusUpdated',{ _id: projectId, testsRunStatus: status, workspace: workspaceId });
+}
+
+export const runProjectTests = async (req: Request, res: Response) => {
   try {
     if (!req.user || !req.workspaceId) {
       return res.status(401).json({ error: "Not authenticated or workspace context missing" });
@@ -933,6 +939,11 @@ export const runAllProjectTests = async (req: Request, res: Response) => {
       return res.status(500).json({ error: 'Billing check failed' });
     }
 
+    // Prevent suite overlap
+    if (project.testsRunStatus && ['running','paused'].includes(project.testsRunStatus)) {
+      return res.status(409).json({ error: 'A test suite is already in progress for this project' });
+    }
+
     // Determine which tests to run
     let testsQuery = { project: projectId, trashed: { $ne: true } } as any;
     let tests: any[];
@@ -969,7 +980,11 @@ export const runAllProjectTests = async (req: Request, res: Response) => {
       return res.status(500).json({ error: 'Billing check failed' });
     }
 
+    // Update project suite status to running
+    project.testsRunStatus = 'running';
+    await project.save();
     const io = req.app.get('io');
+    if (io) io.emit('project:testsStatusUpdated', { _id: project._id, testsRunStatus: 'running', workspace: req.workspaceId });
 
     // Fan-out into parallel TestRuns
     const runPromises = tests.map(async (t: any) => {
@@ -1007,6 +1022,28 @@ export const runAllProjectTests = async (req: Request, res: Response) => {
       return res.status(500).json({ error: 'Failed to start any test runs' });
     }
 
+    // --- Background watcher: mark project as done when all runs finish ---
+    (async () => {
+      try {
+        const runIds = successfulRuns.map(r => (typeof r === 'string' ? r : r._id.toString()));
+        const TestRunModel = (await import('../models/testrun.model')).default;
+        let completed = false;
+        while (!completed) {
+          const remaining = await TestRunModel.countDocuments({ _id: { $in: runIds }, status: { $in: ['running','paused','pending'] } });
+          if (remaining === 0) {
+            const fresh = await Project.findById(projectId);
+            if (fresh) {
+              fresh.testsRunStatus = 'done';
+              await fresh.save();
+              emitProjectStatus((global as any).io || io, String(fresh._id), 'done', String(req.workspaceId));
+            }
+            completed = true;
+            break;
+          }
+          await new Promise(r => setTimeout(r, 15000));
+        }
+      } catch {/* ignore watcher errors */}
+    })();
 
     res.status(201).json({ runs: successfulRuns.map((r: any) => r._id ?? r) });
   } catch (err) {

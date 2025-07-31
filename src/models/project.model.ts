@@ -13,6 +13,7 @@ export interface IProject extends Document {
   updatedAt: Date;
   previewImageUrl?: string;
   shortUrl?: string;
+  testsRunStatus?: 'idle' | 'running' | 'paused' | 'done';
 }
 
 const ProjectSchema: Schema = new Schema(
@@ -27,6 +28,7 @@ const ProjectSchema: Schema = new Schema(
     trashed: { type: Boolean, default: false },
     previewImageUrl: { type: String },
     shortUrl: { type: String },
+    testsRunStatus: { type: String, enum: ['idle','running','paused','done'], default: 'idle' },
   },
   { timestamps: true }
 );

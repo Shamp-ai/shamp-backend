@@ -12,7 +12,10 @@ import {
   getProjectTests,
   getProjectTestruns,
   emptyProjectTrash,
-  runAllProjectTests,
+  runProjectTests,
+  pauseProjectTests,
+  resumeProjectTests,
+  stopProjectTests,
 } from "../controllers/project.controller";
 import { requireWorkspaceAuth } from "../middleware/auth";
 import { validateBody, validateParams } from "../middleware/validate";
@@ -53,7 +56,7 @@ router.get("/:projectId/tests", requireWorkspaceAuth, validateParams(projectIdPa
 // Get all testruns for a project (requires workspace context)
 router.get("/:projectId/testruns", requireWorkspaceAuth, validateParams(projectIdParamSchema), getProjectTestruns);
 // Run all tests inside a project (fan-out into individual test runs)
-router.post("/:projectId/run-tests", requireWorkspaceAuth, validateParams(projectIdParamSchema), runAllProjectTests);
+router.post("/:projectId/run-tests", requireWorkspaceAuth, validateParams(projectIdParamSchema), runProjectTests);
 // Update a project (requires workspace context)
 router.patch("/:id", requireWorkspaceAuth, validateParams(idParamSchema), validateBody(projectUpdateSchema), updateProject);
 // Move a project to trash (requires workspace context)
