@@ -901,6 +901,7 @@ export const getTestRunsForTest = async (req: Request, res: Response) => {
         stepsWithScreenshots: tr.stepsWithScreenshots,
         recordings,
         analysis: tr.analysis,
+        testName: test.name,
         test: id,
         scheduledFor: tr.scheduledFor,
       };

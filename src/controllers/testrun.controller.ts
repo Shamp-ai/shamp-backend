@@ -1188,6 +1188,7 @@ export const getTestRuns = async (req: Request, res: Response) => {
     })
       .select('_id status browserUseStatus browserUseTaskId scheduledFor persona analysis test stepsWithScreenshots recordings')
       .populate({ path: "persona", select: "name avatarUrl" })
+      .populate({ path: "test", select: "name" })
       .lean();
 
     // Map to response schema (aligned with getTestRun)
@@ -1204,6 +1205,7 @@ export const getTestRuns = async (req: Request, res: Response) => {
         analysis: tr.analysis,
         scheduledFor: tr.scheduledFor,
         test: typeof tr.test === "object" && tr.test && "_id" in tr.test ? String((tr.test as any)._id) : String(tr.test as any),
+        testName: typeof tr.test === 'object' && tr.test && 'name' in tr.test ? (tr.test as any).name : undefined,
       };
     });
 
@@ -1231,6 +1233,7 @@ export const getTrashedTestRuns = async (req: Request, res: Response) => {
       trashed: true 
     })
       .populate({ path: 'persona', select: 'name avatarUrl' })
+      .populate({ path: 'test', select: 'name' })
       .lean();
 
     // Map to lightweight response structure
@@ -1252,7 +1255,8 @@ export const getTrashedTestRuns = async (req: Request, res: Response) => {
         scheduledFor: tr.scheduledFor,
         trashed: true,
         test: typeof tr.test === "object" && tr.test && "_id" in tr.test ? String((tr.test as any)._id) : String(tr.test as any),
-      } as any;
+        testName: typeof tr.test === 'object' && tr.test && 'name' in tr.test ? (tr.test as any).name : undefined,
+      } as any; 
     });
 
     // Sort newest first based on Mongo ObjectId timestamp
