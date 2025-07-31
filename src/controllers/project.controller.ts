@@ -14,6 +14,7 @@ import {
 } from "../utils/permissions";
 import { checkPermission, trackUsage } from '../services/autumn.service';
 import { handleUnexpectedError } from '../utils/errors';
+import { runBrowserUseTestRunCore } from './testrun.controller';
 
 function isEncrypted(val: string) {
   return typeof val === 'string' && val.split(':').length === 3;
@@ -889,5 +890,81 @@ export const getProjectTestruns = async (req: Request, res: Response) => {
     res.json(result);
   } catch (err) {
     handleUnexpectedError(res, err, 'Failed to get project testruns');
+  }
+};
+
+// Run all tests within a project in parallel (fan-out into existing single-run pipeline)
+export const runAllProjectTests = async (req: Request, res: Response) => {
+  try {
+    if (!req.user || !req.workspaceId) {
+      return res.status(401).json({ error: "Not authenticated or workspace context missing" });
+    }
+
+    const { projectId } = req.params as { projectId: string };
+    if (!projectId) {
+      return res.status(400).json({ error: "projectId parameter missing" });
+    }
+
+    const project = await Project.findById(projectId).populate('createdBy');
+    if (!project) return res.status(404).json({ error: "Project not found" });
+
+    // Check workspace ownership
+    if (project.workspace?.toString() !== req.workspaceId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    // Get user's role in this workspace
+    const userRole = await getUserWorkspaceRole(req.user._id, req.workspaceId);
+    if (!userRole) {
+      return res.status(403).json({ error: "Access denied to this workspace" });
+    }
+
+    // Fetch all non-trashed tests for the project
+    const tests = await Test.find({ project: projectId, trashed: { $ne: true } });
+    if (tests.length === 0) {
+      return res.status(400).json({ error: 'No tests available for this project' });
+    }
+
+    const io = req.app.get('io');
+
+    // Fan-out into parallel TestRuns
+    const runPromises = tests.map(async (t: any) => {
+      // Determine persona to use (first in personas array or fallback to legacy persona field)
+      let personaId: string | undefined;
+      if (Array.isArray(t.personas) && t.personas.length > 0) {
+        personaId = String(t.personas[0]);
+      } else if ((t as any).persona) {
+        personaId = String((t as any).persona);
+      }
+      // If no persona associated, skip this test
+      if (!personaId) return null;
+
+      try {
+        const run = await runBrowserUseTestRunCore({
+          testId: t._id.toString(),
+          userId: req.user._id.toString(),
+          personaId,
+          io,
+          browserViewportWidth: (t as any).browserViewportWidth,
+          browserViewportHeight: (t as any).browserViewportHeight,
+          maxAgentSteps: (t as any).maxAgentSteps,
+        });
+        return run;
+      } catch (err) {
+        console.error(`Failed to start run for test ${t._id}:`, err);
+        return null;
+      }
+    });
+
+    const settled = await Promise.all(runPromises);
+    const successfulRuns = settled.filter(Boolean);
+
+    if (successfulRuns.length === 0) {
+      return res.status(500).json({ error: 'Failed to start any test runs' });
+    }
+
+    res.status(201).json({ runs: successfulRuns.map((r: any) => r._id ?? r) });
+  } catch (err) {
+    handleUnexpectedError(res, err, 'Failed to start project test runs');
   }
 }; 
