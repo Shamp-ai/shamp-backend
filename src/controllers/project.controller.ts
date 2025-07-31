@@ -919,6 +919,19 @@ export const runAllProjectTests = async (req: Request, res: Response) => {
       return res.status(403).json({ error: "Access denied to this workspace" });
     }
 
+    // ----- Billing: feature flag for parallel runs (boolean) -----
+    try {
+      const permParallel = await checkPermission(req.workspaceId, {
+        featureId: 'parallel_runs',
+      });
+      if (!permParallel.allowed) {
+        return res.status(402).json({ error: 'Parallel runs feature not available on current plan', code: permParallel.code });
+      }
+    } catch (permErr:any) {
+      console.error('Billing checkPermission error (parallel_runs):', permErr);
+      return res.status(500).json({ error: 'Billing check failed' });
+    }
+
     // ----- Billing: ensure workspace has at least 20 credits to start suite -----
     try {
       const perm = await checkPermission(req.workspaceId, {
