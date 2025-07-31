@@ -901,6 +901,7 @@ export const runAllProjectTests = async (req: Request, res: Response) => {
     }
 
     const { projectId } = req.params as { projectId: string };
+    const { testIds } = (req.body || {}) as { testIds?: string[] };
     if (!projectId) {
       return res.status(400).json({ error: "projectId parameter missing" });
     }
@@ -932,24 +933,40 @@ export const runAllProjectTests = async (req: Request, res: Response) => {
       return res.status(500).json({ error: 'Billing check failed' });
     }
 
-    // ----- Billing: ensure workspace has at least 20 credits to start suite -----
-    try {
-      const perm = await checkPermission(req.workspaceId, {
-        featureId: 'credits',
-        requiredBalance: 20,
-      });
-      if (!perm.allowed) {
-        return res.status(402).json({ error: 'Insufficient credits to start tests', code: perm.code, balance: perm.balance });
+    // Determine which tests to run
+    let testsQuery = { project: projectId, trashed: { $ne: true } } as any;
+    let tests: any[];
+    if (Array.isArray(testIds) && testIds.length > 0) {
+      // Validate ObjectIds and belong to project
+      const mongoose = (await import('mongoose')).default;
+      const validIds = testIds.filter(id => mongoose.Types.ObjectId.isValid(id));
+      testsQuery._id = { $in: validIds };
+      tests = await Test.find(testsQuery);
+      // Extra safeguard: make sure they all belong to this project
+      tests = tests.filter(t => String(t.project) === projectId);
+      if (tests.length === 0) {
+        return res.status(400).json({ error: 'No valid tests found for the provided IDs' });
       }
-    } catch (permErr:any) {
-      console.error('Billing checkPermission error (project run-all):', permErr);
-      return res.status(500).json({ error: 'Billing check failed' });
+    } else {
+      // Fetch all non-trashed tests for the project
+      tests = await Test.find(testsQuery);
+      if (tests.length === 0) {
+        return res.status(400).json({ error: 'No tests available for this project' });
+      }
     }
 
-    // Fetch all non-trashed tests for the project
-    const tests = await Test.find({ project: projectId, trashed: { $ne: true } });
-    if (tests.length === 0) {
-      return res.status(400).json({ error: 'No tests available for this project' });
+    // ----- Billing: ensure workspace has enough credits for selected tests -----
+    try {
+      const permCredits = await checkPermission(req.workspaceId, {
+        featureId: 'credits',
+        requiredBalance: 20 * tests.length,
+      });
+      if (!permCredits.allowed) {
+        return res.status(402).json({ error: 'Insufficient credits to start tests', code: permCredits.code, balance: permCredits.balance });
+      }
+    } catch (permErr:any) {
+      console.error('Billing checkPermission error (credits):', permErr);
+      return res.status(500).json({ error: 'Billing check failed' });
     }
 
     const io = req.app.get('io');
@@ -995,7 +1012,7 @@ export const runAllProjectTests = async (req: Request, res: Response) => {
       await trackUsage({
         workspaceId: req.workspaceId,
         featureId: 'credits',
-        value: 20,
+        value: 20 * tests.length,
         idempotencyKey: `proj_run_${projectId}_${Date.now()}`,
       });
     } catch (usageErr) {
