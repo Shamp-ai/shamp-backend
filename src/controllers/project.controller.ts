@@ -919,6 +919,20 @@ export const runAllProjectTests = async (req: Request, res: Response) => {
       return res.status(403).json({ error: "Access denied to this workspace" });
     }
 
+    // ----- Billing: ensure workspace has at least 20 credits to start suite -----
+    try {
+      const perm = await checkPermission(req.workspaceId, {
+        featureId: 'credits',
+        requiredBalance: 20,
+      });
+      if (!perm.allowed) {
+        return res.status(402).json({ error: 'Insufficient credits to start tests', code: perm.code, balance: perm.balance });
+      }
+    } catch (permErr:any) {
+      console.error('Billing checkPermission error (project run-all):', permErr);
+      return res.status(500).json({ error: 'Billing check failed' });
+    }
+
     // Fetch all non-trashed tests for the project
     const tests = await Test.find({ project: projectId, trashed: { $ne: true } });
     if (tests.length === 0) {
@@ -961,6 +975,18 @@ export const runAllProjectTests = async (req: Request, res: Response) => {
 
     if (successfulRuns.length === 0) {
       return res.status(500).json({ error: 'Failed to start any test runs' });
+    }
+
+    // ----- Billing: deduct 20 credits up-front (idempotent) -----
+    try {
+      await trackUsage({
+        workspaceId: req.workspaceId,
+        featureId: 'credits',
+        value: 20,
+        idempotencyKey: `proj_run_${projectId}_${Date.now()}`,
+      });
+    } catch (usageErr) {
+      console.error('Autumn trackUsage error (project run-all):', usageErr);
     }
 
     res.status(201).json({ runs: successfulRuns.map((r: any) => r._id ?? r) });
