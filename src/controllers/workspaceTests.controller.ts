@@ -196,6 +196,7 @@ export const stopWorkspaceTests = async (req: Request, res: Response) => {
       if (run.browserUseTaskId) {
         try { await stopBrowserUseTask(run.browserUseTaskId); } catch {}
         run.status = "cancelled";
+        run.browserUseStatus = "stopped";
         await run.save();
       }
     }
