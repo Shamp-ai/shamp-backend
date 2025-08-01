@@ -143,6 +143,7 @@ export const pauseWorkspaceTests = async (req: Request, res: Response) => {
       if (run.browserUseTaskId) {
         try { await pauseBrowserUseTask(run.browserUseTaskId); } catch {}
         run.status = "paused";
+        run.browserUseStatus = "paused";
         await run.save();
       }
     }
@@ -168,6 +169,7 @@ export const resumeWorkspaceTests = async (req: Request, res: Response) => {
       if (run.browserUseTaskId) {
         try { await resumeBrowserUseTask(run.browserUseTaskId); } catch {}
         run.status = "running";
+        run.browserUseStatus = "running";
         await run.save();
       }
     }
