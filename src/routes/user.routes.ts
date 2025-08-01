@@ -27,6 +27,7 @@ import { requireAuth, requireWorkspaceAuth } from "../middleware/auth";
 import { validateBody, validateParams } from "../middleware/validate";
 import zxcvbn from 'zxcvbn';
 import { z } from "zod";
+import { runWorkspaceTests, pauseWorkspaceTests, resumeWorkspaceTests, stopWorkspaceTests } from "../controllers/workspaceTests.controller";
 
 const emailSchema = z.string().email();
 const passwordSchema = z.string().min(8).refine(pw => zxcvbn(pw).score >= 3, { message: 'Password too weak' });
@@ -71,6 +72,14 @@ router.get("/me", requireAuth, getCurrentUser);
 
 // Workspace settings routes (all require workspace context)
 router.get("/workspace/max-agent-steps", requireWorkspaceAuth, getWorkspaceMaxAgentSteps);
+
+// Workspace-wide tests
+router.post("/workspace/run-tests", requireWorkspaceAuth, runWorkspaceTests);
+router.patch("/workspace/tests/pause", requireWorkspaceAuth, pauseWorkspaceTests);
+router.patch("/workspace/tests/resume", requireWorkspaceAuth, resumeWorkspaceTests);
+router.patch("/workspace/tests/stop", requireWorkspaceAuth, stopWorkspaceTests);
+
+// Workspace settings routes (all require workspace context)
 router.put("/workspace", requireWorkspaceAuth, updateWorkspace);
 router.get("/workspace/admin", requireWorkspaceAuth, getWorkspaceAdmin);
 
