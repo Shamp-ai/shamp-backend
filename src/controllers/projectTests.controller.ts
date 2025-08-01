@@ -87,6 +87,7 @@ export const runProjectTests = async (req: Request, res: Response) => {
     const runs = (await Promise.all(runPromises)).filter(Boolean) as any[];
     if (!runs.length) return res.status(500).json({ error: "Failed to start any test runs" });
 
+
     // Watcher to flip status to done
     (async () => {
       try {
@@ -100,6 +101,27 @@ export const runProjectTests = async (req: Request, res: Response) => {
             if (fresh) {
               fresh.testsRunStatus = "done";
               await fresh.save();
+
+              // Email notification that suite completed
+              try {
+                const { sendTemplatedEmail } = await import("../services/emailTemplate.service");
+                const userEmail = (req.user as any).email;
+                if (userEmail) {
+                  const firstName = ((req.user as any).firstName || "").trim() || "there";
+                  const projectName = fresh.name;
+                  const testsCount = tests.length;
+                  const FRONTEND_BASE_URL = process.env.FRONTEND_BASE_URL || process.env.FRONTEND_URL || "http://localhost:3000";
+                  const projectLink = `${FRONTEND_BASE_URL}/home/${projectId}?tab=project-tests`;
+                  await sendTemplatedEmail({
+                    to: userEmail,
+                    subject: `Your project tests have completed`,
+                    template: "project-tests-finished",
+                    data: { firstName, projectName, testsCount, projectLink },
+                  });
+                }
+              } catch (emailErr) {
+                console.error("Failed to send project tests finished email:", emailErr);
+              }
               emitProjectStatus((global as any).io || io, String(fresh._id), "done", String(req.workspaceId));
             }
             done = true;
