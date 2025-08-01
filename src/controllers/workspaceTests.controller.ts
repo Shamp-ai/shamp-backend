@@ -97,7 +97,7 @@ export const runWorkspaceTests = async (req: Request, res: Response) => {
               // Notification
               try {
                 const { sendTemplatedEmail } = await import("../services/emailTemplate.service");
-                const { createProjectTestsCompletedNotification } = await import("../utils/notifications");
+                const { createWorkspaceTestsCompletedNotification } = await import("../utils/notifications");
                 // send email to workspace owner
                 const User = (await import("../models/user.model")).default;
                 const owner = await User.findById(fresh.ownerId);
@@ -111,7 +111,7 @@ export const runWorkspaceTests = async (req: Request, res: Response) => {
                     data: { firstName: owner.firstName ?? "there", workspaceName: fresh.name, testsCount: tests.length, workspaceLink: link },
                   });
                 }
-                await createProjectTestsCompletedNotification(workspaceId, tests.length);
+                await createWorkspaceTestsCompletedNotification(workspaceId, tests.length);
               } catch {/* ignore */}
             }
             done = true;
