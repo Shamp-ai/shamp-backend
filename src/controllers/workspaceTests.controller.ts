@@ -107,8 +107,8 @@ export const runWorkspaceTests = async (req: Request, res: Response) => {
                   await sendTemplatedEmail({
                     to: owner.email,
                     subject: "Workspace tests completed",
-                    template: "project-tests-finished", // reuse template; projectName -> fresh.name
-                    data: { firstName: owner.firstName ?? "there", projectName: fresh.name, testsCount: tests.length, projectLink: link },
+                    template: "workspace-tests-finished", // reuse template; projectName -> fresh.name
+                    data: { firstName: owner.firstName ?? "there", workspaceName: fresh.name, testsCount: tests.length, workspaceLink: link },
                   });
                 }
                 await createProjectTestsCompletedNotification(workspaceId, tests.length);
