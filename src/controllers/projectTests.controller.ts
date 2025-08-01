@@ -111,7 +111,7 @@ export const runProjectTests = async (req: Request, res: Response) => {
                   const projectName = fresh.name;
                   const testsCount = tests.length;
                   const FRONTEND_BASE_URL = process.env.FRONTEND_BASE_URL || process.env.FRONTEND_URL || "http://localhost:3000";
-                  const projectLink = `${FRONTEND_BASE_URL}/home/${projectId}?tab=project-tests`;
+                  const projectLink = `${FRONTEND_BASE_URL}/home/${projectId}?tab=tests`;
                   await sendTemplatedEmail({
                     to: userEmail,
                     subject: `Your project tests have completed`,

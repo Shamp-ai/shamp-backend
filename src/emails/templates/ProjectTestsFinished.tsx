@@ -20,7 +20,7 @@ export default function ProjectTestsFinished({ firstName = "there", projectName,
       <Text style={{ fontSize: "16px", lineHeight: 1.5 }}>
         {testsCount} {testsCount === 1 ? "test" : "tests"} {(testsCount === 1 ? "has" : "have")} finished running. You can now review the results.
       </Text>
-      <PrimaryButton href={projectLink}>View results</PrimaryButton>
+      <PrimaryButton href={projectLink}>View project</PrimaryButton>
     </EmailLayout>
   );
 }
