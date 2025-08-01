@@ -95,24 +95,24 @@ export const runWorkspaceTests = async (req: Request, res: Response) => {
               emitWorkspaceStatus((global as any).io || io, workspaceId, "done");
 
               // Notification
-              try {
-                const { sendTemplatedEmail } = await import("../services/emailTemplate.service");
-                const { createWorkspaceTestsCompletedNotification } = await import("../utils/notifications");
-                // send email to workspace owner
-                const User = (await import("../models/user.model")).default;
-                const owner = await User.findById(fresh.ownerId);
-                if (owner?.email) {
-                  const FRONTEND_BASE_URL = process.env.FRONTEND_BASE_URL || process.env.FRONTEND_URL || "http://localhost:3000";
-                  const link = `${FRONTEND_BASE_URL}`; // could point to tests tab list
-                  await sendTemplatedEmail({
-                    to: owner.email,
-                    subject: "Workspace tests completed",
-                    template: "workspace-tests-finished", // reuse template; projectName -> fresh.name
-                    data: { firstName: owner.firstName ?? "there", workspaceName: fresh.name, testsCount: tests.length, workspaceLink: link },
-                  });
-                }
-                await createWorkspaceTestsCompletedNotification(workspaceId, tests.length);
-              } catch {/* ignore */}
+              // try {
+              //   const { sendTemplatedEmail } = await import("../services/emailTemplate.service");
+              //   const { createWorkspaceTestsCompletedNotification } = await import("../utils/notifications");
+              //   // send email to workspace owner
+              //   const User = (await import("../models/user.model")).default;
+              //   const owner = await User.findById(fresh.ownerId);
+              //   if (owner?.email) {
+              //     const FRONTEND_BASE_URL = process.env.FRONTEND_BASE_URL || process.env.FRONTEND_URL || "http://localhost:3000";
+              //     const link = `${FRONTEND_BASE_URL}`; // could point to tests tab list
+              //     await sendTemplatedEmail({
+              //       to: owner.email,
+              //       subject: "Workspace tests completed",
+              //       template: "workspace-tests-finished", // reuse template; projectName -> fresh.name
+              //       data: { firstName: owner.firstName ?? "there", workspaceName: fresh.name, testsCount: tests.length, workspaceLink: link },
+              //     });
+              //   }
+              //   await createWorkspaceTestsCompletedNotification(workspaceId, tests.length);
+              // } catch {/* ignore */}
             }
             done = true;
           } else {
@@ -196,7 +196,6 @@ export const stopWorkspaceTests = async (req: Request, res: Response) => {
       if (run.browserUseTaskId) {
         try { await stopBrowserUseTask(run.browserUseTaskId); } catch {}
         run.status = "cancelled";
-        run.browserUseStatus = "stopped";
         await run.save();
       }
     }

@@ -102,7 +102,8 @@ export const runProjectTests = async (req: Request, res: Response) => {
               fresh.testsRunStatus = "done";
               await fresh.save();
 
-              // Email notification that suite completed
+              /* Email & notification disabled
+            // Email notification that suite completed
               try {
                 const { sendTemplatedEmail } = await import("../services/emailTemplate.service");
                 const userEmail = (req.user as any).email;
@@ -129,6 +130,7 @@ export const runProjectTests = async (req: Request, res: Response) => {
               } catch (emailErr) {
                 console.error("Failed to send project tests finished email:", emailErr);
               }
+              */
               emitProjectStatus((global as any).io || io, String(fresh._id), "done", String(req.workspaceId));
             }
             done = true;
