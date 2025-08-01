@@ -118,6 +118,13 @@ export const runProjectTests = async (req: Request, res: Response) => {
                     template: "project-tests-finished",
                     data: { firstName, projectName, testsCount, projectLink },
                   });
+
+                  try {
+                    const { createProjectTestsCompletedNotification } = await import("../utils/notifications");
+                    await createProjectTestsCompletedNotification(projectId, testsCount);
+                  } catch (notifErr) {
+                    console.error("Failed to create projectTestsCompleted notification:", notifErr);
+                  }
                 }
               } catch (emailErr) {
                 console.error("Failed to send project tests finished email:", emailErr);

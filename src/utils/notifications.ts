@@ -72,6 +72,30 @@ export async function createBatchTestCompletedNotification(batchTestId: string) 
   }
 }
 
+export async function createProjectTestsCompletedNotification(projectId: string, testsCount: number) {
+  const Notification = (await import("../models/notification.model")).default;
+  const Project = (await import("../models/project.model")).default;
+
+  const proj = await Project.findById(projectId).lean();
+  if (!proj) return;
+
+  const recipient = proj.createdBy as mongoose.Types.ObjectId;
+
+  const created = await Notification.create({
+    user: recipient,
+    type: "projectTestsCompleted",
+    workspace: proj.workspace,
+    data: {
+      projectId: proj._id,
+      projectName: proj.name,
+      testsCount,
+    },
+  });
+
+  const ioGlobal = (global as any).io || null;
+  if (ioGlobal) ioGlobal.emit('notification:created', created);
+}
+
 export async function createScheduleRunUpcomingNotification(scheduleId: string, runTime: Date) {
   const Notification = (await import("../models/notification.model")).default;
   const TestSchedule = (await import("../models/testSchedule.model")).default;
