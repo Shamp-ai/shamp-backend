@@ -880,7 +880,9 @@ export const getProjectTestruns = async (req: Request, res: Response) => {
       browserUseStatus: tr.browserUseStatus,
       scheduledFor: tr.scheduledFor,
       analysis: tr.analysis,
-      test: tr.test?.toString?.() || String(tr.test),
+      test: typeof tr.test === 'object' && tr.test && '_id' in tr.test
+        ? String((tr.test as any)._id)
+        : String(tr.test),
       testName: tr.test && typeof tr.test === 'object' && 'name' in tr.test ? (tr.test as any).name : undefined,
     }));
 
