@@ -193,16 +193,36 @@ export async function deleteBrowserProfile(profileId: string) {
  * After uploading, use the returned file name in `included_file_names` when creating a task.
  * Docs: https://docs.browser-use.com/api-reference/upload-file-presigned-url
  */
-export async function getFileUploadPresignedUrl({ fileName, contentType }: { fileName: string; contentType: string }) {
-  const response = await axios.post(
+export async function getFileUploadPresignedUrl({ fileName, contentType, data, filePath }: { fileName: string; contentType: string; data?: Buffer | Uint8Array; filePath?: string }): Promise<string> {
+  // Step 1 – request presigned URL
+  const presignResp = await axios.post(
     `${BASE_URL}/uploads/presigned-url`,
-    {
-      file_name: fileName,
-      content_type: contentType,
-    },
+    { file_name: fileName, content_type: contentType },
     { headers: getHeaders() }
   );
-  // Response shape: { upload_url: string, file_name: string }
-  return response.data as { upload_url: string; file_name: string };
+  const { upload_url: uploadUrl, file_name: serverFileName } = presignResp.data as { upload_url: string; file_name: string };
+
+  // Resolve bytes to upload (Buffer preferred, else read from path)
+  let bytes: Buffer | Uint8Array;
+  if (data) {
+    bytes = data;
+  } else if (filePath) {
+    const fs = await import('fs');
+    bytes = fs.readFileSync(filePath);
+  } else {
+    throw new Error('Either data or filePath must be provided');
+  }
+
+  // Step 2 – PUT upload
+  const putResp = await axios.put(uploadUrl, bytes, {
+    headers: { 'Content-Type': contentType },
+    maxBodyLength: Infinity,
+  });
+  if (!(putResp.status >= 200 && putResp.status < 300)) {
+    throw new Error(`File upload failed: HTTP ${putResp.status}`);
+  }
+
+  // Step 3 – return file name to include in tasks
+  return serverFileName;
 }
 // You can add more functions for other endpoints as needed (e.g., scheduling, etc.) 
