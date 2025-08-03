@@ -4,7 +4,7 @@ import Test from "../models/test.model";
 import { getUserWorkspaceRole } from "../utils/permissions";
 import { checkPermission } from "../services/autumn.service";
 import { runBrowserUseTestRunCore } from "./testrun.controller";
-import { pauseBrowserUseTask, resumeBrowserUseTask, stopBrowserUseTask } from "../services/browseruse.service";
+import { pauseBrowserUseTask, resumeBrowserUseTask, stopBrowserUseTask, deleteBrowserProfile } from "../services/browseruse.service";
 import { handleUnexpectedError } from "../utils/errors";
 
 // Small helper for socket emission
@@ -223,6 +223,12 @@ export const stopProjectTests = async (req: Request, res: Response) => {
     for (const run of runs) {
       if (run.browserUseTaskId) {
         try { await stopBrowserUseTask(run.browserUseTaskId); } catch {}
+
+        // Attempt to delete the dedicated browser profile, mirroring cleanupBrowserUseTask logic
+        if ((run as any).browserUseProfileId) {
+          try { await deleteBrowserProfile((run as any).browserUseProfileId); } catch {}
+        }
+
         run.status = "cancelled";
         run.finishedAt = new Date();
         await run.save();
