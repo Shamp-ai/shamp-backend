@@ -3,7 +3,7 @@ import Workspace from "../models/workspace.model";
 import Test from "../models/test.model";
 import { checkPermission } from "../services/autumn.service";
 import { runBrowserUseTestRunCore } from "./testrun.controller";
-import { pauseBrowserUseTask, resumeBrowserUseTask, stopBrowserUseTask } from "../services/browseruse.service";
+import { pauseBrowserUseTask, resumeBrowserUseTask, stopBrowserUseTask, deleteBrowserProfile } from "../services/browseruse.service";
 import { handleUnexpectedError } from "../utils/errors";
 
 // Emit utility
@@ -88,6 +88,16 @@ export const runWorkspaceTests = async (req: Request, res: Response) => {
         while (!done) {
           const remaining = await TestRunModel.countDocuments({ _id: { $in: runIds }, status: { $in: ["running", "paused", "pending"] } });
           if (!remaining) {
+            // Safety net: ensure browser profiles are deleted
+            try {
+              const runsDocs = await TestRunModel.find({ _id: { $in: runIds } });
+              for (const r of runsDocs) {
+                if ((r as any).browserUseProfileId) {
+                  try { await deleteBrowserProfile((r as any).browserUseProfileId); } catch {}
+                }
+              }
+            } catch {/* ignore */}
+
             const fresh = await Workspace.findById(workspaceId);
             if (fresh) {
               fresh.testsRunStatus = "done";
@@ -195,6 +205,11 @@ export const stopWorkspaceTests = async (req: Request, res: Response) => {
     for (const run of runs) {
       if (run.browserUseTaskId) {
         try { await stopBrowserUseTask(run.browserUseTaskId); } catch {}
+
+        if ((run as any).browserUseProfileId) {
+          try { await deleteBrowserProfile((run as any).browserUseProfileId); } catch {}
+        }
+
         run.status = "cancelled";
         await run.save();
       }
