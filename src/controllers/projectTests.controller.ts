@@ -97,6 +97,16 @@ export const runProjectTests = async (req: Request, res: Response) => {
         while (!done) {
           const remaining = await TestRunModel.countDocuments({ _id: { $in: runIds }, status: { $in: ["running", "paused", "pending"] } });
           if (!remaining) {
+            // Ensure any dedicated browser profiles are deleted after all runs finish
+            try {
+              const runsDocs = await TestRunModel.find({ _id: { $in: runIds } });
+              for (const r of runsDocs) {
+                if ((r as any).browserUseProfileId) {
+                  try { await deleteBrowserProfile((r as any).browserUseProfileId); } catch {}
+                }
+              }
+            } catch {/* ignore */}
+
             const fresh = await Project.findById(projectId);
             if (fresh) {
               fresh.testsRunStatus = "done";
