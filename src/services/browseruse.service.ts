@@ -39,6 +39,7 @@ export async function runBrowserUseTask({
   browserViewportWidth,
   browserViewportHeight,
   maxAgentSteps,
+  includedFileNames,
   browserProfileId,
 }: {
   task: string;
@@ -58,6 +59,7 @@ export async function runBrowserUseTask({
   browserViewportWidth?: number;
   browserViewportHeight?: number;
   maxAgentSteps?: number;
+  includedFileNames?: string[];
   browserProfileId?: string;
 }) {
   const payload: any = {
@@ -74,6 +76,7 @@ export async function runBrowserUseTask({
   payload.highlight_elements = !!highlightElements;
   if (secrets && Object.keys(secrets).length) payload.secrets = secrets;
   if (allowedDomains && allowedDomains.length) payload.allowed_domains = allowedDomains;
+  if (includedFileNames && includedFileNames.length) payload.included_file_names = includedFileNames;
   if (typeof browserViewportWidth === 'number') payload.browser_viewport_width = browserViewportWidth;
   if (typeof browserViewportHeight === 'number') payload.browser_viewport_height = browserViewportHeight;
   if (typeof maxAgentSteps === 'number') payload.max_agent_steps = maxAgentSteps;
@@ -149,14 +152,7 @@ export async function resumeBrowserUseTask(taskId: string) {
 // Useful to ensure each test starts with a clean slate, especially when
 // credentials or saved session data may interfere with subsequent runs.
 // Docs: https://docs.browser-use.com/cloud/api-v10/delete-browser-profile-for-user
-export async function deleteBrowserProfileForUser() {
-  const response = await axios.post(
-    `${BASE_URL}/delete-browser-profile-for-user`,
-    null,
-    { headers: getHeaders() }
-  );
-  return response.data;
-}
+
 
 // ------------------- Browser Profile Management -------------------
 
@@ -190,4 +186,23 @@ export async function deleteBrowserProfile(profileId: string) {
   return response.data;
 }
 
+// ------------------- File Upload Management -------------------
+
+/**
+ * Request a presigned URL to upload a file to Browser-Use.
+ * After uploading, use the returned file name in `included_file_names` when creating a task.
+ * Docs: https://docs.browser-use.com/api-reference/upload-file-presigned-url
+ */
+export async function getFileUploadPresignedUrl({ fileName, contentType }: { fileName: string; contentType: string }) {
+  const response = await axios.post(
+    `${BASE_URL}/uploads/presigned-url`,
+    {
+      file_name: fileName,
+      content_type: contentType,
+    },
+    { headers: getHeaders() }
+  );
+  // Response shape: { upload_url: string, file_name: string }
+  return response.data as { upload_url: string; file_name: string };
+}
 // You can add more functions for other endpoints as needed (e.g., scheduling, etc.) 
