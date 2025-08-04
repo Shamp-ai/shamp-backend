@@ -140,6 +140,13 @@ export async function runBrowserUseTestRunCore({
   const vpHeight = typeof browserViewportHeight === 'number' ? browserViewportHeight : (test as any).browserViewportHeight;
   const agentSteps = typeof maxAgentSteps === 'number' ? maxAgentSteps : (test as any).maxAgentSteps ?? 50;
 
+  // Extract file names (if any) to pass to Browser-Use
+  let includedFileNames: string[] | undefined;
+  if (Array.isArray((test as any).files) && (test as any).files.length) {
+    includedFileNames = (test as any).files.map((f: any) => f?.fileName).filter(Boolean);
+    if (includedFileNames && !includedFileNames.length) includedFileNames = undefined;
+  }
+
   // Create a Browser-Use profile now that we know viewport sizes
   try {
     const profileResp = await buCreateBrowserProfile({
@@ -175,6 +182,7 @@ export async function runBrowserUseTestRunCore({
       browserViewportWidth: vpWidth,
       browserViewportHeight: vpHeight,
       maxAgentSteps: agentSteps,
+      includedFileNames,
       browserProfileId,
     });
   } catch (err) {
