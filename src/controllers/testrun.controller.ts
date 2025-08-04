@@ -570,6 +570,12 @@ async function finalizeTestRun(
         // No output to analyze: treat as cancelled
         testRun.status = 'cancelled';
         testRun.finishedAt = new Date();
+
+        // Delete browser profile now that run is stopped
+        if ((testRun as any).browserUseProfileId) {
+          try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); } catch {}
+        }
+
         if(!(await safeSave(testRun))) return;
         if (io) io.emit('testRun:stopped', { testRunId: testRun._id, workspace: String(testRun.workspace) });
         polling = false;
