@@ -97,7 +97,9 @@ export const createTest = async (req: Request, res: Response) => {
         if (!allowedTypes.includes(contentType)) continue;
         try {
           const uploadedName = await getFileUploadPresignedUrl({ fileName, contentType, data: Buffer.from(data, 'base64') });
-          fileMetas.push({ fileName: uploadedName, contentType, uploadedAt: new Date() });
+          if (uploadedName) {
+            fileMetas.push({ fileName: uploadedName, contentType, uploadedAt: new Date() });
+          }
         } catch(err) {
           console.error('File upload failed:', err);
         }
@@ -216,7 +218,9 @@ export const updateTest = async (req: Request, res: Response) => {
         if (!allowedTypes.includes(contentType)) continue;
         try {
           const uploadedName = await getFileUploadPresignedUrl({ fileName, contentType, data: Buffer.from(data, 'base64') });
-          metas.push({ fileName: uploadedName, contentType, uploadedAt: new Date() });
+          if (uploadedName) {
+            metas.push({ fileName: uploadedName, contentType, uploadedAt: new Date() });
+          }
         } catch(err){ console.error('File upload failed:', err); }
       }
       test.files = metas;

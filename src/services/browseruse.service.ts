@@ -222,7 +222,7 @@ export async function getFileUploadPresignedUrl({ fileName, contentType, data, f
     throw new Error(`File upload failed: HTTP ${putResp.status}`);
   }
 
-  // Step 3 – return file name to include in tasks
-  return serverFileName;
+  // Step 3 – return file name to include in tasks; if API didn't return a name, fall back to the original
+  return serverFileName || fileName;
 }
 // You can add more functions for other endpoints as needed (e.g., scheduling, etc.) 
