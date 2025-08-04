@@ -24,7 +24,7 @@ function applySystemMessageOptions(payload: any, extendSystemMessage?: string, o
 // Start a new browser automation task
 export async function runBrowserUseTask({
   task,
-  model = 'gpt-4o',
+  model = 'gpt-4o-mini',
   useVision = true,
   extendSystemMessage,
   overrideSystemMessage,

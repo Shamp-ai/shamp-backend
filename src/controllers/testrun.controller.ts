@@ -154,11 +154,19 @@ export async function runBrowserUseTestRunCore({
   const vpHeight = typeof browserViewportHeight === 'number' ? browserViewportHeight : (test as any).browserViewportHeight;
   const agentSteps = typeof maxAgentSteps === 'number' ? maxAgentSteps : (test as any).maxAgentSteps ?? 50;
 
+  // Decide which LLM model to use based on billing – default gpt-4o-mini, upgrade if advanced_model feature allowed
+  let modelToUse: string = 'gpt-4o-mini';
+  try {
+    const permAdvanced = await checkPermission(workspaceId, { featureId: 'advanced_model' });
+    if (permAdvanced.allowed) modelToUse = 'gpt-4o';
+  } catch {/* ignore errors and keep default */}
+
   // Start Browser Use task
   let browserUseTask;
   try {
     browserUseTask = await runBrowserUseTask({
       task,
+      model: modelToUse,
       overrideSystemMessage,
       secrets,
       allowedDomains,
