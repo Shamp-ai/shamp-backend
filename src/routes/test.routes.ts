@@ -7,6 +7,13 @@ import { z } from "zod";
 const objectIdRegex = /^[a-f\d]{24}$/i;
 const idParamSchema = z.object({ id: z.string().regex(objectIdRegex, 'Invalid id') });
 
+const fileSchema = z.object({
+  fileName: z.string().min(1),
+  contentType: z.string().min(1),
+  // Base64-encoded string for new uploads; optional when referencing existing files
+  data: z.string().min(1).optional(),
+});
+
 const testSchema = z.object({
   name: z.string().min(1),
   description: z.string().min(1),
@@ -14,6 +21,7 @@ const testSchema = z.object({
   persona: z.string().regex(objectIdRegex, 'Invalid persona id'),
   browserViewportWidth: z.number().int().positive().optional(),
   browserViewportHeight: z.number().int().positive().optional(),
+  files: z.array(fileSchema).max(50).optional(),
 });
 
 const testUpdateSchema = testSchema.partial();
