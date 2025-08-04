@@ -406,6 +406,7 @@ export const getTest = async (req: Request, res: Response) => {
       analysis: test.analysis?.sort((a,b)=> new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
       browserViewportWidth: test.browserViewportWidth,
       browserViewportHeight: test.browserViewportHeight,
+      files: Array.isArray(test.files) ? test.files.map(f=> ({ fileName: f.fileName, contentType: f.contentType, uploadedAt: f.uploadedAt })) : [],
       createdBy: creatorSafe,
       createdAt: test.createdAt,
       updatedAt: test.updatedAt,
