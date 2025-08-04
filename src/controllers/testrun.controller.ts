@@ -43,20 +43,6 @@ export async function runBrowserUseTestRunCore({
   // Create a fresh Browser-Use profile for this run so session data is
   // isolated. We fall back to no profile if creation fails.
   let browserProfileId: string | undefined;
-  try {
-    const profileResp = await buCreateBrowserProfile({
-      profile_name: `run-${Date.now()}`,
-      persist: true,
-      ad_blocker: true,
-      proxy: true,
-      proxy_country_code: 'us',
-      browser_viewport_width: browserViewportWidth ?? 1280,
-      browser_viewport_height: browserViewportHeight ?? 960,
-    });
-    browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
-  } catch (err) {
-    console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
-  }
 
   // Fetch test, project, persona
   const test = await Test.findById(testId);
@@ -153,6 +139,22 @@ export async function runBrowserUseTestRunCore({
   const vpWidth = typeof browserViewportWidth === 'number' ? browserViewportWidth : (test as any).browserViewportWidth;
   const vpHeight = typeof browserViewportHeight === 'number' ? browserViewportHeight : (test as any).browserViewportHeight;
   const agentSteps = typeof maxAgentSteps === 'number' ? maxAgentSteps : (test as any).maxAgentSteps ?? 50;
+
+  // Create a Browser-Use profile now that we know viewport sizes
+  try {
+    const profileResp = await buCreateBrowserProfile({
+      profile_name: `run-${Date.now()}`,
+      persist: true,
+      ad_blocker: true,
+      proxy: true,
+      proxy_country_code: 'us',
+      browser_viewport_width: vpWidth ?? 1280,
+      browser_viewport_height: vpHeight ?? 960,
+    });
+    browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
+  } catch (err) {
+    console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
+  }
 
   // Decide which LLM model to use based on billing – default gpt-4o-mini, upgrade if advanced_model feature allowed
   let modelToUse: string = 'gpt-4o-mini';
