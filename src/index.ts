@@ -73,7 +73,8 @@ io.use(async (socket, next) => {
 app.set('io', io);
 const PORT = process.env.PORT || 4000;
 
-app.use(express.json());
+// Increase JSON body limit to accommodate file uploads (max ~75MB)
+app.use(express.json({ limit: '75mb' }));
 // Parse cookies
 app.use(cookieParser());
 // Set CSRF cookie if missing
