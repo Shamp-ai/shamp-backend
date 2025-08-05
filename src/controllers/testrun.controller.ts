@@ -423,6 +423,13 @@ async function finalizeTestRun(
       }
       testRun.stepsWithScreenshots = stepsWithScreenshots;
       if(!(await safeSave(testRun))) return;
+      // Emit full run update so clients that connected late can sync all steps
+      if (io) {
+        try {
+          const plainRun = testRun.toObject ? testRun.toObject() : testRun;
+          io.emit('testRun:updated', { testRun: plainRun, workspace: String(testRun.workspace) });
+        } catch {/* ignore emit errors */}
+      }
     }
 
     // --- If status is 'finished', analyze output ---
