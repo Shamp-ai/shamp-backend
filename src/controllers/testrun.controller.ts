@@ -385,11 +385,19 @@ async function finalizeTestRun(
       // Fetch existing screenshot artifacts just once to align indexes
       const screenshotsArr = await Artifact.find({ testRun: testRun._id, type: 'screenshot' });
 
+      // Count how many non-blank steps we already saved before this cycle
+      let realStepIdx: number = stepsWithScreenshots.filter((s: any) => s && s.step && s.step.url && s.step.url !== 'about:blank').length;
+
       for (let i = 0; i < steps.length; i++) {
         const step = steps[i];
         const stepHash = JSON.stringify(step);
         if (!lastStepHashes.has(stepHash)) {
-          const screenshotUrl = screenshotsArr[i] ? screenshotsArr[i].url : null;
+          // Determine which screenshot (if any) corresponds to this step. Skip placeholder about:blank steps.
+          let screenshotUrl: string | null = null;
+          if (step && step.url && step.url !== 'about:blank') {
+            screenshotUrl = (screenshotsArr[realStepIdx] && screenshotsArr[realStepIdx].url) ? String(screenshotsArr[realStepIdx].url) : null;
+            realStepIdx++;
+          }
           try {
             const artifact = await Artifact.create({
               testRun: testRun._id,
@@ -414,12 +422,10 @@ async function finalizeTestRun(
                 timestamp: new Date(),
               });
             }
+            // Add to in-memory list used for pairing
+            stepsWithScreenshots.push({ step, screenshot: screenshotUrl });
           } catch {}
         }
-        stepsWithScreenshots[i] = {
-          step,
-          screenshot: screenshotsArr[i] ? screenshotsArr[i].url : null,
-        };
       }
       testRun.stepsWithScreenshots = stepsWithScreenshots;
       if(!(await safeSave(testRun))) return;
