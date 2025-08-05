@@ -301,7 +301,7 @@ async function finalizeTestRun(
   const TestRun = (await import('../models/testrun.model')).default;
   const { addMemory } = await import('../services/agentMemory.service');
   const { analyzeTestRunOutput, analyzeTestOutputs } = await import('../services/analysis.service');
-  const { getBrowserUseTask, getBrowserUseTaskScreenshots, getBrowserUseTaskMedia, getBrowserUseTaskStatus, stopBrowserUseTask, deleteBrowserProfile: buDeleteBrowserProfile } = await import('../services/browseruse.service');
+  const { getBrowserUseTask, getBrowserUseTaskScreenshots, getBrowserUseTaskStatus, deleteBrowserProfile: buDeleteBrowserProfile } = await import('../services/browseruse.service');
   const Artifact = (await import('../models/artifact.model')).default;
 
   let testRun = await TestRun.findById(testRunId);
@@ -557,6 +557,11 @@ async function finalizeTestRun(
         } catch (creditErr) {
           console.error('Autumn trackUsage error (test run steps):', creditErr);
         }
+
+        // Delete the dedicated browser profile
+    if ((testRun as any).browserUseProfileId) {
+      try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); } catch {}
+    }
         
         // Call cleanup function to stop browser task and emit events
         if (testRun.browserUseTaskId) {
@@ -1393,10 +1398,7 @@ async function cleanupBrowserUseTask(testRunId: string, io: any) {
     // Stop the browser task
     await stopBrowserUseTask(testRun.browserUseTaskId as string);
     
-    // Delete the dedicated browser profile
-    if ((testRun as any).browserUseProfileId) {
-      try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); } catch {}
-    }
+    
     
     // Verify the task was actually stopped (like stopTestRun does)
     let buStatus = 'stopped';
