@@ -6,9 +6,11 @@ import InviteNew from "../emails/templates/InviteNew";
 import VerifyEmail from "../emails/templates/VerifyEmail";
 import PasswordReset from "../emails/templates/PasswordReset";
 import ScheduleUpcoming from "../emails/templates/ScheduleUpcoming";
+import ProjectTestsFinished from "../emails/templates/ProjectTestsFinished";
+import WorkspaceTestsFinished from "../emails/templates/WorkspaceTestsFinished";
 import { sendEmail } from "./resend.service";
 
-export type TemplateName = "invite-existing" | "invite-new" | "verify-email" | "password-reset" | "schedule-upcoming";
+export type TemplateName = "invite-existing" | "invite-new" | "verify-email" | "password-reset" | "schedule-upcoming" | "project-tests-finished" | "workspace-tests-finished";
 
 interface SendTemplatedParams {
   to: string | string[];
@@ -34,6 +36,12 @@ async function renderTemplate(name: TemplateName, data: Record<string, any>): Pr
       break;
     case "schedule-upcoming":
       element = React.createElement(ScheduleUpcoming as any, data);
+      break;
+    case "project-tests-finished":
+      element = React.createElement(ProjectTestsFinished as any, data);
+      break;
+    case "workspace-tests-finished":
+      element = React.createElement(WorkspaceTestsFinished as any, data);
       break;
     default:
       throw new Error(`Unknown template: ${name}`);

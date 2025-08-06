@@ -494,6 +494,7 @@ export const getTestRunsForBatchTest = async (req: Request, res: Response) => {
       analysis: tr.analysis,
       scheduledFor: tr.scheduledFor,
       test: String(batchTest.test),
+      testName: typeof batchTest.test === 'object' && batchTest.test && 'name' in batchTest.test ? (batchTest.test as any).name : undefined,
     }));
 
     res.json(result);

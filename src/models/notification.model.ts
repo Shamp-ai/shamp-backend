@@ -3,7 +3,9 @@ import mongoose, { Schema, Document } from "mongoose";
 export type NotificationType =
   | "testRunStopped"
   | "batchTestCompleted"
-  | "scheduleRunUpcoming";
+  | "scheduleRunUpcoming" 
+  | "projectTestsCompleted" 
+  | "workspaceTestsCompleted";
 
 export interface INotification extends Document {
   user: mongoose.Types.ObjectId;            // Recipient user
@@ -20,7 +22,7 @@ const NotificationSchema: Schema = new Schema(
     user: { type: Schema.Types.ObjectId, ref: "User", required: true },
     type: {
       type: String,
-      enum: ["testRunStopped", "batchTestCompleted", "scheduleRunUpcoming"],
+      enum: ["testRunStopped", "batchTestCompleted", "scheduleRunUpcoming", "projectTestsCompleted", "workspaceTestsCompleted"],
       required: true,
     },
     data: { type: Schema.Types.Mixed },

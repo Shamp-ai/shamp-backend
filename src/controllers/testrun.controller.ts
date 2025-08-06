@@ -6,7 +6,7 @@ import Artifact from "../models/artifact.model";
 import TestRun from "../models/testrun.model";
 import { addMemory, searchMemories, addChatMessage, getChatHistory as getChatHistoryService } from '../services/agentMemory.service';
 import OpenAI from 'openai';
-import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask, getBrowserUseTaskMedia, getBrowserUseTaskScreenshots, deleteBrowserProfileForUser, createBrowserProfile as buCreateBrowserProfile, deleteBrowserProfile as buDeleteBrowserProfile } from "../services/browseruse.service";
+import { runBrowserUseTask, getBrowserUseTaskStatus, stopBrowserUseTask, pauseBrowserUseTask, resumeBrowserUseTask, getBrowserUseTaskMedia, createBrowserProfile as buCreateBrowserProfile, deleteBrowserProfile as buDeleteBrowserProfile } from "../services/browseruse.service";
 import { checkPermission, trackUsage } from '../services/autumn.service';
 import { handleUnexpectedError } from '../utils/errors';
 import { personaTaskPrompt, overrideSystemMessagePrompt } from '../prompts/testrun.prompts';
@@ -43,20 +43,6 @@ export async function runBrowserUseTestRunCore({
   // Create a fresh Browser-Use profile for this run so session data is
   // isolated. We fall back to no profile if creation fails.
   let browserProfileId: string | undefined;
-  try {
-    const profileResp = await buCreateBrowserProfile({
-      profile_name: `run-${Date.now()}`,
-      persist: true,
-      ad_blocker: true,
-      proxy: true,
-      proxy_country_code: 'us',
-      browser_viewport_width: browserViewportWidth ?? 1280,
-      browser_viewport_height: browserViewportHeight ?? 960,
-    });
-    browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
-  } catch (err) {
-    console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
-  }
 
   // Fetch test, project, persona
   const test = await Test.findById(testId);
@@ -154,17 +140,49 @@ export async function runBrowserUseTestRunCore({
   const vpHeight = typeof browserViewportHeight === 'number' ? browserViewportHeight : (test as any).browserViewportHeight;
   const agentSteps = typeof maxAgentSteps === 'number' ? maxAgentSteps : (test as any).maxAgentSteps ?? 50;
 
+  // Extract file names (if any) to pass to Browser-Use
+  let includedFileNames: string[] | undefined;
+  if (Array.isArray((test as any).files) && (test as any).files.length) {
+    includedFileNames = (test as any).files.map((f: any) => f?.fileName).filter(Boolean);
+    if (includedFileNames && !includedFileNames.length) includedFileNames = undefined;
+  }
+
+  // Create a Browser-Use profile now that we know viewport sizes
+  try {
+    const profileResp = await buCreateBrowserProfile({
+      profile_name: `run-${Date.now()}`,
+      persist: true,
+      ad_blocker: true,
+      proxy: true,
+      proxy_country_code: 'us',
+      browser_viewport_width: vpWidth ?? 1280,
+      browser_viewport_height: vpHeight ?? 960,
+    });
+    browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
+  } catch (err) {
+    console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
+  }
+
+  // Decide which LLM model to use based on billing – default gpt-4o-mini, upgrade if advanced_model feature allowed
+  let modelToUse: string = 'gpt-4o-mini';
+  try {
+    const permAdvanced = await checkPermission(workspaceId, { featureId: 'advanced_model' });
+    if (permAdvanced.allowed) modelToUse = 'gpt-4o';
+  } catch {/* ignore errors and keep default */}
+
   // Start Browser Use task
   let browserUseTask;
   try {
     browserUseTask = await runBrowserUseTask({
       task,
+      model: modelToUse,
       overrideSystemMessage,
       secrets,
       allowedDomains,
       browserViewportWidth: vpWidth,
       browserViewportHeight: vpHeight,
       maxAgentSteps: agentSteps,
+      includedFileNames,
       browserProfileId,
     });
   } catch (err) {
@@ -283,7 +301,7 @@ async function finalizeTestRun(
   const TestRun = (await import('../models/testrun.model')).default;
   const { addMemory } = await import('../services/agentMemory.service');
   const { analyzeTestRunOutput, analyzeTestOutputs } = await import('../services/analysis.service');
-  const { getBrowserUseTask, getBrowserUseTaskScreenshots, getBrowserUseTaskMedia, getBrowserUseTaskStatus, stopBrowserUseTask, deleteBrowserProfile: buDeleteBrowserProfile } = await import('../services/browseruse.service');
+  const { getBrowserUseTask, getBrowserUseTaskScreenshots, getBrowserUseTaskStatus, deleteBrowserProfile: buDeleteBrowserProfile } = await import('../services/browseruse.service');
   const Artifact = (await import('../models/artifact.model')).default;
 
   let testRun = await TestRun.findById(testRunId);
@@ -367,11 +385,19 @@ async function finalizeTestRun(
       // Fetch existing screenshot artifacts just once to align indexes
       const screenshotsArr = await Artifact.find({ testRun: testRun._id, type: 'screenshot' });
 
+      // Count how many non-blank steps we already saved before this cycle
+      let realStepIdx: number = stepsWithScreenshots.filter((s: any) => s && s.step && s.step.url && s.step.url !== 'about:blank').length;
+
       for (let i = 0; i < steps.length; i++) {
         const step = steps[i];
         const stepHash = JSON.stringify(step);
         if (!lastStepHashes.has(stepHash)) {
-          const screenshotUrl = screenshotsArr[i] ? screenshotsArr[i].url : null;
+          // Determine which screenshot (if any) corresponds to this step. Skip placeholder about:blank steps.
+          let screenshotUrl: string | null = null;
+          if (step && step.url && step.url !== 'about:blank') {
+            screenshotUrl = (screenshotsArr[realStepIdx] && screenshotsArr[realStepIdx].url) ? String(screenshotsArr[realStepIdx].url) : null;
+            realStepIdx++;
+          }
           try {
             const artifact = await Artifact.create({
               testRun: testRun._id,
@@ -396,15 +422,20 @@ async function finalizeTestRun(
                 timestamp: new Date(),
               });
             }
+            // Add to in-memory list used for pairing
+            stepsWithScreenshots.push({ step, screenshot: screenshotUrl });
           } catch {}
         }
-        stepsWithScreenshots[i] = {
-          step,
-          screenshot: screenshotsArr[i] ? screenshotsArr[i].url : null,
-        };
       }
       testRun.stepsWithScreenshots = stepsWithScreenshots;
       if(!(await safeSave(testRun))) return;
+      // Emit full run update so clients that connected late can sync all steps
+      if (io) {
+        try {
+          const plainRun = testRun.toObject ? testRun.toObject() : testRun;
+          io.emit('testRun:updated', { testRun: plainRun, workspace: String(testRun.workspace) });
+        } catch {/* ignore emit errors */}
+      }
     }
 
     // --- If status is 'finished', analyze output ---
@@ -526,6 +557,11 @@ async function finalizeTestRun(
         } catch (creditErr) {
           console.error('Autumn trackUsage error (test run steps):', creditErr);
         }
+
+        // Delete the dedicated browser profile
+    if ((testRun as any).browserUseProfileId) {
+      try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); } catch {}
+    }
         
         // Call cleanup function to stop browser task and emit events
         if (testRun.browserUseTaskId) {
@@ -552,6 +588,12 @@ async function finalizeTestRun(
         // No output to analyze: treat as cancelled
         testRun.status = 'cancelled';
         testRun.finishedAt = new Date();
+
+        // Delete browser profile now that run is stopped
+        if ((testRun as any).browserUseProfileId) {
+          try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); } catch {}
+        }
+
         if(!(await safeSave(testRun))) return;
         if (io) io.emit('testRun:stopped', { testRunId: testRun._id, workspace: String(testRun.workspace) });
         polling = false;
@@ -1188,6 +1230,7 @@ export const getTestRuns = async (req: Request, res: Response) => {
     })
       .select('_id status browserUseStatus browserUseTaskId scheduledFor persona analysis test stepsWithScreenshots recordings')
       .populate({ path: "persona", select: "name avatarUrl" })
+      .populate({ path: "test", select: "name" })
       .lean();
 
     // Map to response schema (aligned with getTestRun)
@@ -1204,6 +1247,7 @@ export const getTestRuns = async (req: Request, res: Response) => {
         analysis: tr.analysis,
         scheduledFor: tr.scheduledFor,
         test: typeof tr.test === "object" && tr.test && "_id" in tr.test ? String((tr.test as any)._id) : String(tr.test as any),
+        testName: typeof tr.test === 'object' && tr.test && 'name' in tr.test ? (tr.test as any).name : undefined,
       };
     });
 
@@ -1231,6 +1275,7 @@ export const getTrashedTestRuns = async (req: Request, res: Response) => {
       trashed: true 
     })
       .populate({ path: 'persona', select: 'name avatarUrl' })
+      .populate({ path: 'test', select: 'name' })
       .lean();
 
     // Map to lightweight response structure
@@ -1252,7 +1297,8 @@ export const getTrashedTestRuns = async (req: Request, res: Response) => {
         scheduledFor: tr.scheduledFor,
         trashed: true,
         test: typeof tr.test === "object" && tr.test && "_id" in tr.test ? String((tr.test as any)._id) : String(tr.test as any),
-      } as any;
+        testName: typeof tr.test === 'object' && tr.test && 'name' in tr.test ? (tr.test as any).name : undefined,
+      } as any; 
     });
 
     // Sort newest first based on Mongo ObjectId timestamp
@@ -1352,10 +1398,7 @@ async function cleanupBrowserUseTask(testRunId: string, io: any) {
     // Stop the browser task
     await stopBrowserUseTask(testRun.browserUseTaskId as string);
     
-    // Delete the dedicated browser profile
-    if ((testRun as any).browserUseProfileId) {
-      try { await buDeleteBrowserProfile((testRun as any).browserUseProfileId); } catch {}
-    }
+    
     
     // Verify the task was actually stopped (like stopTestRun does)
     let buStatus = 'stopped';

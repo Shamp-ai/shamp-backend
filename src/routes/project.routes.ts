@@ -13,6 +13,7 @@ import {
   getProjectTestruns,
   emptyProjectTrash,
 } from "../controllers/project.controller";
+import { runProjectTests, pauseProjectTests, resumeProjectTests, stopProjectTests } from "../controllers/projectTests.controller";
 import { requireWorkspaceAuth } from "../middleware/auth";
 import { validateBody, validateParams } from "../middleware/validate";
 import { z } from "zod";
@@ -51,6 +52,16 @@ router.get("/:id", requireWorkspaceAuth, validateParams(idParamSchema), getProje
 router.get("/:projectId/tests", requireWorkspaceAuth, validateParams(projectIdParamSchema), getProjectTests);
 // Get all testruns for a project (requires workspace context)
 router.get("/:projectId/testruns", requireWorkspaceAuth, validateParams(projectIdParamSchema), getProjectTestruns);
+
+// Run all tests inside a project
+router.post("/:projectId/run-tests", requireWorkspaceAuth, validateParams(projectIdParamSchema), runProjectTests);
+// Pause running tests
+router.patch("/:id/tests/pause", requireWorkspaceAuth, validateParams(idParamSchema), pauseProjectTests);
+// Resume paused tests
+router.patch("/:id/tests/resume", requireWorkspaceAuth, validateParams(idParamSchema), resumeProjectTests);
+// Stop running/paused tests
+router.patch("/:id/tests/stop", requireWorkspaceAuth, validateParams(idParamSchema), stopProjectTests);
+
 // Update a project (requires workspace context)
 router.patch("/:id", requireWorkspaceAuth, validateParams(idParamSchema), validateBody(projectUpdateSchema), updateProject);
 // Move a project to trash (requires workspace context)

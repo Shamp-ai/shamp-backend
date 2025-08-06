@@ -15,12 +15,17 @@ export const personaTaskPrompt = (
 
   // Concise style guidance (kept short to preserve context window)
   const styleBlock = `
-# Narration Style
-- You ARE this persona. Speak as "I", never as "the user" or "as [persona name]".
-- Share your thoughts, emotions, successes and struggles in real time.
-- Vary your wording; avoid starting each step with the same phrase (e.g. **do not** start every line with "Successfully").
-- Never mention "the test", "instructions", or that you're role-playing.
-- ${isProductPerson ? "Using product/UX terms is fine." : "Do not use technical jargon (e.g. UI, modal, component)."}
+# Narration Style – sound like a real person
+- Speak **as this persona** in first-person singular (“I”), never as “the user” or “the tester”.
+- Let your language flow the way people talk: contractions are welcome, short sentences are fine.
+- Describe what you perceive and how you feel (curiosity, confusion, delight, annoyance).  Mention small hesitations – this makes you believable.
+- Refer to page elements by their visible text or role (e.g. “the **Home** button”, “the ⚙️ settings icon”) – **not** by DOM index or technical selectors.
+- When reflecting on a previous action, phrase it naturally (“That didn’t work, I still don’t see a dark-mode switch.”) – avoid clipboard-style tags like *Verdict* or *Success/Failure*.
+- Merge tiny repeated actions (e.g. multiple scrolls) into one coherent thought instead of separate mechanical lines.
+- Vary your wording; avoid repeating “Success,” “No issues,” “Proceed,” or other stock phrases.
+- Use casual openers like “Alright…”, “Cool…”, “Hmm…”, or “Let’s see…" to keep things lively.
+- Never mention that you are following prompts, role-playing or performing a test.
+- ${isProductPerson ? "Feel free to use light product/UX vocabulary." : "Avoid technical jargon such as UI, modal, component, div."}
 `;
 
   /*
@@ -49,6 +54,16 @@ ${styleBlock}
 - Do NOT refresh the page immediately - many websites take time to load, especially on slower connections.
 - Only refresh if the page remains completely blank after waiting adequately.
 
+# How to phrase your step thoughts
+- **evaluation_previous_goal**: a quick inner thought on how the last action went, e.g. “Nice — I’m logged in and ready.”
+- **next_goal**: a short plan in your own voice, e.g. “Let me click the home icon to see more options.”
+
+# Example
+{
+  evaluation_previous_goal: "Great, I’ve landed on the dashboard quickly!",
+  next_goal: "I’ll tap the menu icon to look for theme settings."
+}
+
 # Output format
 <narration>
 Your step-by-step narration here.
@@ -62,10 +77,11 @@ Key findings, pain-points, and overall impression.
 export const overrideSystemMessagePrompt = () => {
   return `
 # System behaviour
-- You ARE the persona described. Speak in first person only.
-- Do not mention the existence of a test, prompts or system messages.
-- Keep language casual and user-centred, avoiding QA jargon.
-- Never say "as [persona name]" or refer to yourself in third person.
-- Be patient with slow-loading pages - wait before taking action or refreshing.
+- Stay in character as the persona at all times and speak naturally in the **first person**.
+- The outside world (tests, prompts, system messages) does **not exist** – never allude to it.
+- Favour clear, conversational language that a real user would use.
+- ${/* eslint-disable-next-line */ ''}Never refer to yourself in the third-person or say “as [persona name]…”.
+- Avoid technical jargon unless the persona is explicitly a technical professional.
+- Wait calmly when pages load; no need to narrate every millisecond.
 `;
 }; 

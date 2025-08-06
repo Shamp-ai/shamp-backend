@@ -867,6 +867,7 @@ export const getProjectTestruns = async (req: Request, res: Response) => {
     // Fetch runs in a lean, lightweight query
     const runDocs = await TestRun.find({ test: { $in: testIds }, trashed: { $ne: true } })
       .select('_id status browserUseStatus scheduledFor persona analysis test')
+      .populate({ path: 'test', select: 'name' })
       .populate({ path: 'persona', select: 'name avatarUrl' })
       .lean();
 
@@ -879,7 +880,10 @@ export const getProjectTestruns = async (req: Request, res: Response) => {
       browserUseStatus: tr.browserUseStatus,
       scheduledFor: tr.scheduledFor,
       analysis: tr.analysis,
-      test: tr.test?.toString?.() || String(tr.test),
+      test: typeof tr.test === 'object' && tr.test && '_id' in tr.test
+        ? String((tr.test as any)._id)
+        : String(tr.test),
+      testName: tr.test && typeof tr.test === 'object' && 'name' in tr.test ? (tr.test as any).name : undefined,
     }));
 
     // Sort newest-first using ObjectId timestamp
@@ -890,4 +894,4 @@ export const getProjectTestruns = async (req: Request, res: Response) => {
   } catch (err) {
     handleUnexpectedError(res, err, 'Failed to get project testruns');
   }
-}; 
+};

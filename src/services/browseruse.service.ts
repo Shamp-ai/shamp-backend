@@ -24,7 +24,7 @@ function applySystemMessageOptions(payload: any, extendSystemMessage?: string, o
 // Start a new browser automation task
 export async function runBrowserUseTask({
   task,
-  model = 'gpt-4o',
+  model = 'gpt-4o-mini',
   useVision = true,
   extendSystemMessage,
   overrideSystemMessage,
@@ -39,6 +39,7 @@ export async function runBrowserUseTask({
   browserViewportWidth,
   browserViewportHeight,
   maxAgentSteps,
+  includedFileNames,
   browserProfileId,
 }: {
   task: string;
@@ -58,6 +59,7 @@ export async function runBrowserUseTask({
   browserViewportWidth?: number;
   browserViewportHeight?: number;
   maxAgentSteps?: number;
+  includedFileNames?: string[];
   browserProfileId?: string;
 }) {
   const payload: any = {
@@ -74,6 +76,7 @@ export async function runBrowserUseTask({
   payload.highlight_elements = !!highlightElements;
   if (secrets && Object.keys(secrets).length) payload.secrets = secrets;
   if (allowedDomains && allowedDomains.length) payload.allowed_domains = allowedDomains;
+  if (includedFileNames && includedFileNames.length) payload.included_file_names = includedFileNames;
   if (typeof browserViewportWidth === 'number') payload.browser_viewport_width = browserViewportWidth;
   if (typeof browserViewportHeight === 'number') payload.browser_viewport_height = browserViewportHeight;
   if (typeof maxAgentSteps === 'number') payload.max_agent_steps = maxAgentSteps;
@@ -149,14 +152,7 @@ export async function resumeBrowserUseTask(taskId: string) {
 // Useful to ensure each test starts with a clean slate, especially when
 // credentials or saved session data may interfere with subsequent runs.
 // Docs: https://docs.browser-use.com/cloud/api-v10/delete-browser-profile-for-user
-export async function deleteBrowserProfileForUser() {
-  const response = await axios.post(
-    `${BASE_URL}/delete-browser-profile-for-user`,
-    null,
-    { headers: getHeaders() }
-  );
-  return response.data;
-}
+
 
 // ------------------- Browser Profile Management -------------------
 
@@ -190,4 +186,43 @@ export async function deleteBrowserProfile(profileId: string) {
   return response.data;
 }
 
+// ------------------- File Upload Management -------------------
+
+/**
+ * Request a presigned URL to upload a file to Browser-Use.
+ * After uploading, use the returned file name in `included_file_names` when creating a task.
+ * Docs: https://docs.browser-use.com/api-reference/upload-file-presigned-url
+ */
+export async function getFileUploadPresignedUrl({ fileName, contentType, data, filePath }: { fileName: string; contentType: string; data?: Buffer | Uint8Array; filePath?: string }): Promise<string> {
+  // Step 1 – request presigned URL
+  const presignResp = await axios.post(
+    `${BASE_URL}/uploads/presigned-url`,
+    { file_name: fileName, content_type: contentType },
+    { headers: getHeaders() }
+  );
+  const { upload_url: uploadUrl, file_name: serverFileName } = presignResp.data as { upload_url: string; file_name: string };
+
+  // Resolve bytes to upload (Buffer preferred, else read from path)
+  let bytes: Buffer | Uint8Array;
+  if (data) {
+    bytes = data;
+  } else if (filePath) {
+    const fs = await import('fs');
+    bytes = fs.readFileSync(filePath);
+  } else {
+    throw new Error('Either data or filePath must be provided');
+  }
+
+  // Step 2 – PUT upload
+  const putResp = await axios.put(uploadUrl, bytes, {
+    headers: { 'Content-Type': contentType },
+    maxBodyLength: Infinity,
+  });
+  if (!(putResp.status >= 200 && putResp.status < 300)) {
+    throw new Error(`File upload failed: HTTP ${putResp.status}`);
+  }
+
+  // Step 3 – return file name to include in tasks; if API didn't return a name, fall back to the original
+  return serverFileName || fileName;
+}
 // You can add more functions for other endpoints as needed (e.g., scheduling, etc.) 

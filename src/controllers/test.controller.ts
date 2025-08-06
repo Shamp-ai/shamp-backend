@@ -15,7 +15,7 @@ import { deleteVoice } from '../services/elevenlabs.service';
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
   try {
-    const { name, description, project, persona, browserViewportWidth, browserViewportHeight } = req.body;
+    const { name, description, project, persona, browserViewportWidth, browserViewportHeight, files } = req.body as any;
     if (!name || !description || !project || !persona) {
       return res.status(400).json({ error: "Test name, description, project, and persona are required." });
     }
@@ -80,6 +80,32 @@ export const createTest = async (req: Request, res: Response) => {
     if (projectDoc && projectDoc.name) embeddingTextParts.push(projectDoc.name);
     const embeddingVector = await generateEmbedding(embeddingTextParts.filter(Boolean).join('\n'));
 
+    // Handle file uploads
+    let fileMetas: any[] = [];
+    const allowedTypes = [
+      'text/plain','text/csv','application/json','application/xml','text/xml','text/html','text/markdown',
+      'image/jpeg','image/png','image/gif','image/webp',
+      'application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'application/vnd.ms-powerpoint','application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    ];
+    if (Array.isArray(files) && files.length) {
+      const { getFileUploadPresignedUrl } = await import('../services/browseruse.service');
+      for (const f of files) {
+        const { fileName, contentType, data } = f || {};
+        if (!fileName || !contentType || !data) continue;
+        if (!allowedTypes.includes(contentType)) continue;
+        try {
+          const uploadedName = await getFileUploadPresignedUrl({ fileName, contentType, data: Buffer.from(data, 'base64') });
+          if (uploadedName) {
+            fileMetas.push({ fileName: uploadedName, contentType, uploadedAt: new Date() });
+          }
+        } catch(err) {
+          console.error('File upload failed:', err);
+        }
+      }
+    }
+
     const test = await Test.create({
       name,
       description,
@@ -91,6 +117,7 @@ export const createTest = async (req: Request, res: Response) => {
       browserViewportHeight,
       maxAgentSteps,
       embedding: embeddingVector,
+      ...(fileMetas.length ? { files: fileMetas } : {}),
     });
     
     // Emit Socket.IO event for real-time updates with workspace context
@@ -142,7 +169,7 @@ export const updateTest = async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Forbidden' });
     }
     
-    const { name, description, project, persona, browserViewportWidth, browserViewportHeight } = req.body;
+    const { name, description, project, persona, browserViewportWidth, browserViewportHeight, files } = req.body as any;
 
     // Allow partial updates: only update fields that are present
     if (name !== undefined) test.name = name;
@@ -168,6 +195,36 @@ export const updateTest = async (req: Request, res: Response) => {
     }
     if (browserViewportWidth !== undefined) test.browserViewportWidth = browserViewportWidth;
     if (browserViewportHeight !== undefined) test.browserViewportHeight = browserViewportHeight;
+
+    /* ---------------- File uploads ---------------- */
+    if (Array.isArray(files)) {
+      const allowedTypes = [
+        'text/plain','text/csv','application/json','application/xml','text/xml','text/html','text/markdown',
+        'image/jpeg','image/png','image/gif','image/webp',
+        'application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/vnd.ms-powerpoint','application/vnd.openxmlformats-officedocument.presentationml.presentation'
+      ];
+      const metas: any[] = [];
+      const { getFileUploadPresignedUrl } = await import('../services/browseruse.service');
+      for (const f of files) {
+        const { fileName, contentType, data } = f || {};
+        // Keep existing metadata pass-through (when editing, client may send fileName+contentType only)
+        if (fileName && contentType && !data) {
+          metas.push({ fileName, contentType, uploadedAt: new Date() });
+          continue;
+        }
+        if (!fileName || !contentType || !data) continue;
+        if (!allowedTypes.includes(contentType)) continue;
+        try {
+          const uploadedName = await getFileUploadPresignedUrl({ fileName, contentType, data: Buffer.from(data, 'base64') });
+          if (uploadedName) {
+            metas.push({ fileName: uploadedName, contentType, uploadedAt: new Date() });
+          }
+        } catch(err){ console.error('File upload failed:', err); }
+      }
+      test.files = metas;
+    }
 
     // If name, description or project changed, regenerate embedding
     const needsEmbeddingUpdate = name !== undefined || description !== undefined || project !== undefined;
@@ -349,6 +406,7 @@ export const getTest = async (req: Request, res: Response) => {
       analysis: test.analysis?.sort((a,b)=> new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
       browserViewportWidth: test.browserViewportWidth,
       browserViewportHeight: test.browserViewportHeight,
+      files: Array.isArray(test.files) ? test.files.map(f=> ({ fileName: f.fileName, contentType: f.contentType, uploadedAt: f.uploadedAt })) : [],
       createdBy: creatorSafe,
       createdAt: test.createdAt,
       updatedAt: test.updatedAt,
@@ -901,6 +959,7 @@ export const getTestRunsForTest = async (req: Request, res: Response) => {
         stepsWithScreenshots: tr.stepsWithScreenshots,
         recordings,
         analysis: tr.analysis,
+        testName: test.name,
         test: id,
         scheduledFor: tr.scheduledFor,
       };

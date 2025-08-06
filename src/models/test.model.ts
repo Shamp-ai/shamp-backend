@@ -21,6 +21,7 @@ export interface ITest extends Document {
   browserViewportHeight?: number;
   maxAgentSteps?: number;
   embedding?: Array<number>;
+  files?: Array<{ fileName: string; contentType: string; uploadedAt: Date }>;
 }
 
 const TestSchema: Schema = new Schema(
@@ -44,6 +45,11 @@ const TestSchema: Schema = new Schema(
     browserViewportHeight: { type: Number },
     maxAgentSteps: { type: Number, min: 50, max: 150 },
     embedding: { type: [Number], default: undefined },
+    files: [{
+      fileName: { type: String, required: true },
+      contentType: { type: String, required: true },
+      uploadedAt: { type: Date, default: Date.now },
+    }],
   },
   { timestamps: true }
 );
