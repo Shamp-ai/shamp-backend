@@ -159,7 +159,7 @@ export const createUserAccount = async (req: Request, res: Response) => {
     // Notify admin about new signup
     try {
       await sendEmail({
-        to: 'kerebipreye@gmail.com',
+        to: 'preye@shamp.io',
         subject: '🆕 New Shamp user signup',
         text: `A new user ${firstName} ${lastName} has just signed up with the email: ${user.email}`,
         html: `<p>A new user <strong>${firstName} ${lastName}</strong> has just signed up with the email: <strong>${user.email}</strong></p>`,
@@ -579,7 +579,7 @@ export const acceptInvite = async (req: Request, res: Response) => {
       // Notify admin about new user account created via invite
       try {
         await sendEmail({
-          to: 'kerebipreye@gmail.com',
+          to: 'preye@shamp.io',
           subject: '🆕 New Shamp user signup (Invite)',
           text: `A new user ${firstName} ${lastName} has created an account via invite with the email: ${user.email}`,
           html: `<p>A new user <strong>${firstName} ${lastName}</strong> has created an account via invite with the email: <strong>${user.email}</strong></p>`,
@@ -744,7 +744,7 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
         // Notify admin about new Google OAuth signup
         try {
           await sendEmail({
-            to: 'kerebipreye@gmail.com',
+            to: 'preye@shamp.io',
             subject: '🆕 New Shamp user signup (Google)',
             text: `A new user ${user.firstName} ${user.lastName} has signed up via Google OAuth with the email: ${user.email}`,
             html: `<p>A new user <strong>${user.firstName} ${user.lastName}</strong> has signed up via Google OAuth with the email: <strong>${user.email}</strong></p>`,
