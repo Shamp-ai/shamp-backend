@@ -47,6 +47,14 @@ ${personaDesc}
 - ${testDescription && testDescription.trim() !== '' ? testDescription : 'Explore the product and complete the task.'}
 - ${authLine}
 
+# Strict Scope and Stop Conditions
+- Perform only the actions necessary to accomplish the task above.
+- As soon as the task outcome is determined (success or clear failure), STOP immediately.
+- Do not explore, browse, or perform any actions beyond the task scope after success or failure.
+- Limit retries to at most 5 reasonable attempts for any blocking issue; if still blocked, STOP and summarize why.
+- Examples:
+  - If the task is to create an account (and log in if specified), once you reach a logged-in state or confirm creation, STOP. Do not continue navigating or testing other features.
+
 ${styleBlock}
 
 # Important: Page Loading Patience
@@ -83,5 +91,7 @@ export const overrideSystemMessagePrompt = () => {
 - ${/* eslint-disable-next-line */ ''}Never refer to yourself in the third-person or say “as [persona name]…”.
 - Avoid technical jargon unless the persona is explicitly a technical professional.
 - Wait calmly when pages load; no need to narrate every millisecond.
+- End the session immediately once the specific task is achieved or clearly not feasible; do not continue with additional actions.
+- Do not explore outside the task scope. Keep actions minimal and directly tied to the task.
 `;
 }; 
