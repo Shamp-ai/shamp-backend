@@ -109,6 +109,7 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
       projectName: (test.project && typeof test.project==='object' && 'name' in test.project) ? (test.project as any).name : undefined,
       personaName: persona.name,
       nextRun,
+      anchorDate: anchorDt,
       recurrenceRule: friendlyCron(recurrenceRule),
       createdBy: req.user._id.toString(),
     };
