@@ -114,6 +114,7 @@ export const getAllBatchTests = async (req: Request, res: Response) => {
           _id: (bt.test as any)?._id,
           name: (bt.test as any)?.name,
           description: (bt.test as any)?.description,
+          descriptionBlocks: (bt.test as any)?.descriptionBlocks,
         },
         batchPersona: bt.batchPersona && typeof bt.batchPersona === 'object'
           ? { _id: (bt.batchPersona as any)._id, name: (bt.batchPersona as any).name }
@@ -186,6 +187,7 @@ export const getBatchTestById = async (req: Request, res: Response) => {
         _id: (batchTest.test as any)?._id,
         name: (batchTest.test as any)?.name,
         description: (batchTest.test as any)?.description,
+          descriptionBlocks: (batchTest.test as any)?.descriptionBlocks,
       },
       testruns: runIds,
       successfulRuns,
