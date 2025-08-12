@@ -11,14 +11,16 @@ import { checkPermission, trackUsage } from '../services/autumn.service';
 import { handleUnexpectedError } from '../utils/errors';
 import { CloudinaryService } from '../services/cloudinary.service';
 import { deleteVoice } from '../services/elevenlabs.service';
+import { capitalizeName } from '../utils/validation';
 
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
   try {
-    const { name, description, descriptionBlocks, project, persona, browserViewportWidth, browserViewportHeight, files } = req.body as any;
+    let { name, description, descriptionBlocks, project, persona, browserViewportWidth, browserViewportHeight, files } = req.body as any;
     if (!name || !description || !project || !persona) {
       return res.status(400).json({ error: "Test name, description, project, and persona are required." });
     }
+    name = capitalizeName(name);
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
@@ -173,7 +175,7 @@ export const updateTest = async (req: Request, res: Response) => {
     const { name, description, descriptionBlocks, project, persona, browserViewportWidth, browserViewportHeight, files } = req.body as any;
 
     // Allow partial updates: only update fields that are present
-    if (name !== undefined) test.name = name;
+    if (name !== undefined) test.name = capitalizeName(name);
     if (description !== undefined) test.description = description;
     if (descriptionBlocks !== undefined) (test as any).descriptionBlocks = descriptionBlocks;
     if (project !== undefined) {
