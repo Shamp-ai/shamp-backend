@@ -302,6 +302,7 @@ export const getTests = async (req: Request, res: Response) => {
         _id: testDoc._id,
         name: testDoc.name,
         description: testDoc.description,
+        descriptionBlocks: (testDoc as any).descriptionBlocks ?? undefined,
         project: testDoc.project ? { _id: (testDoc.project as any)._id, name: (testDoc.project as any).name } : null,
         persona: (() => {
           if (Array.isArray(testDoc.personas) && testDoc.personas.length > 0) {
@@ -879,6 +880,7 @@ export const searchTests = async (req: Request, res: Response) => {
         _id: t._id,
         name: t.name,
         description: t.description,
+        descriptionBlocks: (t as any).descriptionBlocks ?? undefined,
         project: t.project ? { _id: (t.project as any)._id, name: (t.project as any).name } : null,
         persona: (() => {
           if (Array.isArray(t.personas) && t.personas.length > 0) {
