@@ -15,7 +15,7 @@ import { deleteVoice } from '../services/elevenlabs.service';
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
   try {
-    const { name, description, project, persona, browserViewportWidth, browserViewportHeight, files } = req.body as any;
+    const { name, description, descriptionBlocks, project, persona, browserViewportWidth, browserViewportHeight, files } = req.body as any;
     if (!name || !description || !project || !persona) {
       return res.status(400).json({ error: "Test name, description, project, and persona are required." });
     }
@@ -109,6 +109,7 @@ export const createTest = async (req: Request, res: Response) => {
     const test = await Test.create({
       name,
       description,
+      ...(descriptionBlocks ? { descriptionBlocks } : {}),
       project,
       workspace: req.workspaceId,
       personas: [persona],
@@ -169,11 +170,12 @@ export const updateTest = async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Forbidden' });
     }
     
-    const { name, description, project, persona, browserViewportWidth, browserViewportHeight, files } = req.body as any;
+    const { name, description, descriptionBlocks, project, persona, browserViewportWidth, browserViewportHeight, files } = req.body as any;
 
     // Allow partial updates: only update fields that are present
     if (name !== undefined) test.name = name;
     if (description !== undefined) test.description = description;
+    if (descriptionBlocks !== undefined) (test as any).descriptionBlocks = descriptionBlocks;
     if (project !== undefined) {
       // Validate that the new project belongs to the same workspace
       const projectDoc = await Project.findById(project);
@@ -397,6 +399,7 @@ export const getTest = async (req: Request, res: Response) => {
       _id: test._id,
       name: test.name,
       description: test.description,
+      descriptionBlocks: (test as any).descriptionBlocks ?? undefined,
       project: test.project ? { _id: (test.project as any)._id, name: (test.project as any).name } : null,
       personaNames,
       personas: personasArr,

@@ -3,6 +3,7 @@ import mongoose, { Schema, Document } from "mongoose";
 export interface ITest extends Document {
   name: string;
   description: string;
+  descriptionBlocks?: any;
   project: mongoose.Types.ObjectId;
   workspace: mongoose.Types.ObjectId;
   personas: mongoose.Types.ObjectId[];
@@ -28,6 +29,7 @@ const TestSchema: Schema = new Schema(
   {
     name: { type: String, required: true },
     description: { type: String, required: true },
+    descriptionBlocks: { type: Schema.Types.Mixed, required: false },
     project: { type: Schema.Types.ObjectId, ref: "Project", required: true },
     workspace: { type: Schema.Types.ObjectId, ref: "Workspace", required: true },
     personas: [{ type: Schema.Types.ObjectId, ref: "Persona", required: true }],
