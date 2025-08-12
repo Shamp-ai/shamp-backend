@@ -829,9 +829,37 @@ export const getProjectTests = async (req: Request, res: Response) => {
     }
     
     // Both admins and members can view tests for any project in the workspace
-    
-    const tests = await Test.find({ project: req.params.projectId, trashed: { $ne: true } });
-    res.json(tests);
+
+    const tests = await Test.find({ project: req.params.projectId, trashed: { $ne: true } })
+      .populate('createdBy')
+      .populate('project', 'name')
+      .populate('personas', 'name');
+
+    const result = await Promise.all(tests.map(async (t: any) => {
+      const [successfulRuns, failedRuns, totalRuns] = await Promise.all([
+        TestRun.countDocuments({ test: t._id, status: 'succeeded' }),
+        TestRun.countDocuments({ test: t._id, status: 'failed' }),
+        TestRun.countDocuments({ test: t._id }),
+      ]);
+      return {
+        _id: t._id,
+        name: t.name,
+        description: t.description,
+        descriptionBlocks: (t as any).descriptionBlocks ?? undefined,
+        project: t.project ? { _id: (t.project as any)._id, name: (t.project as any).name } : null,
+        personas: Array.isArray(t.personas) ? (t.personas as any[]).map(p=> p && ({ _id: p._id, name: p.name })).filter(Boolean) : [],
+        personaNames: Array.isArray(t.personas) ? (t.personas as any[]).map(p=> p && p.name).filter(Boolean) : [],
+        successfulRuns,
+        failedRuns,
+        totalRuns,
+        browserViewportWidth: t.browserViewportWidth,
+        browserViewportHeight: t.browserViewportHeight,
+        createdAt: t.createdAt,
+        updatedAt: t.updatedAt,
+      };
+    }));
+
+    res.json(result);
   } catch (err) {
     handleUnexpectedError(res, err, 'Failed to get project tests');
   }
