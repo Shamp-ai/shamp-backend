@@ -51,8 +51,8 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
     const persona = await Persona.findById(personaId);
     if (!persona) return res.status(404).json({ error: "Persona not found" });
     
-    // Calculate next run
-    const interval = cronParser.parse(recurrenceRule);
+    // Calculate next run in UTC to match how we build the cron rule
+    const interval = cronParser.parse(recurrenceRule, { tz: 'UTC' as any });
     const nextRun = interval.next().toDate();
     const schedule = await TestSchedule.create({
       test: testId,
@@ -137,8 +137,8 @@ export const updateRecurringSchedule = async (req: Request, res: Response) => {
     if (recurrenceRule) {
       try { cronParser.parse(recurrenceRule); } catch { return res.status(400).json({ error: "Invalid cron rule" }); }
       schedule.recurrenceRule = recurrenceRule;
-      // Recalculate next run
-      const interval = cronParser.parse(recurrenceRule);
+      // Recalculate next run in UTC
+      const interval = cronParser.parse(recurrenceRule, { tz: 'UTC' as any });
       schedule.nextRun = interval.next().toDate();
     }
     if (typeof active === 'boolean') schedule.active = active;
