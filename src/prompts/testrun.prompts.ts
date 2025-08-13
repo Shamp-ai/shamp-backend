@@ -6,6 +6,7 @@ type StructuredDescription = {
   successCriteria?: string[];
   stopConditions?: string[];
   edgeCases?: string[];
+  additionalSections?: { title: string; lines: string[] }[];
 };
 
 export const personaTaskPrompt = (
@@ -77,6 +78,13 @@ export const personaTaskPrompt = (
     ? structured!.edgeCases!.map((s) => `- ${s}`).join('\n')
     : '';
 
+  const extraBlock = Array.isArray(structured?.additionalSections) && structured!.additionalSections!.length
+    ? structured!.additionalSections!.map((sec) => {
+        const lines = (sec.lines || []).slice(0, 5).map((l) => `- ${l}`).join('\n') || '- (no details)';
+        return `## ${sec.title}\n${lines}`;
+      }).join('\n\n')
+    : '';
+
   return `
 # Usability-test task for the persona
 
@@ -105,6 +113,10 @@ ${styleBlock}
 
 # Edge cases (optional)
 ${edgeBlock || '- (none provided; ignore unless essential to the main goal)'}
+
+# Additional context (from author, optional)
+- Use these only as background. Do not expand the task scope unless required to achieve the Goal.
+${extraBlock || '- (none provided)'}
 
 # Important: Page Loading Patience
 - If a page appears blank or is loading, wait patiently for content to appear (up to 30 seconds).

@@ -132,8 +132,8 @@ export async function runBrowserUseTestRunCore({
   }
 
   // Use prompt from prompts/testrun.prompts.ts
-  // Build structured task from descriptionBlocks if available
-  const sanitize = (s: unknown): string => (typeof s === 'string' ? s.trim() : '');
+  // Build structured task from descriptionBlocks if available (supports extra headings)
+  const sanitize = (s: unknown): string => (typeof s === 'string' ? s.trim().replace(/\s+/g, ' ') : '');
   const placeholderSet = new Set([
     'Enter goal here',
     'Enter steps here',
@@ -156,46 +156,80 @@ export async function runBrowserUseTestRunCore({
       .join('')
       .trim();
   };
-  const extractSection = (name: string, blocks: BN[]): string[] => {
-    const out: string[] = [];
+  const normalizeHeading = (h: string): string => h.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
+  const headingMap: Record<string, 'goal' | 'steps' | 'successCriteria' | 'stopConditions' | 'edgeCases'> = {
+    goal: 'goal', objective: 'goal', task: 'goal',
+    steps: 'steps', procedure: 'steps', instructions: 'steps', howto: 'steps',
+    'success criteria': 'successCriteria', 'acceptance criteria': 'successCriteria', 'definition of done': 'successCriteria', dod: 'successCriteria',
+    'stop conditions': 'stopConditions', bounds: 'stopConditions', limits: 'stopConditions', 'when to stop': 'stopConditions',
+    'edge cases': 'edgeCases', 'negative paths': 'edgeCases', pitfalls: 'edgeCases',
+  };
+  const parseBlocks = (blocks: BN[]) => {
+    type Acc = {
+      goal: string[];
+      steps: string[];
+      successCriteria: string[];
+      stopConditions: string[];
+      edgeCases: string[];
+      additionalSections: { title: string; lines: string[] }[];
+    };
+    const acc: Acc = { goal: [], steps: [], successCriteria: [], stopConditions: [], edgeCases: [], additionalSections: [] };
+    let current: { key: keyof Acc | null; title?: string } = { key: null };
+    const pushLine = (k: keyof Acc, line: string) => {
+      if (!line) return;
+      if (placeholderSet.has(line)) return;
+      // @ts-expect-error index union
+      acc[k].push(line);
+    };
     for (let i = 0; i < blocks.length; i++) {
       const b = blocks[i];
       const isHeading = ((b?.type ?? '') as string).includes('heading');
       if (isHeading) {
-        const txt = readInline((b as BN).content).toLowerCase();
-        if (txt === name.toLowerCase()) {
-          for (let j = i + 1; j < blocks.length; j++) {
-            const nb = blocks[j];
-            const nextIsHeading = ((nb?.type ?? '') as string).includes('heading');
-            if (nextIsHeading) break;
-            const t = readInline(nb?.content);
-            if (!t) continue;
-            if (placeholderSet.has(t)) continue;
-            out.push(t);
+        const titleRaw = readInline(b?.content);
+        const titleNorm = normalizeHeading(titleRaw);
+        const mapped = headingMap[titleNorm as keyof typeof headingMap];
+        if (mapped) {
+          current = { key: mapped };
+        } else {
+          current = { key: null, title: titleRaw || 'Additional' };
+          if (!acc.additionalSections.find(s => s.title.toLowerCase() === (current.title || '').toLowerCase())) {
+            acc.additionalSections.push({ title: current.title || 'Additional', lines: [] });
           }
-          break;
         }
+        continue;
+      }
+      const text = readInline(b?.content);
+      if (!text) continue;
+      if (current.key && current.key !== 'additionalSections') {
+        pushLine(current.key as keyof Omit<Acc, 'additionalSections'>, text);
+      } else if (current.title) {
+        const bucket = acc.additionalSections.find(s => s.title.toLowerCase() === current.title!.toLowerCase());
+        if (bucket && !placeholderSet.has(text)) bucket.lines.push(text);
       }
     }
-    return out;
+    // enforce caps
+    const cap = (arr: string[], max: number) => (arr.length > max ? arr.slice(0, max) : arr);
+    acc.steps = cap(acc.steps, 8);
+    acc.successCriteria = cap(acc.successCriteria, 8);
+    acc.stopConditions = cap(acc.stopConditions, 8);
+    acc.edgeCases = cap(acc.edgeCases, 8);
+    if (acc.additionalSections.length > 3) acc.additionalSections = acc.additionalSections.slice(0, 3);
+    acc.additionalSections = acc.additionalSections.map(s => ({ title: s.title, lines: cap(s.lines, 5) }));
+    return acc;
   };
   let structuredDesc: any = null;
   try {
     const rawBlocks = (test as any).descriptionBlocks as unknown[] | undefined;
     if (Array.isArray(rawBlocks) && rawBlocks.length) {
-      const blocks = rawBlocks as BN[];
-      const goalLines = extractSection('Goal', blocks);
-      const stepsLines = extractSection('Steps', blocks);
-      const successLines = extractSection('Success criteria', blocks);
-      const stopLines = extractSection('Stop conditions', blocks);
-      const edgeLines = extractSection('Edge cases', blocks);
-      const goal = sanitize(goalLines[0] || '');
+      const parsed = parseBlocks(rawBlocks as BN[]);
+      const goal = sanitize(parsed.goal[0] || '');
       structuredDesc = {
         goal: goal || sanitize((test as any).description || ''),
-        ...(stepsLines.length ? { steps: stepsLines } : {}),
-        ...(successLines.length ? { successCriteria: successLines } : {}),
-        ...(stopLines.length ? { stopConditions: stopLines } : {}),
-        ...(edgeLines.length ? { edgeCases: edgeLines } : {}),
+        ...(parsed.steps.length ? { steps: parsed.steps } : {}),
+        ...(parsed.successCriteria.length ? { successCriteria: parsed.successCriteria } : {}),
+        ...(parsed.stopConditions.length ? { stopConditions: parsed.stopConditions } : {}),
+        ...(parsed.edgeCases.length ? { edgeCases: parsed.edgeCases } : {}),
+        ...(parsed.additionalSections.length ? { additionalSections: parsed.additionalSections } : {}),
       };
     }
   } catch {}
