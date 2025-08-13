@@ -228,6 +228,27 @@ export const deletePersona = async (req: Request, res: Response) => {
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
+    // Prevent deletion if persona is referenced by any tests in this workspace
+    try {
+      const Test = (await import('../models/test.model')).default;
+      const inUseCount = await Test.countDocuments({
+        workspace: req.workspaceId,
+        $or: [
+          { personas: (persona as any)._id },
+          // legacy field safeguard
+          { persona: (persona as any)._id },
+        ],
+      });
+      if (inUseCount > 0) {
+        return res.status(409).json({
+          error: 'Cannot delete persona: it is currently used by one or more tests',
+          testsUsingPersona: inUseCount,
+        });
+      }
+    } catch (checkErr) {
+      // If we fail to check usage, be safe and block deletion
+      return res.status(500).json({ error: 'Failed to verify persona usage in tests' });
+    }
     // Delete avatar from Cloudinary if exists
     if (persona.avatarUrl) {
       try {
