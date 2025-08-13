@@ -132,7 +132,79 @@ export async function runBrowserUseTestRunCore({
   }
 
   // Use prompt from prompts/testrun.prompts.ts
-  const task = personaTaskPrompt(personaDesc, project.url, test.description || '');
+  // Build structured task from descriptionBlocks if available
+  const sanitize = (s: unknown): string => (typeof s === 'string' ? s.trim() : '');
+  const placeholderSet = new Set([
+    'Enter goal here',
+    'Enter steps here',
+    'Enter success criteria here',
+    'Enter stop conditions here',
+    'Enter edge cases here',
+  ]);
+  type BN = { type?: string; content?: unknown; props?: Record<string, unknown> };
+  const readInline = (content: unknown): string => {
+    if (!Array.isArray(content)) return '';
+    return (content as unknown[])
+      .map((n) => {
+        if (!n) return '';
+        if (typeof n === 'string') return n as string;
+        const maybe = n as { text?: string; content?: unknown[]; type?: string };
+        if (typeof maybe.text === 'string') return maybe.text;
+        if (Array.isArray(maybe.content)) return readInline(maybe.content);
+        return '';
+      })
+      .join('')
+      .trim();
+  };
+  const extractSection = (name: string, blocks: BN[]): string[] => {
+    const out: string[] = [];
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      const isHeading = ((b?.type ?? '') as string).includes('heading');
+      if (isHeading) {
+        const txt = readInline((b as BN).content).toLowerCase();
+        if (txt === name.toLowerCase()) {
+          for (let j = i + 1; j < blocks.length; j++) {
+            const nb = blocks[j];
+            const nextIsHeading = ((nb?.type ?? '') as string).includes('heading');
+            if (nextIsHeading) break;
+            const t = readInline(nb?.content);
+            if (!t) continue;
+            if (placeholderSet.has(t)) continue;
+            out.push(t);
+          }
+          break;
+        }
+      }
+    }
+    return out;
+  };
+  let structuredDesc: any = null;
+  try {
+    const rawBlocks = (test as any).descriptionBlocks as unknown[] | undefined;
+    if (Array.isArray(rawBlocks) && rawBlocks.length) {
+      const blocks = rawBlocks as BN[];
+      const goalLines = extractSection('Goal', blocks);
+      const stepsLines = extractSection('Steps', blocks);
+      const successLines = extractSection('Success criteria', blocks);
+      const stopLines = extractSection('Stop conditions', blocks);
+      const edgeLines = extractSection('Edge cases', blocks);
+      const goal = sanitize(goalLines[0] || '');
+      structuredDesc = {
+        goal: goal || sanitize((test as any).description || ''),
+        ...(stepsLines.length ? { steps: stepsLines } : {}),
+        ...(successLines.length ? { successCriteria: successLines } : {}),
+        ...(stopLines.length ? { stopConditions: stopLines } : {}),
+        ...(edgeLines.length ? { edgeCases: edgeLines } : {}),
+      };
+    }
+  } catch {}
+
+  const task = personaTaskPrompt(
+    personaDesc,
+    project.url,
+    structuredDesc || (test.description || '')
+  );
   const overrideSystemMessage = overrideSystemMessagePrompt();
 
   // Determine Browser-Use tuning parameters (caller override, else from test)
