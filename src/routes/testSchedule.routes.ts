@@ -31,11 +31,13 @@ const recurringSchema = z.object({
   testId: z.string().regex(objectIdRegex),
   personaId: z.string().regex(objectIdRegex),
   recurrenceRule: z.string().min(1),
+  anchorDate: z.string().datetime().optional(),
 });
 
 const recurringUpdateSchema = z.object({
   recurrenceRule: z.string().min(1).optional(),
   active: z.boolean().optional(),
+  anchorDate: z.string().datetime().optional(),
 });
 
 const idParamSchema = z.object({ id: z.string().regex(objectIdRegex, 'Invalid id') });

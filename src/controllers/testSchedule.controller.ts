@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import mongoose from 'mongoose';
 import TestSchedule from '../models/testSchedule.model';
 import Test from '../models/test.model';
 import Persona from '../models/persona.model';
@@ -32,7 +33,7 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
       return handleUnexpectedError(res, billErr, 'Billing check failed');
     }
     
-    const { testId, personaId, recurrenceRule } = req.body;
+    const { testId, personaId, recurrenceRule, anchorDate } = req.body as { testId: string; personaId: string; recurrenceRule: string; anchorDate?: string };
     if (!testId || !personaId || !recurrenceRule) {
       return res.status(400).json({ error: "testId, personaId, and recurrenceRule are required." });
     }
@@ -51,17 +52,21 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
     const persona = await Persona.findById(personaId);
     if (!persona) return res.status(404).json({ error: "Persona not found" });
     
-    // Calculate next run
-    const interval = cronParser.parse(recurrenceRule);
-    const nextRun = interval.next().toDate();
+    // Calculate next run in UTC to match how we build the cron rule
+    const interval = cronParser.parse(recurrenceRule, { tz: 'UTC' as any });
+    // Determine anchorDate: if client supplied one use it; otherwise first interval occurrence
+    const firstOccur = interval.next().toDate();
+    const anchorDt = anchorDate ? new Date(anchorDate) : firstOccur;
+    const nextRun = firstOccur;
     const schedule = await TestSchedule.create({
-      test: testId,
-      persona: personaId,
+      test: new mongoose.Types.ObjectId(testId),
+      persona: new mongoose.Types.ObjectId(personaId),
       recurrenceRule,
       nextRun,
+      anchorDate: anchorDt,
       active: true,
-      createdBy: req.user._id,
-      workspace: req.workspaceId,
+      createdBy: new mongoose.Types.ObjectId(req.user._id),
+      workspace: req.workspaceId ? new mongoose.Types.ObjectId(req.workspaceId) : undefined,
     });
 
     // --- Real-time updates ---
@@ -69,7 +74,7 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
 
     // Ensure persona is included in test.personas
     if (!test.personas.some((p:any)=>p.toString()===personaId)) {
-      test.personas.push(personaId);
+      test.personas.push(new mongoose.Types.ObjectId(personaId));
       await test.save();
       if (io) io.emit('test:updated', test);
     }
@@ -104,6 +109,7 @@ export const createRecurringSchedule = async (req: Request, res: Response) => {
       projectName: (test.project && typeof test.project==='object' && 'name' in test.project) ? (test.project as any).name : undefined,
       personaName: persona.name,
       nextRun,
+      anchorDate: anchorDt,
       recurrenceRule: friendlyCron(recurrenceRule),
       createdBy: req.user._id.toString(),
     };
@@ -125,7 +131,7 @@ export const updateRecurringSchedule = async (req: Request, res: Response) => {
     }
     
     const { id } = req.params;
-    const { recurrenceRule, active } = req.body;
+    const { recurrenceRule, active, anchorDate } = req.body as { recurrenceRule?: string; active?: boolean; anchorDate?: string };
     const schedule = await TestSchedule.findById(id);
     if (!schedule) return res.status(404).json({ error: "Schedule not found" });
     
@@ -137,9 +143,12 @@ export const updateRecurringSchedule = async (req: Request, res: Response) => {
     if (recurrenceRule) {
       try { cronParser.parse(recurrenceRule); } catch { return res.status(400).json({ error: "Invalid cron rule" }); }
       schedule.recurrenceRule = recurrenceRule;
-      // Recalculate next run
-      const interval = cronParser.parse(recurrenceRule);
-      schedule.nextRun = interval.next().toDate();
+      // Recalculate next run in UTC
+      const interval = cronParser.parse(recurrenceRule, { tz: 'UTC' as any });
+      const nextRun = interval.next().toDate();
+      schedule.nextRun = nextRun;
+      // Preserve the user's originally intended anchor date/time for editing
+      if (anchorDate) schedule.anchorDate = new Date(anchorDate);
     }
     if (typeof active === 'boolean') schedule.active = active;
     await schedule.save();
@@ -175,6 +184,7 @@ export const updateRecurringSchedule = async (req: Request, res: Response) => {
         projectName: (t?.project && typeof t.project==='object' && 'name' in t.project)? t.project.name: undefined,
         personaName: (populated as any).persona?.name,
         nextRun: populated.nextRun,
+        anchorDate: (populated as any).anchorDate,
         recurrenceRule: friendlyCron(populated.recurrenceRule),
         createdBy: populated.createdBy?.toString(),
       };
@@ -483,7 +493,7 @@ export const getWorkspaceSchedules = async (req: Request, res: Response) => {
       .populate({ path: 'test', select: 'name description project trashed', populate: { path: 'project', select: 'name' } })
       .populate({ path: 'persona', select: 'name' });
 
-    const result: Array<{ _id: string; testId: string; testName: string; testDescription?: string; projectName?: string; personaName?: string; nextRun: Date; recurrenceRule?: string; createdBy: string }> = [];
+    const result: Array<{ _id: string; testId: string; testName: string; testDescription?: string; projectName?: string; personaName?: string; nextRun: Date; anchorDate?: Date; recurrenceRule?: string; createdBy: string }> = [];
 
     // Helper to convert cron string (min hr dom mon dow) to friendly description
     const friendlyCron = (rule: string | undefined): string | undefined => {
@@ -528,6 +538,7 @@ export const getWorkspaceSchedules = async (req: Request, res: Response) => {
         projectName: (t.project && typeof t.project === 'object' && 'name' in t.project) ? (t.project as any).name : undefined,
         personaName: (sch as any).persona?.name,
         nextRun: sch.nextRun,
+        anchorDate: (sch as any).anchorDate,
         recurrenceRule: friendlyCron((sch as any).recurrenceRule),
         createdBy: (sch as any).createdBy?.toString(),
       });
@@ -617,6 +628,7 @@ export const restoreScheduleFromTrash = async (req: Request, res: Response) => {
         projectName: (t?.project && typeof t.project==='object' && 'name' in t.project)? t.project.name: undefined,
         personaName: (populated as any).persona?.name,
         nextRun: populated.nextRun,
+         anchorDate: (populated as any).anchorDate,
         recurrenceRule: friendlyCron(populated.recurrenceRule),
         createdBy: populated.createdBy?.toString(),
       };

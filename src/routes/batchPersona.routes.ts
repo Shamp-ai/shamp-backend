@@ -9,6 +9,7 @@ const createBatchPersonaSchema = z.object({
   name: z.string().min(1),
   description: z.string().min(1),
   targetAudience: z.string().optional(),
+  // Expect a strict map of diversity keys -> boolean flags
   diversity: z.record(z.boolean()).optional(),
   requiredFields: z.array(z.string()).optional(),
   additionalContext: z.string().optional(),

@@ -17,6 +17,7 @@ const fileSchema = z.object({
 const testSchema = z.object({
   name: z.string().min(1),
   description: z.string().min(1),
+  descriptionBlocks: z.any().optional(),
   project: z.string().regex(objectIdRegex, 'Invalid project id'),
   persona: z.string().regex(objectIdRegex, 'Invalid persona id'),
   browserViewportWidth: z.number().int().positive().optional(),

@@ -1,9 +1,18 @@
 // Prompts for test run agent tasks
 
+type StructuredDescription = {
+  goal: string;
+  steps?: string[];
+  successCriteria?: string[];
+  stopConditions?: string[];
+  edgeCases?: string[];
+  additionalSections?: { title: string; lines: string[] }[];
+};
+
 export const personaTaskPrompt = (
   personaDesc: string,
   projectUrl: string,
-  testDescription: string
+  testDescription: string | StructuredDescription
 ) => {
   // Detect if persona is a product/UX/QA/technical person
   const productKeywords = [
@@ -35,6 +44,47 @@ export const personaTaskPrompt = (
    */
   const authLine = `If the site asks you to sign in, use the provided credentials and continue.`;
 
+  const structured: StructuredDescription | null = typeof testDescription === 'string'
+    ? (testDescription && testDescription.trim() ? { goal: testDescription.trim() } : null)
+    : (testDescription as StructuredDescription);
+
+  const goalLine = structured?.goal && structured.goal.trim() !== ''
+    ? structured.goal.trim()
+    : 'Explore the product and complete the task.';
+
+  const stepsBlock = Array.isArray(structured?.steps) && structured!.steps!.length
+    ? structured!.steps!.map((s, i) => `${i + 1}. ${s}`).join('\n')
+    : '';
+
+  const successBlock = Array.isArray(structured?.successCriteria) && structured!.successCriteria!.length
+    ? structured!.successCriteria!.map((s) => `- ${s}`).join('\n')
+    : '';
+
+  const userStopLines = Array.isArray(structured?.stopConditions) && structured!.stopConditions!.length
+    ? structured!.stopConditions!
+    : [];
+
+  const defaultStopLines = [
+    'As soon as the task outcome is determined (success or clear failure), STOP immediately.',
+    'Limit retries to at most 5 reasonable attempts for any blocking issue; if still blocked, STOP and summarize why.',
+  ];
+
+  const stopBlock = [...userStopLines, ...defaultStopLines]
+    .filter(Boolean)
+    .map((s) => `- ${s}`)
+    .join('\n');
+
+  const edgeBlock = Array.isArray(structured?.edgeCases) && structured!.edgeCases!.length
+    ? structured!.edgeCases!.map((s) => `- ${s}`).join('\n')
+    : '';
+
+  const extraBlock = Array.isArray(structured?.additionalSections) && structured!.additionalSections!.length
+    ? structured!.additionalSections!.map((sec) => {
+        const lines = (sec.lines || []).slice(0, 5).map((l) => `- ${l}`).join('\n') || '- (no details)';
+        return `## ${sec.title}\n${lines}`;
+      }).join('\n\n')
+    : '';
+
   return `
 # Usability-test task for the persona
 
@@ -44,10 +94,29 @@ ${personaDesc}
 
 # Task
 - Navigate to: ${projectUrl}
-- ${testDescription && testDescription.trim() !== '' ? testDescription : 'Explore the product and complete the task.'}
+- Goal: ${goalLine}
 - ${authLine}
 
+# Steps (optional)
+${stepsBlock || '- (none provided)'}
+
+# Success criteria (optional)
+${successBlock || '- (none provided)'}
+
+# Strict Scope and Stop Conditions
+- Perform only the actions necessary to accomplish the task above.
+${stopBlock}
+- Examples:
+  - If the task is to create an account (and log in if specified), once you reach a logged-in state or confirm creation, STOP. Do not continue navigating or testing other features.
+
 ${styleBlock}
+
+# Edge cases (optional)
+${edgeBlock || '- (none provided; ignore unless essential to the main goal)'}
+
+# Additional context (from author, optional)
+- Use these only as background. Do not expand the task scope unless required to achieve the Goal.
+${extraBlock || '- (none provided)'}
 
 # Important: Page Loading Patience
 - If a page appears blank or is loading, wait patiently for content to appear (up to 30 seconds).
@@ -83,5 +152,7 @@ export const overrideSystemMessagePrompt = () => {
 - ${/* eslint-disable-next-line */ ''}Never refer to yourself in the third-person or say “as [persona name]…”.
 - Avoid technical jargon unless the persona is explicitly a technical professional.
 - Wait calmly when pages load; no need to narrate every millisecond.
+- End the session immediately once the specific task is achieved or clearly not feasible; do not continue with additional actions.
+- Do not explore outside the task scope. Keep actions minimal and directly tied to the task.
 `;
 }; 

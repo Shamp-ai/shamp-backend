@@ -5,6 +5,8 @@ export interface ITestSchedule extends Document {
   persona: mongoose.Types.ObjectId;
   recurrenceRule: string; // cron string
   nextRun: Date;
+  // The original date/time the user selected when creating the recurring schedule
+  anchorDate?: Date;
   active: boolean;
   upcomingNotified: boolean;
   workspace?: mongoose.Types.ObjectId;
@@ -17,6 +19,7 @@ const TestScheduleSchema = new Schema({
   persona: { type: Schema.Types.ObjectId, ref: "Persona", required: true },
   recurrenceRule: { type: String, required: true },
   nextRun: { type: Date, required: true },
+  anchorDate: { type: Date },
   active: { type: Boolean, default: true },
   upcomingNotified: { type: Boolean, default: false },
   workspace: { type: Schema.Types.ObjectId, ref: 'Workspace', index: true },

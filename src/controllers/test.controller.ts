@@ -11,14 +11,16 @@ import { checkPermission, trackUsage } from '../services/autumn.service';
 import { handleUnexpectedError } from '../utils/errors';
 import { CloudinaryService } from '../services/cloudinary.service';
 import { deleteVoice } from '../services/elevenlabs.service';
+import { capitalizeName } from '../utils/validation';
 
 // Create a new test
 export const createTest = async (req: Request, res: Response) => {
   try {
-    const { name, description, project, persona, browserViewportWidth, browserViewportHeight, files } = req.body as any;
+    let { name, description, descriptionBlocks, project, persona, browserViewportWidth, browserViewportHeight, files } = req.body as any;
     if (!name || !description || !project || !persona) {
       return res.status(400).json({ error: "Test name, description, project, and persona are required." });
     }
+    name = capitalizeName(name);
     if (!req.user || !req.user._id) {
       return res.status(401).json({ error: "Not authenticated" });
     }
@@ -109,6 +111,7 @@ export const createTest = async (req: Request, res: Response) => {
     const test = await Test.create({
       name,
       description,
+      ...(descriptionBlocks ? { descriptionBlocks } : {}),
       project,
       workspace: req.workspaceId,
       personas: [persona],
@@ -169,11 +172,12 @@ export const updateTest = async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Forbidden' });
     }
     
-    const { name, description, project, persona, browserViewportWidth, browserViewportHeight, files } = req.body as any;
+    const { name, description, descriptionBlocks, project, persona, browserViewportWidth, browserViewportHeight, files } = req.body as any;
 
     // Allow partial updates: only update fields that are present
-    if (name !== undefined) test.name = name;
+    if (name !== undefined) test.name = capitalizeName(name);
     if (description !== undefined) test.description = description;
+    if (descriptionBlocks !== undefined) (test as any).descriptionBlocks = descriptionBlocks;
     if (project !== undefined) {
       // Validate that the new project belongs to the same workspace
       const projectDoc = await Project.findById(project);
@@ -300,6 +304,7 @@ export const getTests = async (req: Request, res: Response) => {
         _id: testDoc._id,
         name: testDoc.name,
         description: testDoc.description,
+        descriptionBlocks: (testDoc as any).descriptionBlocks ?? undefined,
         project: testDoc.project ? { _id: (testDoc.project as any)._id, name: (testDoc.project as any).name } : null,
         persona: (() => {
           if (Array.isArray(testDoc.personas) && testDoc.personas.length > 0) {
@@ -397,6 +402,7 @@ export const getTest = async (req: Request, res: Response) => {
       _id: test._id,
       name: test.name,
       description: test.description,
+      descriptionBlocks: (test as any).descriptionBlocks ?? undefined,
       project: test.project ? { _id: (test.project as any)._id, name: (test.project as any).name } : null,
       personaNames,
       personas: personasArr,
@@ -876,6 +882,7 @@ export const searchTests = async (req: Request, res: Response) => {
         _id: t._id,
         name: t.name,
         description: t.description,
+        descriptionBlocks: (t as any).descriptionBlocks ?? undefined,
         project: t.project ? { _id: (t.project as any)._id, name: (t.project as any).name } : null,
         persona: (() => {
           if (Array.isArray(t.personas) && t.personas.length > 0) {
