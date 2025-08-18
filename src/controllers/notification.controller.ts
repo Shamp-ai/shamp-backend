@@ -34,9 +34,17 @@ export const getNotifications = async (req: Request, res: Response) => {
     // Return notifications for the resolved workspace set (creator-agnostic)
     const filter: any = { workspace: { $in: workspaceIds } };
 
-    const notifications = await Notification.find(filter).sort({ createdAt: -1 });
+    const notifications = await Notification.find(filter).sort({ createdAt: -1 }).lean();
+    // For shared notifications, compute read from readBy membership
+    const userIdStr = req.user._id.toString();
+    const normalized = notifications.map((n: any) => {
+      if (Array.isArray(n.readBy) && n.readBy.some((id: any) => id?.toString?.() === userIdStr)) {
+        return { ...n, read: true };
+      }
+      return n;
+    });
 
-    res.json(notifications);
+    res.json(normalized);
   } catch (err) {
     handleUnexpectedError(res, err, 'Failed to fetch notifications');
   }
@@ -61,15 +69,18 @@ export const markAllNotificationsAsRead = async (req: Request, res: Response) =>
       workspaceIds = memberships.map(m => m.workspace._id.toString());
     }
 
-    // Update only notifications belonging to the current user within the selected workspace scope
-    const filter: any = { user: req.user._id, read: false };
+    // Update notifications within the workspace scope; shared notifications use readBy
+    const filter: any = { read: false };
     if (workspaceParam && workspaceParam !== 'all') {
       filter.workspace = workspaceParam;
     } else {
       filter.workspace = { $in: workspaceIds };
     }
 
-    const result = await Notification.updateMany(filter, { $set: { read: true } });
+    const result = await Notification.updateMany(
+      filter,
+      { $set: { read: true }, $addToSet: { readBy: req.user._id } }
+    );
 
     const io = req.app.get('io');
     if (io) {
@@ -135,10 +146,7 @@ export const markNotificationAsRead = async (req: Request, res: Response) => {
     const notif = await Notification.findById(id);
     if (!notif) return res.status(404).json({ error: 'Notification not found' });
 
-    // Ensure the notification belongs to the requesting user
-    if (notif.user.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ error: 'Forbidden' });
-    }
+    // For shared notifications allow marking as read if user can access the workspace
 
     // Verify the user has access to the notification's workspace
     if (notif.workspace) {
@@ -146,8 +154,11 @@ export const markNotificationAsRead = async (req: Request, res: Response) => {
       if (!hasAccess) return res.status(403).json({ error: 'Forbidden' });
     }
 
-    if (!notif.read) {
+    const already = Array.isArray((notif as any).readBy) && (notif as any).readBy.some((id: any) => id?.toString?.() === req.user!._id.toString());
+    if (!notif.read || !already) {
       notif.read = true;
+      (notif as any).readBy = Array.isArray((notif as any).readBy) ? (notif as any).readBy : [];
+      if (!already) (notif as any).readBy.push(req.user!._id);
       await notif.save();
     }
 
