@@ -255,6 +255,7 @@ export async function runBrowserUseTestRunCore({
 
   // Create a Browser-Use profile now that we know viewport sizes
   try {
+    const isMobileViewport = (vpWidth ?? 0) === 360 && (vpHeight ?? 0) === 800;
     const profileResp = await buCreateBrowserProfile({
       profile_name: `run-${Date.now()}`,
       persist: true,
@@ -263,6 +264,7 @@ export async function runBrowserUseTestRunCore({
       proxy_country_code: 'us',
       browser_viewport_width: vpWidth ?? 1280,
       browser_viewport_height: vpHeight ?? 960,
+      ...(isMobileViewport ? { mobile_browser: true } : {}),
     });
     browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
   } catch (err) {
