@@ -11,6 +11,8 @@ import {
 } from "../utils/permissions";
 import { checkPermission } from '../services/autumn.service';
 import { handleUnexpectedError } from '../utils/errors';
+import { createAgentProfile, deleteAgentProfile } from '../services/browseruse.service';
+import { buildAgentProfileSystemPromptExtension } from '../prompts/agentProfile.prompts';
 
 export const createBatchPersona = async (req: Request, res: Response) => {
   try {
@@ -46,6 +48,40 @@ export const createBatchPersona = async (req: Request, res: Response) => {
       createdBy: new mongoose.Types.ObjectId(req.user._id),
       workspace: new mongoose.Types.ObjectId(req.workspaceId),
     });
+    // After generation, create Browser-Use Agent Profiles for each created persona (best-effort)
+    try {
+      if (Array.isArray((batchPersona as any).personas) && (batchPersona as any).personas.length > 0) {
+        const personaDocs = await Persona.find({ _id: { $in: (batchPersona as any).personas } });
+        for (const p of personaDocs) {
+          try {
+            const systemExtension = buildAgentProfileSystemPromptExtension({
+              name: p.name,
+              description: p.description,
+              goals: p.goals,
+              frustrations: p.frustrations,
+              background: p.background,
+            });
+            const agentProfile = await createAgentProfile({
+              name: p.name,
+              description: `Agent profile for persona ${p.name}`,
+              highlight_elements: false,
+              thinking: true,
+              vision: true,
+              custom_system_prompt_extension: systemExtension,
+            });
+            const agentProfileId = agentProfile?.id || agentProfile?.agentProfileId || agentProfile?.agent_profile_id;
+            if (agentProfileId) {
+              (p as any).agentProfileId = agentProfileId;
+              await p.save();
+            }
+          } catch (apErr) {
+            console.warn('createBatchPersona: failed to create agent profile for persona', p._id?.toString?.(), apErr);
+          }
+        }
+      }
+    } catch (outerErr) {
+      console.warn('createBatchPersona: agent profile creation loop failed', outerErr);
+    }
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
     if (io) {
@@ -157,6 +193,17 @@ export const deleteBatchPersona = async (req: Request, res: Response) => {
             }
           } catch (err) {
             console.error('Failed to delete avatar from Cloudinary:', err);
+          }
+        }
+        // Attempt to delete Browser-Use Agent Profile if linked
+        const maybeAgentProfileId = typeof persona === 'object' && persona !== null && 'agentProfileId' in persona
+          ? (persona as any).agentProfileId
+          : undefined;
+        if (maybeAgentProfileId) {
+          try {
+            await deleteAgentProfile(maybeAgentProfileId as string);
+          } catch (err) {
+            console.warn('deleteBatchPersona: failed to delete agent profile', maybeAgentProfileId, err);
           }
         }
         // Always delete persona document by ID
