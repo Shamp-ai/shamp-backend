@@ -264,7 +264,7 @@ export async function runBrowserUseTestRunCore({
       proxy_country_code: 'us',
       browser_viewport_width: vpWidth ?? 1280,
       browser_viewport_height: vpHeight ?? 960,
-      ...(isMobileViewport ? { mobile_browser: true } : {}),
+      ...(isMobileViewport ? { is_mobile: true } : {}),
     });
     browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
   } catch (err) {
