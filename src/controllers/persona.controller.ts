@@ -13,11 +13,12 @@ import {
 import { OpenAIImageService } from '../services/openaiImage.service';
 import { createAgentProfile, updateAgentProfile, deleteAgentProfile } from '../services/browseruse.service';
 import { buildAgentProfileSystemPromptExtension } from '../prompts/agentProfile.prompts';
+import Project from '../models/project.model';
 
 // Create a new persona
 export const createPersona = async (req: Request, res: Response) => {
   try {
-    const { name, description, goals, frustrations, traits, background, preferredDevices, gender } = req.body;
+    const { name, description, goals, frustrations, traits, background, preferredDevices, gender, projectId } = req.body;
     const capitalizedName = capitalizeName(name);
     if (!capitalizedName || !description) {
       return res.status(400).json({ error: "Persona name and description are required." });
@@ -50,6 +51,27 @@ export const createPersona = async (req: Request, res: Response) => {
       avatarUrl = '';
     }
 
+    // Resolve project & allowed domains (optional)
+    let projectDoc: any | null = null;
+    let allowedDomains: string[] | undefined;
+    if (projectId) {
+      try {
+        projectDoc = await Project.findById(projectId);
+        if (!projectDoc) {
+          return res.status(400).json({ error: 'Invalid projectId' });
+        }
+        if (projectDoc.workspace && projectDoc.workspace.toString() !== req.workspaceId) {
+          return res.status(403).json({ error: 'Project does not belong to this workspace' });
+        }
+        try {
+          const host = new URL(projectDoc.url).hostname;
+          if (host) allowedDomains = [host];
+        } catch {}
+      } catch (projErr) {
+        return res.status(400).json({ error: 'Failed to resolve project for persona' });
+      }
+    }
+
     // 3. Optionally create a Browser-Use Agent Profile for this persona
     let agentProfileId: string | undefined;
     try {
@@ -67,6 +89,7 @@ export const createPersona = async (req: Request, res: Response) => {
         thinking: true,
         vision: true,
         custom_system_prompt_extension: systemExtension,
+        ...(allowedDomains && allowedDomains.length ? { allowed_domains: allowedDomains } : {}),
       });
       agentProfileId = agentProfile?.id || agentProfile?.agentProfileId || agentProfile?.agent_profile_id;
     } catch (apErr) {
@@ -87,6 +110,7 @@ export const createPersona = async (req: Request, res: Response) => {
       createdBy: req.user._id,
       workspace: req.workspaceId,
       avatarUrl,
+      ...(projectDoc ? { project: projectDoc._id } : {}),
       ...(agentProfileId ? { agentProfileId } : {}),
     });
     // Emit Socket.IO event for real-time updates
@@ -180,7 +204,7 @@ export const updatePersona = async (req: Request, res: Response) => {
     if (!hasAccess) {
       return res.status(403).json({ error: 'Forbidden' });
     }
-    const { name, description, goals, frustrations, traits, background, preferredDevices, gender, regenerateAvatar } = req.body;
+    const { name, description, goals, frustrations, traits, background, preferredDevices, gender, regenerateAvatar, projectId } = req.body;
     if (name !== undefined) persona.name = name;
     if (description !== undefined) persona.description = description;
     if (goals !== undefined) persona.goals = goals;
@@ -189,6 +213,37 @@ export const updatePersona = async (req: Request, res: Response) => {
     if (background !== undefined) persona.background = background;
     if (preferredDevices !== undefined) persona.preferredDevices = preferredDevices;
     if (gender !== undefined) persona.gender = gender;
+
+    // Optionally update project link and compute allowed_domains
+    let allowedDomains: string[] | undefined;
+    if (projectId !== undefined) {
+      if (!projectId) {
+        // clearing project
+        (persona as any).project = undefined;
+      } else {
+        const projectDoc = await Project.findById(projectId);
+        if (!projectDoc) {
+          return res.status(400).json({ error: 'Invalid projectId' });
+        }
+        if (projectDoc.workspace && projectDoc.workspace.toString() !== req.workspaceId) {
+          return res.status(403).json({ error: 'Project does not belong to this workspace' });
+        }
+        (persona as any).project = projectDoc._id;
+        try {
+          const host = new URL(projectDoc.url).hostname;
+          if (host) allowedDomains = [host];
+        } catch {}
+      }
+    } else if ((persona as any).project) {
+      // Recompute allowedDomains from existing project if any updates touched name/desc etc.
+      try {
+        const projectDoc = await Project.findById((persona as any).project);
+        if (projectDoc?.url) {
+          const host = new URL(projectDoc.url).hostname;
+          if (host) allowedDomains = [host];
+        }
+      } catch {}
+    }
 
     // Backfill workspace for legacy personas
     if (!persona.workspace) {
@@ -237,6 +292,7 @@ export const updatePersona = async (req: Request, res: Response) => {
           name: persona.name,
           description: `Agent profile for persona ${persona.name}`,
           custom_system_prompt_extension: systemExtension,
+          ...(allowedDomains && allowedDomains.length ? { allowed_domains: allowedDomains } : {}),
         });
       }
     } catch (err) {
