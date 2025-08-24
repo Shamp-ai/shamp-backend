@@ -67,6 +67,17 @@ export const createPersona = async (req: Request, res: Response) => {
           const host = new URL(projectDoc.url).hostname;
           if (host) allowedDomains = [host];
         } catch {}
+        // Include common OAuth provider domains so login redirects work (match test-run core)
+        const oauthDomains = [
+          'accounts.google.com',
+          'www.facebook.com',
+          'github.com',
+          'login.microsoftonline.com',
+        ];
+        oauthDomains.forEach((d) => {
+          if (!allowedDomains) allowedDomains = [];
+          if (!allowedDomains.includes(d)) allowedDomains.push(d);
+        });
       } catch (projErr) {
         return res.status(400).json({ error: 'Failed to resolve project for persona' });
       }
