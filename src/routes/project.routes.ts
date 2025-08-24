@@ -22,8 +22,8 @@ const projectSchema = z.object({
   name: z.string().min(1),
   url: z.string().url(),
   description: z.string().optional(),
-  authCredentials: z.record(z.string()).optional(),
-  paymentCredentials: z.record(z.string()).optional(),
+  authCredentials: z.record(z.string(), z.string()).optional(),
+  paymentCredentials: z.record(z.string(), z.string()).optional(),
 });
 
 const projectUpdateSchema = projectSchema.partial();

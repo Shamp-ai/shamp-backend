@@ -91,28 +91,38 @@ export async function runBrowserUseTask({
   includedFileNames?: string[];
   browserProfileId?: string;
 }) {
-  const payload: any = {
-    task,
-    model,
-    use_vision: useVision,
-  };
-  applySystemMessageOptions(payload, extendSystemMessage, overrideSystemMessage);
-  if (messageContext) payload.message_context = messageContext;
-  if (agentSettings) payload.agent_settings = agentSettings;
-  if (saveBrowserData) payload.save_browser_data = true;
-  if (useAdBlock) payload.use_adblock = useAdBlock;
-  if (useProxy) payload.use_proxy = useProxy;
-  payload.highlight_elements = !!highlightElements;
-  if (secrets && Object.keys(secrets).length) payload.secrets = secrets;
-  if (allowedDomains && allowedDomains.length) payload.allowed_domains = allowedDomains;
-  if (includedFileNames && includedFileNames.length) payload.included_file_names = includedFileNames;
-  if (typeof browserViewportWidth === 'number') payload.browser_viewport_width = browserViewportWidth;
-  if (typeof browserViewportHeight === 'number') payload.browser_viewport_height = browserViewportHeight;
-  if (typeof maxAgentSteps === 'number') payload.max_agent_steps = maxAgentSteps;
-  if (browserProfileId) payload.browser_profile_id = browserProfileId;
-  // To guarantee a fresh session, pass browserSettings: { user_data_dir: null }
-  const response = await axios.post(`${BASE_URL}/run-task`, payload, { headers: getHeaders() });
-  return response.data; // Contains taskId, live_url, etc.
+  // Build SDK request (camelCase) – see https://docs.browser-use.com/api-reference/tasks/create-task
+  const req: any = { task };
+  if (messageContext) req.messageContext = messageContext;
+  // Extend/override system message
+  if (overrideSystemMessage) req.overrideSystemMessage = overrideSystemMessage;
+  else if (extendSystemMessage) req.extendSystemMessage = extendSystemMessage;
+
+  // Agent settings
+  const mergedAgentSettings: any = { ...(agentSettings || {}) };
+  if (model) mergedAgentSettings.model = model;
+  if (useVision !== undefined) mergedAgentSettings.vision = !!useVision;
+  if (highlightElements !== undefined) mergedAgentSettings.highlightElements = !!highlightElements;
+  if (typeof maxAgentSteps === 'number') mergedAgentSettings.maxAgentSteps = maxAgentSteps;
+  if (Object.keys(mergedAgentSettings).length) req.agentSettings = mergedAgentSettings;
+
+  // Browser settings
+  const browserSettings: any = {};
+  if (saveBrowserData) browserSettings.saveBrowserData = true;
+  if (useAdBlock !== undefined) browserSettings.useAdblock = !!useAdBlock;
+  if (useProxy !== undefined) browserSettings.useProxy = !!useProxy;
+  if (allowedDomains && allowedDomains.length) browserSettings.allowedDomains = allowedDomains;
+  if (typeof browserViewportWidth === 'number') browserSettings.viewportWidth = browserViewportWidth;
+  if (typeof browserViewportHeight === 'number') browserSettings.viewportHeight = browserViewportHeight;
+  if (browserProfileId) browserSettings.browserProfileId = browserProfileId;
+  if (Object.keys(browserSettings).length) req.browserSettings = browserSettings;
+
+  if (includedFileNames && includedFileNames.length) req.includedFileNames = includedFileNames;
+  if (secrets && Object.keys(secrets).length) req.secrets = secrets;
+
+  // Create task via SDK
+  const result = await buClient.tasks.create(req);
+  return result; // { id, sessionId }
 }
 
 // Get task status/details

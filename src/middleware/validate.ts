@@ -8,7 +8,7 @@ export const validateBody = (schema: ZodType<any>) =>
       next();
     } catch (err) {
       if (err instanceof ZodError) {
-        return res.status(400).json({ error: 'Validation error', details: err.errors });
+        return res.status(400).json({ error: 'Validation error', details: err.issues });
       }
       next(err);
     }
@@ -21,7 +21,7 @@ export const validateParams = (schema: ZodType<any>) =>
       next();
     } catch (err) {
       if (err instanceof ZodError) {
-        return res.status(400).json({ error: 'Validation error', details: err.errors });
+        return res.status(400).json({ error: 'Validation error', details: err.issues });
       }
       next(err);
     }
@@ -34,7 +34,7 @@ export const validateQuery = (schema: ZodType<any>) =>
       next();
     } catch (err) {
       if (err instanceof ZodError) {
-        return res.status(400).json({ error: 'Validation error', details: err.errors });
+        return res.status(400).json({ error: 'Validation error', details: err.issues });
       }
       next(err);
     }

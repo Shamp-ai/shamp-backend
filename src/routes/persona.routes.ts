@@ -21,7 +21,7 @@ const personaSchema = z.object({
   description: z.string().min(1),
   goals: z.array(z.string()).optional(),
   frustrations: z.array(z.string()).optional(),
-  traits: z.union([z.record(z.any()), z.array(z.string())]).optional(),
+  traits: z.union([z.record(z.string(), z.any()), z.array(z.string())]).optional(),
   background: z.string().optional(),
   preferredDevices: z.array(PreferredDeviceEnum).optional(),
   gender: z.enum(["Male", "Female", "Prefer not to say"]).optional(),
