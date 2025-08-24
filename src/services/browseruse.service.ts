@@ -210,6 +210,28 @@ export async function createAgentProfile(payload: Record<string, any>) {
   return response.data;
 }
 
+/**
+ * Update a Browser-Use Agent Profile by ID.
+ * Only provided fields will be updated.
+ */
+export async function updateAgentProfile(profileId: string, payload: Record<string, any>) {
+  const response = await axios.patch(
+    `${BASE_URL}/agent-profiles/${encodeURIComponent(profileId)}`,
+    payload,
+    { headers: getHeaders() }
+  );
+  return response.data;
+}
+
+// Delete an Agent Profile by ID
+export async function deleteAgentProfile(profileId: string) {
+  const response = await axios.delete(
+    `${BASE_URL}/agent-profiles/${encodeURIComponent(profileId)}`,
+    { headers: getHeaders() }
+  );
+  return response.data;
+}
+
 // ------------------- File Upload Management -------------------
 
 /**
