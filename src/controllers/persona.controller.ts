@@ -11,6 +11,8 @@ import {
   getWorkspacePersonas
 } from "../utils/permissions";
 import { OpenAIImageService } from '../services/openaiImage.service';
+import { createAgentProfile } from '../services/browseruse.service';
+import { buildAgentProfileSystemPromptExtension } from '../prompts/agentProfile.prompts';
 
 // Create a new persona
 export const createPersona = async (req: Request, res: Response) => {
@@ -48,7 +50,31 @@ export const createPersona = async (req: Request, res: Response) => {
       avatarUrl = '';
     }
 
-    // 3. Create persona with avatarUrl
+    // 3. Optionally create a Browser-Use Agent Profile for this persona
+    let agentProfileId: string | undefined;
+    try {
+      const systemExtension = buildAgentProfileSystemPromptExtension({
+        name: capitalizedName,
+        description,
+        goals,
+        frustrations,
+        background,
+      });
+      const agentProfile = await createAgentProfile({
+        name: capitalizedName,
+        description: `Agent profile for persona ${capitalizedName}`,
+        highlight_elements: false,
+        thinking: true,
+        vision: true,
+        custom_system_prompt_extension: systemExtension,
+      });
+      agentProfileId = agentProfile?.id || agentProfile?.agentProfileId || agentProfile?.agent_profile_id;
+    } catch (apErr) {
+      // Non-fatal: creation can proceed without an agent profile
+      console.warn('Failed to create Browser-Use agent profile:', apErr);
+    }
+
+    // 4. Create persona with avatarUrl and agentProfileId
     const persona = await Persona.create({
       name: capitalizedName,
       description,
@@ -61,6 +87,7 @@ export const createPersona = async (req: Request, res: Response) => {
       createdBy: req.user._id,
       workspace: req.workspaceId,
       avatarUrl,
+      ...(agentProfileId ? { agentProfileId } : {}),
     });
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
