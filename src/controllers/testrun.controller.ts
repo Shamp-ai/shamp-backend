@@ -286,7 +286,6 @@ export async function runBrowserUseTestRunCore({
       model: modelToUse,
       overrideSystemMessage,
       secrets,
-      allowedDomains,
       browserViewportWidth: vpWidth,
       browserViewportHeight: vpHeight,
       maxAgentSteps: agentSteps,

@@ -3,7 +3,6 @@ import BrowserUse from 'browser-use-sdk';
 
 const BROWSER_USE_API_KEY = process.env.BROWSER_USE_API_KEY!;
 const BASE_URL = 'https://api.browser-use.com/api/v1'; // v1 endpoints (tasks, profiles v1, uploads, etc.)
-const BASE_URL_V2 = 'https://api.browser-use.com'; // v2 endpoints (Agent Profiles, etc.)
 
 function getHeaders() {
   return {
@@ -12,15 +11,7 @@ function getHeaders() {
   };
 }
 
-// v2 APIs expect X-Browser-Use-API-Key, not Bearer
-function getHeadersV2() {
-  return {
-    'X-Browser-Use-API-Key': BROWSER_USE_API_KEY,
-    'Content-Type': 'application/json',
-  };
-}
-
-// Initialize Browser Use SDK client (v2)
+// Initialize Browser Use SDK client
 const buClient = new BrowserUse({ apiKey: BROWSER_USE_API_KEY });
 
 // Map snake_case payload to SDK's camelCase for Agent Profiles
@@ -59,12 +50,12 @@ export async function runBrowserUseTask({
   overrideSystemMessage,
   messageContext,
   agentSettings,   // Pass agent settings if needed
-  saveBrowserData = false,
-  useAdBlock = true,
-  useProxy = false,
-  highlightElements = false,
+  saveBrowserData: _saveBrowserData = false, // deprecated: not used
+  useAdBlock: _useAdBlock = true,            // deprecated: not used
+  useProxy: _useProxy = false,               // deprecated: not used
+  highlightElements: _highlightElements = false, // deprecated: not used
   secrets,
-  allowedDomains,
+  allowedDomains: _allowedDomains,
   browserViewportWidth,
   browserViewportHeight,
   maxAgentSteps,
@@ -79,12 +70,12 @@ export async function runBrowserUseTask({
   messageContext?: string;
   // browserSettings?: any;
   agentSettings?: any;
-  saveBrowserData?: boolean;
-  useAdBlock?: boolean;
-  useProxy?: boolean;
-  highlightElements?: boolean;
+  saveBrowserData?: boolean; // deprecated: not used
+  useAdBlock?: boolean;       // deprecated: not used
+  useProxy?: boolean;         // deprecated: not used
+  highlightElements?: boolean; // deprecated: not used
   secrets?: Record<string, string>;
-  allowedDomains?: string[];
+  allowedDomains?: string[]; // deprecated: not used
   browserViewportWidth?: number;
   browserViewportHeight?: number;
   maxAgentSteps?: number;
@@ -102,16 +93,11 @@ export async function runBrowserUseTask({
   const mergedAgentSettings: any = { ...(agentSettings || {}) };
   if (model) mergedAgentSettings.model = model;
   if (useVision !== undefined) mergedAgentSettings.vision = !!useVision;
-  if (highlightElements !== undefined) mergedAgentSettings.highlightElements = !!highlightElements;
   if (typeof maxAgentSteps === 'number') mergedAgentSettings.maxAgentSteps = maxAgentSteps;
   if (Object.keys(mergedAgentSettings).length) req.agentSettings = mergedAgentSettings;
 
   // Browser settings
   const browserSettings: any = {};
-  if (saveBrowserData) browserSettings.saveBrowserData = true;
-  if (useAdBlock !== undefined) browserSettings.useAdblock = !!useAdBlock;
-  if (useProxy !== undefined) browserSettings.useProxy = !!useProxy;
-  if (allowedDomains && allowedDomains.length) browserSettings.allowedDomains = allowedDomains;
   if (typeof browserViewportWidth === 'number') browserSettings.viewportWidth = browserViewportWidth;
   if (typeof browserViewportHeight === 'number') browserSettings.viewportHeight = browserViewportHeight;
   if (browserProfileId) browserSettings.browserProfileId = browserProfileId;
