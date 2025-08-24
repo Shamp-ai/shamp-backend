@@ -11,7 +11,7 @@ import {
   getWorkspacePersonas
 } from "../utils/permissions";
 import { OpenAIImageService } from '../services/openaiImage.service';
-import { createAgentProfile } from '../services/browseruse.service';
+import { createAgentProfile, updateAgentProfile, deleteAgentProfile } from '../services/browseruse.service';
 import { buildAgentProfileSystemPromptExtension } from '../prompts/agentProfile.prompts';
 
 // Create a new persona
@@ -223,6 +223,26 @@ export const updatePersona = async (req: Request, res: Response) => {
       } catch {}
     }
 
+    // Update Browser-Use Agent Profile if present
+    try {
+      if ((persona as any).agentProfileId) {
+        const systemExtension = buildAgentProfileSystemPromptExtension({
+          name: persona.name,
+          description: persona.description,
+          goals: persona.goals,
+          frustrations: persona.frustrations,
+          background: persona.background,
+        });
+        await updateAgentProfile((persona as any).agentProfileId, {
+          name: persona.name,
+          description: `Agent profile for persona ${persona.name}`,
+          custom_system_prompt_extension: systemExtension,
+        });
+      }
+    } catch (err) {
+      console.warn('Failed to update Browser-Use agent profile:', err);
+    }
+
     await persona.save();
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
@@ -290,6 +310,15 @@ export const deletePersona = async (req: Request, res: Response) => {
         console.error('Failed to delete avatar from Cloudinary:', err);
       }
     }
+    // Attempt to delete Browser-Use Agent Profile if linked
+    if ((persona as any).agentProfileId) {
+      try {
+        await deleteAgentProfile((persona as any).agentProfileId);
+      } catch (err) {
+        console.warn('Failed to delete Browser-Use agent profile:', err);
+      }
+    }
+
     // Before deleting persona, remove reference from any batch persona
     const BatchPersona = (await import('../models/batchPersona.model')).default;
     const batch = await BatchPersona.findOne({ personas: persona._id });
