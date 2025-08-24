@@ -1,13 +1,42 @@
 import axios from 'axios';
+import BrowserUse from 'browser-use-sdk';
 
 const BROWSER_USE_API_KEY = process.env.BROWSER_USE_API_KEY!;
-const BASE_URL = 'https://api.browser-use.com/api/v1';
+const BASE_URL = 'https://api.browser-use.com/api/v1'; // v1 endpoints (tasks, profiles v1, uploads, etc.)
+const BASE_URL_V2 = 'https://api.browser-use.com'; // v2 endpoints (Agent Profiles, etc.)
 
 function getHeaders() {
   return {
     'Authorization': `Bearer ${BROWSER_USE_API_KEY}`,
     'Content-Type': 'application/json',
   };
+}
+
+// v2 APIs expect X-Browser-Use-API-Key, not Bearer
+function getHeadersV2() {
+  return {
+    'X-Browser-Use-API-Key': BROWSER_USE_API_KEY,
+    'Content-Type': 'application/json',
+  };
+}
+
+// Initialize Browser Use SDK client (v2)
+const buClient = new BrowserUse({ apiKey: BROWSER_USE_API_KEY });
+
+// Map snake_case payload to SDK's camelCase for Agent Profiles
+function mapAgentProfilePayloadToSdk(payload: Record<string, any>) {
+  if (!payload) return {} as any;
+  const mapped: Record<string, any> = {};
+  if (payload.name !== undefined) mapped.name = payload.name;
+  if (payload.description !== undefined) mapped.description = payload.description;
+  if (payload.highlight_elements !== undefined) mapped.highlightElements = payload.highlight_elements;
+  if (payload.max_agent_steps !== undefined) mapped.maxAgentSteps = payload.max_agent_steps;
+  if (payload.allowed_domains !== undefined) mapped.allowedDomains = payload.allowed_domains;
+  if (payload.flash_mode !== undefined) mapped.flashMode = payload.flash_mode;
+  if (payload.thinking !== undefined) mapped.thinking = payload.thinking;
+  if (payload.vision !== undefined) mapped.vision = payload.vision;
+  if (payload.custom_system_prompt_extension !== undefined) mapped.customSystemPromptExtension = payload.custom_system_prompt_extension;
+  return mapped;
 }
 
 // Helper to handle system message logic
@@ -202,12 +231,8 @@ export async function deleteBrowserProfile(profileId: string) {
  *   custom_system_prompt_extension  – string
  */
 export async function createAgentProfile(payload: Record<string, any>) {
-  const response = await axios.post(
-    `${BASE_URL}/agent-profiles`,
-    payload,
-    { headers: getHeaders() }
-  );
-  return response.data;
+  const req = mapAgentProfilePayloadToSdk(payload);
+  return buClient.agentProfiles.create(req);
 }
 
 /**
@@ -215,21 +240,13 @@ export async function createAgentProfile(payload: Record<string, any>) {
  * Only provided fields will be updated.
  */
 export async function updateAgentProfile(profileId: string, payload: Record<string, any>) {
-  const response = await axios.patch(
-    `${BASE_URL}/agent-profiles/${encodeURIComponent(profileId)}`,
-    payload,
-    { headers: getHeaders() }
-  );
-  return response.data;
+  const req = mapAgentProfilePayloadToSdk(payload);
+  return buClient.agentProfiles.update(profileId, req);
 }
 
 // Delete an Agent Profile by ID
 export async function deleteAgentProfile(profileId: string) {
-  const response = await axios.delete(
-    `${BASE_URL}/agent-profiles/${encodeURIComponent(profileId)}`,
-    { headers: getHeaders() }
-  );
-  return response.data;
+  return buClient.agentProfiles.delete(profileId);
 }
 
 // ------------------- File Upload Management -------------------

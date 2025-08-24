@@ -69,7 +69,7 @@ export const createBatchPersona = async (req: Request, res: Response) => {
               vision: true,
               custom_system_prompt_extension: systemExtension,
             });
-            const agentProfileId = agentProfile?.id || agentProfile?.agentProfileId || agentProfile?.agent_profile_id;
+            const agentProfileId = agentProfile?.id;
             if (agentProfileId) {
               (p as any).agentProfileId = agentProfileId;
               await p.save();

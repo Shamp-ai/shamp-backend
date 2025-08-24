@@ -102,7 +102,7 @@ export const createPersona = async (req: Request, res: Response) => {
         custom_system_prompt_extension: systemExtension,
         ...(allowedDomains && allowedDomains.length ? { allowed_domains: allowedDomains } : {}),
       });
-      agentProfileId = agentProfile?.id || agentProfile?.agentProfileId || agentProfile?.agent_profile_id;
+      agentProfileId = agentProfile?.id;
     } catch (apErr) {
       // Non-fatal: creation can proceed without an agent profile
       console.warn('Failed to create Browser-Use agent profile:', apErr);
