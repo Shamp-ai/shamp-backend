@@ -186,6 +186,30 @@ export async function deleteBrowserProfile(profileId: string) {
   return response.data;
 }
 
+// ------------------- Agent Profile Management -------------------
+
+/**
+ * Create a Browser-Use Agent Profile.
+ * Expected payload keys (per latest API spec):
+ *   name                            – string (required)
+ *   description                     – string (optional)
+ *   highlight_elements              – boolean
+ *   max_agent_steps                 – number
+ *   allowed_domains                 – string[]
+ *   flash_mode                      – boolean
+ *   thinking                        – boolean
+ *   vision                          – boolean
+ *   custom_system_prompt_extension  – string
+ */
+export async function createAgentProfile(payload: Record<string, any>) {
+  const response = await axios.post(
+    `${BASE_URL}/agent-profiles`,
+    payload,
+    { headers: getHeaders() }
+  );
+  return response.data;
+}
+
 // ------------------- File Upload Management -------------------
 
 /**
