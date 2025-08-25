@@ -279,6 +279,7 @@ export async function runBrowserUseTestRunCore({
     throw new Error("Failed to start Browser Use task: " + (err as Error).message);
   }
   const browserUseTaskId = browserUseTask.id;
+  const browserUseSessionId = (browserUseTask as any)?.sessionId as string | undefined;
   if (!browserUseTaskId) {
     throw new Error("No task ID returned from Browser Use");
   }
@@ -325,6 +326,14 @@ export async function runBrowserUseTestRunCore({
       // ...(browserProfileId ? { browserUseProfileId: browserProfileId } : {}), // COMMENTED OUT – no browser profile
     });
   }
+
+  // Persist sessionId on the Test for later media retrieval
+  try {
+    if (browserUseSessionId) {
+      (test as any).browserUseSessionId = browserUseSessionId;
+      await test.save();
+    }
+  } catch {}
 
   // Add context memory immediately
   await addMemory({
@@ -1227,41 +1236,38 @@ export const getTestRunMedia = async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'No browserUseTaskId for this test run' });
     }
     const mediaData = await getBrowserUseTaskMedia(testRun.browserUseTaskId);
-
-    // Normalize media array
-    let mediaArr: string[] = [];
-    if (Array.isArray(mediaData)) mediaArr = mediaData;
-    else if (mediaData && Array.isArray((mediaData as any).media)) mediaArr = (mediaData as any).media;
-    else if (mediaData && Array.isArray((mediaData as any).recordings)) mediaArr = (mediaData as any).recordings;
+    const recordUrl = (mediaData as any)?.recordUrl as string | undefined;
+    const publicShareUrl = (mediaData as any)?.publicShareUrl as string | undefined;
 
     // If a recording artifact already exists for this test run, assume media is already saved
     const recordingExists = await Artifact.exists({ testRun: testRun._id, type: 'recording' });
     if (recordingExists) {
-      return res.json(mediaArr);
+      return res.json(recordUrl ? [recordUrl] : []);
     }
 
     const io = req.app.get('io');
 
-    for (const url of mediaArr) {
-      // avoid duplicates
-      const exists = await Artifact.findOne({ testRun: testRun._id, type: 'recording', url });
-      if (exists) continue;
-      try {
-        const artifact = await Artifact.create({
-          testRun: testRun._id,
-          type: 'recording',
-          url,
-          createdBy: req.user._id,
-          source: 'browseruse',
-        });
-        testRun.artifacts.push((artifact as any)._id);
-        if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
-      } catch {}
+    if (recordUrl) {
+      const exists = await Artifact.findOne({ testRun: testRun._id, type: 'recording', url: recordUrl });
+      if (!exists) {
+        try {
+          const artifact = await Artifact.create({
+            testRun: testRun._id,
+            type: 'recording',
+            url: recordUrl,
+            createdBy: req.user._id,
+            source: 'browseruse',
+            metadata: publicShareUrl ? { publicShareUrl } : undefined,
+          });
+          testRun.artifacts.push((artifact as any)._id);
+          if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
+        } catch {}
+      }
     }
 
     await testRun.save();
 
-    res.json(mediaArr);
+    res.json(recordUrl ? [recordUrl] : []);
   } catch (err) {
     handleUnexpectedError(res, err, 'Failed to get test run media');
   }

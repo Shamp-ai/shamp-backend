@@ -95,7 +95,7 @@ export async function getBrowserUseTaskStatus(taskId: string) {
   return response.data;
 }
 
-// Get task screenshots (correct endpoint)
+// Get task screenshots (legacy v1 endpoint; steps now include screenshotUrl)
 export async function getBrowserUseTaskScreenshots(taskId: string) {
   const response = await axios.get(`${BASE_URL}/task/${taskId}/screenshots`, { headers: getHeaders() });
   return response.data;
@@ -107,10 +107,19 @@ export async function getBrowserUseTaskGif(taskId: string) {
   return response.data;
 }
 
-// Get task media
-export async function getBrowserUseTaskMedia(taskId: string) {
-  const response = await axios.get(`${BASE_URL}/task/${taskId}/media`, { headers: getHeaders() });
-  return response.data;
+// Get session info by sessionId via SDK
+export async function getBrowserUseSession(sessionId: string) {
+  return buClient.sessions.retrieve(sessionId);
+}
+
+// Get recording/public share via session (derive from task -> session)
+export async function getBrowserUseTaskMedia(taskId: string): Promise<{ recordUrl?: string; publicShareUrl?: string }> {
+  const task = await buClient.tasks.retrieve(taskId);
+  const sessionId = (task as any)?.sessionId as string | undefined;
+  if (!sessionId) return {};
+  const session = await buClient.sessions.retrieve(sessionId);
+  const s: any = session as any;
+  return { recordUrl: s?.recordUrl, publicShareUrl: s?.publicShareUrl };
 }
 
 // Stop a running task (correct endpoint)
