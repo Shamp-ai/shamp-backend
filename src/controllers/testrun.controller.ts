@@ -995,7 +995,7 @@ export const stopTestRun = async (req: Request, res: Response) => {
     }
     
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
-    await stopBrowserUseTask(testRun.browserUseTaskId);
+    const updated = await stopBrowserUseTask(testRun.browserUseTaskId);
 
     // After stopping, delete the dedicated browser profile to free resources
     if ((testRun as any).browserUseProfileId) {
@@ -1003,15 +1003,8 @@ export const stopTestRun = async (req: Request, res: Response) => {
       catch {}
     }
 
-    // Fetch latest Browser-Use status after stopping
-    let buStatus = 'stopped';
-    try {
-      const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId);
-      if (statusData && typeof statusData === 'object' && 'status' in statusData) {
-        // @ts-ignore
-        buStatus = statusData.status as string;
-      }
-    } catch {}
+    // Use returned status from SDK update
+    let buStatus = (updated as any)?.status || 'stopped';
 
     testRun.status = 'cancelled'; // Use 'cancelled' for stopped
     testRun.browserUseStatus = buStatus;
@@ -1048,17 +1041,10 @@ export const pauseTestRun = async (req: Request, res: Response) => {
     }
     
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
-    await pauseBrowserUseTask(testRun.browserUseTaskId);
+    const updated = await pauseBrowserUseTask(testRun.browserUseTaskId);
 
-    // Fetch latest Browser-Use status after pausing
-    let buStatus = 'paused';
-    try {
-      const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId);
-      if (statusData && typeof statusData === 'object' && 'status' in statusData) {
-        // @ts-ignore
-        buStatus = statusData.status as string;
-      }
-    } catch {}
+    // Use returned status from SDK update
+    let buStatus = (updated as any)?.status || 'paused';
 
     testRun.status = 'paused';
     testRun.browserUseStatus = buStatus;
@@ -1093,17 +1079,10 @@ export const resumeTestRun = async (req: Request, res: Response) => {
     }
     
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
-    await resumeBrowserUseTask(testRun.browserUseTaskId);
+    const updated = await resumeBrowserUseTask(testRun.browserUseTaskId);
 
-    // Fetch current Browser-Use status after resume
-    let buStatus = 'running';
-    try {
-      const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId);
-      if (statusData && typeof statusData === 'object' && 'status' in statusData) {
-        // @ts-ignore
-        buStatus = statusData.status as string;
-      }
-    } catch {}
+    // Use returned status from SDK update
+    let buStatus = (updated as any)?.status || 'running';
 
     testRun.status = 'running';
     testRun.browserUseStatus = buStatus;

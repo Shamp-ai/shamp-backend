@@ -30,17 +30,6 @@ function mapAgentProfilePayloadToSdk(payload: Record<string, any>) {
   return mapped;
 }
 
-// Helper to handle system message logic
-function applySystemMessageOptions(payload: any, extendSystemMessage?: string, overrideSystemMessage?: string) {
-  if (overrideSystemMessage) {
-    payload.override_system_message = overrideSystemMessage;
-    // If override is set, do not set extend
-    delete payload.extend_system_message;
-  } else if (extendSystemMessage) {
-    payload.extend_system_message = extendSystemMessage;
-  }
-}
-
 // Start a new browser automation task
 export async function runBrowserUseTask({
   task,
@@ -126,30 +115,18 @@ export async function getBrowserUseTaskMedia(taskId: string) {
 
 // Stop a running task (correct endpoint)
 export async function stopBrowserUseTask(taskId: string) {
-  // API expects task_id in query string. No JSON body required.
-  return axios.put(
-    `${BASE_URL}/stop-task?task_id=${encodeURIComponent(taskId)}`,
-    null,
-    { headers: getHeaders() }
-  );
+  // SDK: https://docs.browser-use.com/api-reference/tasks/update-task
+  return buClient.tasks.update(taskId, { action: 'stop' });
 }
 
 // Pause a running task (correct endpoint)
 export async function pauseBrowserUseTask(taskId: string) {
-  return axios.put(
-    `${BASE_URL}/pause-task?task_id=${encodeURIComponent(taskId)}`,
-    null,
-    { headers: getHeaders() }
-  );
+  return buClient.tasks.update(taskId, { action: 'pause' });
 }
 
 // Resume a paused task (correct endpoint)
 export async function resumeBrowserUseTask(taskId: string) {
-  return axios.put(
-    `${BASE_URL}/resume-task?task_id=${encodeURIComponent(taskId)}`,
-    null,
-    { headers: getHeaders() }
-  );
+  return buClient.tasks.update(taskId, { action: 'resume' });
 }
 
 // Delete the stored browser profile for the authenticated Browser-Use user.
