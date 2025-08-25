@@ -471,11 +471,12 @@ async function finalizeTestRun(
       if(!(await safeSave(testRun))) return;
 
       // --- Steps processing ---
-      let steps = [];
+      let steps: any[] = [];
       try {
         const taskDetails = await getBrowserUseTask(testRun.browserUseTaskId ?? '');
-        if (taskDetails && Array.isArray(taskDetails.steps)) {
-          steps = taskDetails.steps;
+        const tdAny = taskDetails as any;
+        if (tdAny && Array.isArray(tdAny.steps)) {
+          steps = tdAny.steps as any[];
         }
       } catch {}
 
@@ -537,29 +538,31 @@ async function finalizeTestRun(
 
     // --- If status is 'finished', analyze output ---
     if (status === 'finished' && !analysisProcessed) {
-      let taskDetails = null;
+      let taskDetails: any = null;
       try {
         taskDetails = await getBrowserUseTask(testRun.browserUseTaskId ?? '');
       } catch (err) {
         taskDetails = null;
       }
-      if (taskDetails && taskDetails.output) {
+      const tdAny = taskDetails as any;
+      if (tdAny && typeof tdAny !== 'undefined' && tdAny !== null && typeof tdAny.output !== 'undefined') {
         // Add result memory
         if (!resultMemoryAdded) {
+          const rawOutput = typeof tdAny.output === 'string' ? tdAny.output : JSON.stringify(tdAny.output);
           await addMemory({
             testId: test && test._id ? String(test._id) : '',
             testRunId: testRun && testRun._id ? String(testRun._id) : '',
             personaId: persona && persona._id ? String(persona._id) : '',
-            text: typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
+            text: rawOutput,
             type: 'result',
             timestamp: new Date(),
           });
           resultMemoryAdded = true;
         }
         // Persist raw output
-        testRun.browserUseOutput = typeof taskDetails.output === 'string'
-          ? taskDetails.output
-          : JSON.stringify(taskDetails.output);
+        testRun.browserUseOutput = typeof tdAny.output === 'string'
+          ? tdAny.output
+          : JSON.stringify(tdAny.output);
 
         // Analyze
         const stepArtifacts = await Artifact.find({ testRun: testRun._id, type: 'step' });
@@ -568,7 +571,7 @@ async function finalizeTestRun(
           evaluation_previous_goal: artifact.metadata && artifact.metadata.evaluation_previous_goal ? artifact.metadata.evaluation_previous_goal : ''
         }));
         const analysis = await analyzeTestRunOutput(
-          typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
+          typeof tdAny.output === 'string' ? tdAny.output : JSON.stringify(tdAny.output),
           personaContext,
           stepsWithContext
         );
