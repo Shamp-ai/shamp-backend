@@ -56,6 +56,15 @@ export const createPersona = async (req: Request, res: Response) => {
     // 3. Optionally create a Browser-Use Agent Profile for this persona
     let agentProfileId: string | undefined;
     try {
+      // Fetch workspace default maxAgentSteps
+      let maxAgentSteps = 50;
+      try {
+        const Workspace = (await import('../models/workspace.model')).default;
+        const workspace = await Workspace.findById(req.workspaceId);
+        if (workspace && workspace.maxAgentStepsDefault) {
+          maxAgentSteps = workspace.maxAgentStepsDefault;
+        }
+      } catch {}
       const systemExtension = buildAgentProfileSystemPromptExtension({
         name: capitalizedName,
         description,
@@ -70,6 +79,7 @@ export const createPersona = async (req: Request, res: Response) => {
         thinking: true,
         vision: true,
         custom_system_prompt_extension: systemExtension,
+        max_agent_steps: maxAgentSteps,
       });
       agentProfileId = agentProfile?.id;
     } catch (apErr) {
@@ -231,6 +241,15 @@ export const updatePersona = async (req: Request, res: Response) => {
     // Update Browser-Use Agent Profile if present
     try {
       if ((persona as any).agentProfileId) {
+        // Fetch workspace default maxAgentSteps
+        let maxAgentSteps = 50;
+        try {
+          const Workspace = (await import('../models/workspace.model')).default;
+          const workspace = await Workspace.findById(req.workspaceId);
+          if (workspace && workspace.maxAgentStepsDefault) {
+            maxAgentSteps = workspace.maxAgentStepsDefault;
+          }
+        } catch {}
         const systemExtension = buildAgentProfileSystemPromptExtension({
           name: persona.name,
           description: persona.description,
@@ -242,6 +261,7 @@ export const updatePersona = async (req: Request, res: Response) => {
           name: persona.name,
           description: `Agent profile for persona ${persona.name}`,
           custom_system_prompt_extension: systemExtension,
+          max_agent_steps: maxAgentSteps,
         });
       }
     } catch (err) {

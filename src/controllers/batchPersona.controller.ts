@@ -52,6 +52,15 @@ export const createBatchPersona = async (req: Request, res: Response) => {
     try {
       if (Array.isArray((batchPersona as any).personas) && (batchPersona as any).personas.length > 0) {
         const personaDocs = await Persona.find({ _id: { $in: (batchPersona as any).personas } });
+        // Fetch workspace default maxAgentSteps
+        let maxAgentSteps = 50;
+        try {
+          const Workspace = (await import('../models/workspace.model')).default;
+          const workspace = await Workspace.findById(req.workspaceId);
+          if (workspace && (workspace as any).maxAgentStepsDefault) {
+            maxAgentSteps = (workspace as any).maxAgentStepsDefault;
+          }
+        } catch {}
         for (const p of personaDocs) {
           try {
             const systemExtension = buildAgentProfileSystemPromptExtension({
@@ -68,6 +77,7 @@ export const createBatchPersona = async (req: Request, res: Response) => {
               thinking: true,
               vision: true,
               custom_system_prompt_extension: systemExtension,
+              max_agent_steps: maxAgentSteps,
             });
             const agentProfileId = agentProfile?.id;
             if (agentProfileId) {
