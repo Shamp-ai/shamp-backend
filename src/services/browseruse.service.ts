@@ -70,6 +70,9 @@ export async function runBrowserUseTask({
   if (llm) agentSettings.llm = llm;
   if (startUrl) agentSettings.startUrl = startUrl;
   if (agentProfileId) agentSettings.profileId = agentProfileId;
+  // Some SDK/runtime versions read secrets at top-level; others allow agentSettings.secrets.
+  // To maximize compatibility, include in both if provided.
+  if (secrets && Object.keys(secrets).length) agentSettings.secrets = secrets;
   if (Object.keys(agentSettings).length) req.agentSettings = agentSettings;
 
   // Browser settings
