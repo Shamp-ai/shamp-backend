@@ -283,15 +283,16 @@ export async function runBrowserUseTestRunCore({
     throw new Error("No task ID returned from Browser Use");
   }
 
-  // Fetch Browser Use task status (lightweight)
-  let browserUseStatus = 'unknown';
+  // Fetch Browser Use task status (lightweight). Default to 'running' to satisfy enum
+  let browserUseStatus: string = 'running';
   try {
     const statusData = await getBrowserUseTaskStatus(browserUseTaskId ?? '');
     if (statusData && statusData.status) {
-      browserUseStatus = statusData.status;
+      const s = String(statusData.status).toLowerCase();
+      if (s === 'running' || s === 'paused' || s === 'finished' || s === 'stopped') browserUseStatus = s;
     }
   } catch (err) {
-    browserUseStatus = 'unknown';
+    // keep default 'running'
   }
 
   // Create TestRun with status 'pending' or 'running' and browserUseTaskId
@@ -398,12 +399,15 @@ async function finalizeTestRun(
   if (!testRun) { return; }
 
   // 1. Initialization: Set status and browserUseStatus to 'running' after first status fetch
-  let status = 'unknown';
+  let status: 'running' | 'paused' | 'finished' | 'stopped' = 'running';
   try {
     const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId ?? '');
-    if (statusData && statusData.status) status = statusData.status;
+    if (statusData && statusData.status) {
+      const s = String(statusData.status).toLowerCase();
+      if (s === 'running' || s === 'paused' || s === 'finished' || s === 'stopped') status = s;
+    }
   } catch (err) {
-    status = 'unknown';
+    status = 'running';
   }
   testRun.status = 'running';
   testRun.browserUseStatus = 'running';
@@ -421,9 +425,12 @@ async function finalizeTestRun(
     // Fetch latest status
     try {
       const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId ?? '');
-      if (statusData && statusData.status) status = statusData.status;
+      if (statusData && statusData.status) {
+        const s = String(statusData.status).toLowerCase();
+        if (s === 'running' || s === 'paused' || s === 'finished' || s === 'stopped') status = s;
+      }
     } catch (err) {
-      status = 'unknown';
+      // keep last known; default remains 'running'
     }
     testRun.browserUseStatus = status;
     if(!(await safeSave(testRun))) return;
