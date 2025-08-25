@@ -42,7 +42,7 @@ export async function runBrowserUseTestRunCore({
 }) {
   // Create a fresh Browser-Use profile for this run so session data is
   // isolated. We fall back to no profile if creation fails.
-  let browserProfileId: string | undefined;
+  // let browserProfileId: string | undefined; // COMMENTED OUT – browser profile creation disabled for now
 
   // Fetch test, project, persona
   const test = await Test.findById(testId);
@@ -226,10 +226,7 @@ export async function runBrowserUseTestRunCore({
   );
   // System message is now embedded in the persona's Agent Profile
 
-  // Determine Browser-Use tuning parameters (caller override, else from test)
-  const vpWidth = typeof browserViewportWidth === 'number' ? browserViewportWidth : (test as any).browserViewportWidth;
-  const vpHeight = typeof browserViewportHeight === 'number' ? browserViewportHeight : (test as any).browserViewportHeight;
-  const agentSteps = typeof maxAgentSteps === 'number' ? maxAgentSteps : (test as any).maxAgentSteps ?? 50;
+  // Determine model choice happens below; we'll derive agentLlm after that
 
   // Extract file names (if any) to pass to Browser-Use
   let includedFileNames: string[] | undefined;
@@ -238,23 +235,24 @@ export async function runBrowserUseTestRunCore({
     if (includedFileNames && !includedFileNames.length) includedFileNames = undefined;
   }
 
-  // Create a Browser-Use profile now that we know viewport sizes
-  try {
-    const isMobileViewport = (vpWidth ?? 0) === 360 && (vpHeight ?? 0) === 800;
-    const profileResp = await buCreateBrowserProfile({
-      profile_name: `run-${Date.now()}`,
-      persist: true,
-      ad_blocker: true,
-      proxy: true,
-      proxy_country_code: 'us',
-      browser_viewport_width: vpWidth ?? 1280,
-      browser_viewport_height: vpHeight ?? 960,
-      ...(isMobileViewport ? { is_mobile: true } : {}),
-    });
-    browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
-  } catch (err) {
-    console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
-  }
+  // Optionally create a Browser-Use profile elsewhere; here we may pass an existing profileId if available
+  // COMMENTED OUT – browser profile creation disabled for now
+  // try {
+  //   const isMobileViewport = (vpWidth ?? 0) === 360 && (vpHeight ?? 0) === 800;
+  //   const profileResp = await buCreateBrowserProfile({
+  //     profile_name: `run-${Date.now()}`,
+  //     persist: true,
+  //     ad_blocker: true,
+  //     proxy: true,
+  //     proxy_country_code: 'us',
+  //     browser_viewport_width: vpWidth ?? 1280,
+  //     browser_viewport_height: vpHeight ?? 960,
+  //     ...(isMobileViewport ? { is_mobile: true } : {}),
+  //   });
+  //   browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
+  // } catch (err) {
+  //   console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
+  // }
 
   // Decide which LLM model to use based on billing – default gpt-4o-mini, upgrade if advanced_model feature allowed
   let modelToUse: string = 'gpt-4o-mini';
@@ -263,18 +261,19 @@ export async function runBrowserUseTestRunCore({
     if (permAdvanced.allowed) modelToUse = 'gpt-4o';
   } catch {/* ignore errors and keep default */}
 
+  const agentLlm = modelToUse;
+  const startUrl = project.url;
+
   // Start Browser Use task
   let browserUseTask;
   try {
     browserUseTask = await runBrowserUseTask({
       task,
-      model: modelToUse,
+      llm: agentLlm,
+      startUrl,
+      agentProfileId: (persona as any).agentProfileId,
       secrets,
-      browserViewportWidth: vpWidth,
-      browserViewportHeight: vpHeight,
-      maxAgentSteps: agentSteps,
       includedFileNames,
-      browserProfileId,
     });
   } catch (err) {
     throw new Error("Failed to start Browser Use task: " + (err as Error).message);
@@ -303,7 +302,7 @@ export async function runBrowserUseTestRunCore({
     testRun.browserUseTaskId = browserUseTaskId;
     testRun.browserUseStatus = browserUseStatus;
     testRun.status = browserUseStatus === 'finished' ? 'succeeded' : 'running';
-    if (browserProfileId) (testRun as any).browserUseProfileId = browserProfileId;
+    // if (browserProfileId) (testRun as any).browserUseProfileId = browserProfileId; // COMMENTED OUT – no browser profile
     if (!testRun.workspace && (test as any).workspace) {
       testRun.workspace = (test as any).workspace;
     }
@@ -322,7 +321,7 @@ export async function runBrowserUseTestRunCore({
       browserUseStatus,
       browserUseCreatedAt: new Date(),
       workspace: (test as any).workspace || undefined,
-      ...(browserProfileId ? { browserUseProfileId: browserProfileId } : {}),
+      // ...(browserProfileId ? { browserUseProfileId: browserProfileId } : {}), // COMMENTED OUT – no browser profile
     });
   }
 

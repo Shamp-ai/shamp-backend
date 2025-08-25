@@ -44,57 +44,38 @@ function applySystemMessageOptions(payload: any, extendSystemMessage?: string, o
 // Start a new browser automation task
 export async function runBrowserUseTask({
   task,
-  model = 'gpt-4o-mini',
-  useVision = true,
-  messageContext,
-  agentSettings,   // Pass agent settings if needed
-  saveBrowserData: _saveBrowserData = false, // deprecated: not used
-  useAdBlock: _useAdBlock = true,            // deprecated: not used
-  useProxy: _useProxy = false,               // deprecated: not used
-  highlightElements: _highlightElements = false, // deprecated: not used
-  secrets,
-  allowedDomains: _allowedDomains,
-  browserViewportWidth,
-  browserViewportHeight,
-  maxAgentSteps,
-  includedFileNames,
+  llm,
+  startUrl,
+  agentProfileId,
+  browserSessionId,
   browserProfileId,
+  includedFileNames,
+  secrets,
 }: {
   task: string;
-  model?: string;
-  useVision?: boolean;
-  messageContext?: string;
-  // browserSettings?: any;
-  agentSettings?: any;
-  saveBrowserData?: boolean; // deprecated: not used
-  useAdBlock?: boolean;       // deprecated: not used
-  useProxy?: boolean;         // deprecated: not used
-  highlightElements?: boolean; // deprecated: not used
-  secrets?: Record<string, string>;
-  allowedDomains?: string[]; // deprecated: not used
-  browserViewportWidth?: number;
-  browserViewportHeight?: number;
-  maxAgentSteps?: number;
-  includedFileNames?: string[];
+  llm?: string;
+  startUrl?: string;
+  agentProfileId?: string;
+  browserSessionId?: string;
   browserProfileId?: string;
+  includedFileNames?: string[];
+  secrets?: Record<string, string>;
 }) {
   // Build SDK request (camelCase) – see https://docs.browser-use.com/api-reference/tasks/create-task
   const req: any = { task };
-  if (messageContext) req.messageContext = messageContext;
   // System message is handled via Agent Profiles; not set per task
 
   // Agent settings
-  const mergedAgentSettings: any = { ...(agentSettings || {}) };
-  if (model) mergedAgentSettings.model = model;
-  if (useVision !== undefined) mergedAgentSettings.vision = !!useVision;
-  if (typeof maxAgentSteps === 'number') mergedAgentSettings.maxAgentSteps = maxAgentSteps;
-  if (Object.keys(mergedAgentSettings).length) req.agentSettings = mergedAgentSettings;
+  const agentSettings: any = {};
+  if (llm) agentSettings.llm = llm;
+  if (startUrl) agentSettings.startUrl = startUrl;
+  if (agentProfileId) agentSettings.profileId = agentProfileId;
+  if (Object.keys(agentSettings).length) req.agentSettings = agentSettings;
 
   // Browser settings
   const browserSettings: any = {};
-  if (typeof browserViewportWidth === 'number') browserSettings.viewportWidth = browserViewportWidth;
-  if (typeof browserViewportHeight === 'number') browserSettings.viewportHeight = browserViewportHeight;
-  if (browserProfileId) browserSettings.browserProfileId = browserProfileId;
+  if (browserSessionId) browserSettings.sessionId = browserSessionId;
+  if (browserProfileId) browserSettings.profileId = browserProfileId;
   if (Object.keys(browserSettings).length) req.browserSettings = browserSettings;
 
   if (includedFileNames && includedFileNames.length) req.includedFileNames = includedFileNames;
