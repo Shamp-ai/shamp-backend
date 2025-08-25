@@ -87,22 +87,7 @@ export async function runBrowserUseTestRunCore({
   if (persona.gender) personaDesc += `. Gender: ${persona.gender}`;
   if (persona.preferredDevices && persona.preferredDevices.length) personaDesc += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
 
-  // Allowed domains for Browser-Use security sandbox
-  let allowedDomains: string[] = [];
-  try {
-    const urlObj = new URL(project.url);
-    allowedDomains.push(urlObj.hostname);
-  } catch {}
-   // Include common OAuth provider domains so login redirects work
-   const oauthDomains = [
-     'accounts.google.com',
-     'www.facebook.com',
-     'github.com',
-     'login.microsoftonline.com'
-   ];
-   oauthDomains.forEach(d => {
-     if (!allowedDomains.includes(d)) allowedDomains.push(d);
-   });
+  // Allowed domains are managed on the persona's Agent Profile at test create/update time
 
   // Add both auth and payment credentials to secrets
   let secrets: Record<string,string> = {};
