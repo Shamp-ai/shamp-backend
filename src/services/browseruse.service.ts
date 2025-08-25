@@ -91,8 +91,9 @@ export async function runBrowserUseTask({
 
 // Get task status/details
 export async function getBrowserUseTask(taskId: string) {
-  const response = await axios.get(`${BASE_URL}/task/${taskId}`, { headers: getHeaders() });
-  return response.data;
+  // Use SDK retrieval per docs: https://docs.browser-use.com/api-reference/tasks/retrieve-task
+  const result = await buClient.tasks.retrieve(taskId);
+  return result;
 }
 
 // Get task status (status only)
