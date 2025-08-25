@@ -46,8 +46,6 @@ export async function runBrowserUseTask({
   task,
   model = 'gpt-4o-mini',
   useVision = true,
-  extendSystemMessage,
-  overrideSystemMessage,
   messageContext,
   agentSettings,   // Pass agent settings if needed
   saveBrowserData: _saveBrowserData = false, // deprecated: not used
@@ -65,8 +63,6 @@ export async function runBrowserUseTask({
   task: string;
   model?: string;
   useVision?: boolean;
-  extendSystemMessage?: string;
-  overrideSystemMessage?: string;
   messageContext?: string;
   // browserSettings?: any;
   agentSettings?: any;
@@ -85,9 +81,7 @@ export async function runBrowserUseTask({
   // Build SDK request (camelCase) – see https://docs.browser-use.com/api-reference/tasks/create-task
   const req: any = { task };
   if (messageContext) req.messageContext = messageContext;
-  // Extend/override system message
-  if (overrideSystemMessage) req.overrideSystemMessage = overrideSystemMessage;
-  else if (extendSystemMessage) req.extendSystemMessage = extendSystemMessage;
+  // System message is handled via Agent Profiles; not set per task
 
   // Agent settings
   const mergedAgentSettings: any = { ...(agentSettings || {}) };

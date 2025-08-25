@@ -224,7 +224,7 @@ export async function runBrowserUseTestRunCore({
     project.url,
     structuredDesc || (test.description || '')
   );
-  const overrideSystemMessage = overrideSystemMessagePrompt();
+  // System message is now embedded in the persona's Agent Profile
 
   // Determine Browser-Use tuning parameters (caller override, else from test)
   const vpWidth = typeof browserViewportWidth === 'number' ? browserViewportWidth : (test as any).browserViewportWidth;
@@ -269,7 +269,6 @@ export async function runBrowserUseTestRunCore({
     browserUseTask = await runBrowserUseTask({
       task,
       model: modelToUse,
-      overrideSystemMessage,
       secrets,
       browserViewportWidth: vpWidth,
       browserViewportHeight: vpHeight,
