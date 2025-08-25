@@ -439,36 +439,33 @@ async function finalizeTestRun(
 
     // Only fetch screenshots and steps if status is 'running'
     if (status === 'running') {
-      // --- Screenshots ---
-      let screenshots = [];
+      // (Screenshots endpoint is optional now since steps include screenshotUrl)
+      // We keep previous artifact pairing as a fallback if needed.
+      let screenshots = [] as string[];
       try {
         const screenshotsData = await getBrowserUseTaskScreenshots(testRun.browserUseTaskId ?? '');
-        if (Array.isArray(screenshotsData)) {
-          screenshots = screenshotsData;
-        } else if (screenshotsData && Array.isArray(screenshotsData.screenshots)) {
-          screenshots = screenshotsData.screenshots;
+        if (Array.isArray(screenshotsData)) screenshots = screenshotsData as string[];
+        else if (screenshotsData && Array.isArray((screenshotsData as any).screenshots)) screenshots = (screenshotsData as any).screenshots as string[];
+      } catch {}
+      if (screenshots.length) {
+        for (const url of screenshots) {
+          if (!lastScreenshotUrls.has(url)) {
+            try {
+              const artifact = await Artifact.create({
+                testRun: testRun._id,
+                type: 'screenshot',
+                url: url ?? '',
+                createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
+                source: 'browseruse',
+              });
+              testRun.artifacts.push((artifact as any)._id);
+              if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
+              lastScreenshotUrls.add(url);
+            } catch {}
+          }
         }
-      } catch (err) {
-        screenshots = [];
+        if(!(await safeSave(testRun))) return;
       }
-      // Save new screenshot artifacts
-      for (const url of screenshots) {
-        if (!lastScreenshotUrls.has(url)) {
-          try {
-            const artifact = await Artifact.create({
-              testRun: testRun._id,
-              type: "screenshot",
-              url: url ?? '',
-              createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
-              source: "browseruse",
-            });
-            testRun.artifacts.push((artifact as any)._id);
-            if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
-            lastScreenshotUrls.add(url);
-          } catch (err) {}
-        }
-      }
-      if(!(await safeSave(testRun))) return;
 
       // --- Steps processing ---
       let steps: any[] = [];
@@ -487,13 +484,19 @@ async function finalizeTestRun(
       let realStepIdx: number = stepsWithScreenshots.filter((s: any) => s && s.step && s.step.url && s.step.url !== 'about:blank').length;
 
       for (let i = 0; i < steps.length; i++) {
-        const step = steps[i];
+        const step = steps[i] as any;
         const stepHash = JSON.stringify(step);
         if (!lastStepHashes.has(stepHash)) {
           // Determine which screenshot (if any) corresponds to this step. Skip placeholder about:blank steps.
           let screenshotUrl: string | null = null;
-          if (step && step.url && step.url !== 'about:blank') {
-            screenshotUrl = (screenshotsArr[realStepIdx] && screenshotsArr[realStepIdx].url) ? String(screenshotsArr[realStepIdx].url) : null;
+          // Prefer SDK-provided screenshotUrl on the step itself
+          if (step && typeof step.screenshotUrl === 'string' && step.screenshotUrl.trim()) {
+            screenshotUrl = step.screenshotUrl as string;
+          } else if (step && step.url && step.url !== 'about:blank') {
+            // Fallback to previously saved screenshot artifacts if available
+            screenshotUrl = (screenshotsArr[realStepIdx] && (screenshotsArr[realStepIdx] as any).url)
+              ? String((screenshotsArr[realStepIdx] as any).url)
+              : null;
             realStepIdx++;
           }
           try {
@@ -509,7 +512,9 @@ async function finalizeTestRun(
             if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
             lastStepHashes.add(stepHash);
             // Memory
-            const stepText = step && step.evaluation_previous_goal ? step.evaluation_previous_goal : '';
+            const stepText = step
+              ? (step.evaluation_previous_goal || step.evaluationPreviousGoal || '')
+              : '';
             if (stepText) {
               await addMemory({
                 testId: test && test._id ? String(test._id) : '',
