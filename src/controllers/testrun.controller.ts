@@ -457,23 +457,23 @@ async function finalizeTestRun(
         else if (screenshotsData && Array.isArray((screenshotsData as any).screenshots)) screenshots = (screenshotsData as any).screenshots as string[];
       } catch {}
       if (screenshots.length) {
-        for (const url of screenshots) {
-          if (!lastScreenshotUrls.has(url)) {
-            try {
-              const artifact = await Artifact.create({
-                testRun: testRun._id,
+      for (const url of screenshots) {
+        if (!lastScreenshotUrls.has(url)) {
+          try {
+            const artifact = await Artifact.create({
+              testRun: testRun._id,
                 type: 'screenshot',
-                url: url ?? '',
-                createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
+              url: url ?? '',
+              createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
                 source: 'browseruse',
-              });
-              testRun.artifacts.push((artifact as any)._id);
-              if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
-              lastScreenshotUrls.add(url);
+            });
+            testRun.artifacts.push((artifact as any)._id);
+            if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
+            lastScreenshotUrls.add(url);
             } catch {}
-          }
         }
-        if(!(await safeSave(testRun))) return;
+      }
+      if(!(await safeSave(testRun))) return;
       }
 
       // --- Steps processing ---
@@ -582,7 +582,10 @@ async function finalizeTestRun(
         const stepArtifacts = await Artifact.find({ testRun: testRun._id, type: 'step' });
         const personaContext = buildPersonaContext(persona);
         const stepsWithContext = stepArtifacts.map(artifact => ({
-          evaluation_previous_goal: artifact.metadata && artifact.metadata.evaluation_previous_goal ? artifact.metadata.evaluation_previous_goal : ''
+          evaluation_previous_goal:
+            artifact?.metadata?.evaluationPreviousGoal ||
+            artifact?.metadata?.evaluation_previous_goal ||
+            ''
         }));
         const analysis = await analyzeTestRunOutput(
           typeof tdAny.output === 'string' ? tdAny.output : JSON.stringify(tdAny.output),
@@ -1250,18 +1253,18 @@ export const getTestRunMedia = async (req: Request, res: Response) => {
     if (recordUrl) {
       const exists = await Artifact.findOne({ testRun: testRun._id, type: 'recording', url: recordUrl });
       if (!exists) {
-        try {
-          const artifact = await Artifact.create({
-            testRun: testRun._id,
-            type: 'recording',
+      try {
+        const artifact = await Artifact.create({
+          testRun: testRun._id,
+          type: 'recording',
             url: recordUrl,
-            createdBy: req.user._id,
-            source: 'browseruse',
+          createdBy: req.user._id,
+          source: 'browseruse',
             metadata: publicShareUrl ? { publicShareUrl } : undefined,
-          });
-          testRun.artifacts.push((artifact as any)._id);
-          if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
-        } catch {}
+        });
+        testRun.artifacts.push((artifact as any)._id);
+        if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
+      } catch {}
       }
     }
 
