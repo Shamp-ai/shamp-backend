@@ -89,32 +89,41 @@ export async function runBrowserUseTestRunCore({
 
   // Allowed domains are managed on the persona's Agent Profile at test create/update time
 
-  // Add both auth and payment credentials to secrets
+  // Add both auth and payment credentials to secrets (max 10 pairs as per API)
   let secrets: Record<string,string> = {};
-  if (project.authCredentials && Object.keys(project.authCredentials).length) {
-    const decryptedAuth = Object.fromEntries(
-      Object.entries(project.authCredentials).map(([k, v]) => {
-        try {
-          return [k, decrypt(v)];
-        } catch {
-          return [k, ''];
-        }
-      })
-    );
-    secrets = { ...secrets, ...decryptedAuth };
-  }
-  if (project.paymentCredentials && Object.keys(project.paymentCredentials).length) {
-    const decryptedPayment = Object.fromEntries(
-      Object.entries(project.paymentCredentials).map(([k, v]) => {
-        try {
-          return [k, decrypt(v)];
-        } catch {
-          return [k, ''];
-        }
-      })
-    );
-    secrets = { ...secrets, ...decryptedPayment };
-  }
+  const secretsEntries: Array<[string, string]> = [];
+  const pushKey = (key: string, value: string) => {
+    if (!value || secretsEntries.length >= 10) return;
+    if (secretsEntries.some(([k]) => k === key)) return;
+    secretsEntries.push([key, value]);
+  };
+  const addDecrypted = (src: Record<string, unknown> | undefined) => {
+    if (!src || !Object.keys(src).length) return;
+    for (const [key, encVal] of Object.entries(src)) {
+      if (secretsEntries.length >= 10) break;
+      let value = '';
+      try {
+        value = typeof encVal === 'string' ? decrypt(encVal) : '';
+      } catch { value = ''; }
+      if (!value) continue;
+      const k = String(key);
+      const v = String(value);
+      // 1) Original key and upper-cased variant
+      pushKey(k, v);
+      pushKey(k.toUpperCase(), v);
+      // 2) Minimal, high-signal aliases only
+      if (['email', 'username', 'user'].includes(k.toLowerCase())) {
+        pushKey('USERNAME', v);
+        pushKey('EMAIL', v);
+      }
+      if (['password', 'pass', 'pwd'].includes(k.toLowerCase())) {
+        pushKey('PASSWORD', v);
+      }
+    }
+  };
+  addDecrypted(project.authCredentials as any);
+  addDecrypted(project.paymentCredentials as any);
+  secrets = Object.fromEntries(secretsEntries);
 
   // Use prompt from prompts/testrun.prompts.ts
   // Build structured task from descriptionBlocks if available (supports extra headings)
