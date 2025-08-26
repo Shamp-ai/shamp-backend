@@ -23,6 +23,7 @@ export interface ITest extends Document {
   maxAgentSteps?: number;
   embedding?: Array<number>;
   files?: Array<{ fileName: string; contentType: string; uploadedAt: Date }>;
+  browserUseSessionId?: string;
 }
 
 const TestSchema: Schema = new Schema(
@@ -52,6 +53,7 @@ const TestSchema: Schema = new Schema(
       contentType: { type: String, required: true },
       uploadedAt: { type: Date, default: Date.now },
     }],
+    browserUseSessionId: { type: String },
   },
   { timestamps: true }
 );

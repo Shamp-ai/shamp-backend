@@ -66,6 +66,13 @@ export const createTest = async (req: Request, res: Response) => {
     if (!personaDoc) {
       return res.status(404).json({ error: "Persona not found" });
     }
+    // Enforce one-project-per-persona: if persona already used in another project's test, block
+    try {
+      const existing = await Test.findOne({ workspace: req.workspaceId, personas: persona });
+      if (existing && String(existing.project) !== String(project)) {
+        return res.status(409).json({ error: 'This persona is already used in a different project. Select another persona.' });
+      }
+    } catch {}
     
     // Fetch workspace default maxAgentSteps
     let maxAgentSteps = 50;
@@ -122,6 +129,19 @@ export const createTest = async (req: Request, res: Response) => {
       embedding: embeddingVector,
       ...(fileMetas.length ? { files: fileMetas } : {}),
     });
+    // Best-effort: update persona's Agent Profile allowed domains from project host
+    try {
+      const agentProfileId = (personaDoc as any).agentProfileId as string | undefined;
+      if (agentProfileId && projectDoc?.url) {
+        const host = new URL(projectDoc.url).hostname;
+        if (host) {
+          const { updateAgentProfile } = await import('../services/browseruse.service');
+          const oauthDomains = ['accounts.google.com','www.facebook.com','github.com','login.microsoftonline.com'];
+          const allowedDomains = [host, ...oauthDomains];
+          await updateAgentProfile(agentProfileId, { allowed_domains: allowedDomains });
+        }
+      }
+    } catch {}
     
     // Emit Socket.IO event for real-time updates with workspace context
     const io = req.app.get('io');
@@ -187,6 +207,16 @@ export const updateTest = async (req: Request, res: Response) => {
       if (projectDoc.workspace?.toString() !== req.workspaceId) {
         return res.status(403).json({ error: "Project does not belong to current workspace" });
       }
+      // Enforce one-project-per-persona if persona already set on test
+      try {
+        const currentPersona = Array.isArray(test.personas) && test.personas[0] ? String(test.personas[0]) : null;
+        if (currentPersona) {
+          const other = await Test.findOne({ workspace: req.workspaceId, personas: currentPersona });
+          if (other && String(other.project) !== String(project)) {
+            return res.status(409).json({ error: 'This persona is already used in a different project. Select another persona.' });
+          }
+        }
+      } catch {}
       test.project = project;
     }
     if (persona !== undefined) {
@@ -194,6 +224,13 @@ export const updateTest = async (req: Request, res: Response) => {
       if (!Array.isArray(test.personas)) test.personas = [];
       // Remove if already present (to avoid duplicates)
       test.personas = test.personas.filter((p: any) => String(p) !== String(persona));
+      // Enforce one-project-per-persona against existing tests of this persona
+      try {
+        const existing = await Test.findOne({ workspace: req.workspaceId, personas: persona });
+        if (existing && String(existing.project) !== String(test.project ?? req.body.project)) {
+          return res.status(409).json({ error: 'This persona is already used in a different project. Select another persona.' });
+        }
+      } catch {}
       // Unshift new persona to the front
       test.personas.unshift(persona);
     }
@@ -243,6 +280,25 @@ export const updateTest = async (req: Request, res: Response) => {
     }
 
     await test.save();
+
+    // Best-effort: update persona Agent Profile allowed domains after potential project/persona change
+    try {
+      const personaId = Array.isArray(test.personas) && test.personas[0] ? String(test.personas[0]) : null;
+      if (personaId) {
+        const pDoc = await Persona.findById(personaId);
+        const agentProfileId = (pDoc as any)?.agentProfileId as string | undefined;
+        const projDoc = await Project.findById(test.project);
+        if (agentProfileId && projDoc?.url) {
+          const host = new URL(projDoc.url).hostname;
+          if (host) {
+            const { updateAgentProfile } = await import('../services/browseruse.service');
+            const oauthDomains = ['accounts.google.com','www.facebook.com','github.com','login.microsoftonline.com'];
+            const allowedDomains = [host, ...oauthDomains];
+            await updateAgentProfile(agentProfileId, { allowed_domains: allowedDomains });
+          }
+        }
+      }
+    } catch {}
 
     // Populate project and personas so the response contains names for immediate UI use
     await test.populate('project', 'name');

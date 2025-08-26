@@ -1,7 +1,8 @@
 import axios from 'axios';
+import BrowserUse from 'browser-use-sdk';
 
 const BROWSER_USE_API_KEY = process.env.BROWSER_USE_API_KEY!;
-const BASE_URL = 'https://api.browser-use.com/api/v1';
+const BASE_URL = 'https://api.browser-use.com/api/v1'; // v1 endpoints (tasks, profiles v1, uploads, etc.)
 
 function getHeaders() {
   return {
@@ -10,86 +11,78 @@ function getHeaders() {
   };
 }
 
-// Helper to handle system message logic
-function applySystemMessageOptions(payload: any, extendSystemMessage?: string, overrideSystemMessage?: string) {
-  if (overrideSystemMessage) {
-    payload.override_system_message = overrideSystemMessage;
-    // If override is set, do not set extend
-    delete payload.extend_system_message;
-  } else if (extendSystemMessage) {
-    payload.extend_system_message = extendSystemMessage;
-  }
+// Initialize Browser Use SDK client
+const buClient = new BrowserUse({ apiKey: BROWSER_USE_API_KEY });
+
+// Map snake_case payload to SDK's camelCase for Agent Profiles
+function mapAgentProfilePayloadToSdk(payload: Record<string, any>) {
+  if (!payload) return {} as any;
+  const mapped: Record<string, any> = {};
+  if (payload.name !== undefined) mapped.name = payload.name;
+  if (payload.description !== undefined) mapped.description = payload.description;
+  if (payload.highlight_elements !== undefined) mapped.highlightElements = payload.highlight_elements;
+  if (payload.max_agent_steps !== undefined) mapped.maxAgentSteps = payload.max_agent_steps;
+  if (payload.allowed_domains !== undefined) mapped.allowedDomains = payload.allowed_domains;
+  if (payload.flash_mode !== undefined) mapped.flashMode = payload.flash_mode;
+  if (payload.thinking !== undefined) mapped.thinking = payload.thinking;
+  if (payload.vision !== undefined) mapped.vision = payload.vision;
+  if (payload.custom_system_prompt_extension !== undefined) mapped.customSystemPromptExtension = payload.custom_system_prompt_extension;
+  return mapped;
 }
 
 // Start a new browser automation task
 export async function runBrowserUseTask({
   task,
-  model = 'gpt-4o-mini',
-  useVision = true,
-  extendSystemMessage,
-  overrideSystemMessage,
-  messageContext,
-  agentSettings,   // Pass agent settings if needed
-  saveBrowserData = false,
-  useAdBlock = true,
-  useProxy = false,
-  highlightElements = false,
-  secrets,
-  allowedDomains,
-  browserViewportWidth,
-  browserViewportHeight,
-  maxAgentSteps,
-  includedFileNames,
+  llm,
+  startUrl,
+  agentProfileId,
+  browserSessionId,
   browserProfileId,
+  includedFileNames,
+  secrets,
 }: {
   task: string;
-  model?: string;
-  useVision?: boolean;
-  extendSystemMessage?: string;
-  overrideSystemMessage?: string;
-  messageContext?: string;
-  // browserSettings?: any;
-  agentSettings?: any;
-  saveBrowserData?: boolean;
-  useAdBlock?: boolean;
-  useProxy?: boolean;
-  highlightElements?: boolean;
-  secrets?: Record<string, string>;
-  allowedDomains?: string[];
-  browserViewportWidth?: number;
-  browserViewportHeight?: number;
-  maxAgentSteps?: number;
-  includedFileNames?: string[];
+  llm?: string;
+  startUrl?: string;
+  agentProfileId?: string;
+  browserSessionId?: string;
   browserProfileId?: string;
+  includedFileNames?: string[];
+  secrets?: Record<string, string>;
 }) {
-  const payload: any = {
-    task,
-    model,
-    use_vision: useVision,
-  };
-  applySystemMessageOptions(payload, extendSystemMessage, overrideSystemMessage);
-  if (messageContext) payload.message_context = messageContext;
-  if (agentSettings) payload.agent_settings = agentSettings;
-  if (saveBrowserData) payload.save_browser_data = true;
-  if (useAdBlock) payload.use_adblock = useAdBlock;
-  if (useProxy) payload.use_proxy = useProxy;
-  payload.highlight_elements = !!highlightElements;
-  if (secrets && Object.keys(secrets).length) payload.secrets = secrets;
-  if (allowedDomains && allowedDomains.length) payload.allowed_domains = allowedDomains;
-  if (includedFileNames && includedFileNames.length) payload.included_file_names = includedFileNames;
-  if (typeof browserViewportWidth === 'number') payload.browser_viewport_width = browserViewportWidth;
-  if (typeof browserViewportHeight === 'number') payload.browser_viewport_height = browserViewportHeight;
-  if (typeof maxAgentSteps === 'number') payload.max_agent_steps = maxAgentSteps;
-  if (browserProfileId) payload.browser_profile_id = browserProfileId;
-  // To guarantee a fresh session, pass browserSettings: { user_data_dir: null }
-  const response = await axios.post(`${BASE_URL}/run-task`, payload, { headers: getHeaders() });
-  return response.data; // Contains taskId, live_url, etc.
+  // Build SDK request (camelCase) – see https://docs.browser-use.com/api-reference/tasks/create-task
+  const req: any = { task };
+  // System message is handled via Agent Profiles; not set per task
+
+  // Agent settings
+  const agentSettings: any = {};
+  if (llm) agentSettings.llm = llm;
+  if (startUrl) agentSettings.startUrl = startUrl;
+  if (agentProfileId) agentSettings.profileId = agentProfileId;
+  // Some SDK/runtime versions read secrets at top-level; others allow agentSettings.secrets.
+  // To maximize compatibility, include in both if provided.
+  if (secrets && Object.keys(secrets).length) agentSettings.secrets = secrets;
+  if (Object.keys(agentSettings).length) req.agentSettings = agentSettings;
+
+  // Browser settings
+  const browserSettings: any = {};
+  if (browserSessionId) browserSettings.sessionId = browserSessionId;
+  if (browserProfileId) browserSettings.profileId = browserProfileId;
+  if (Object.keys(browserSettings).length) req.browserSettings = browserSettings;
+
+  if (includedFileNames && includedFileNames.length) req.includedFileNames = includedFileNames;
+  if (secrets && Object.keys(secrets).length) req.secrets = secrets;
+
+  // Create task via SDK
+  const result = await buClient.tasks.create(req);
+  return result; // { id, sessionId }
 }
 
 // Get task status/details
 export async function getBrowserUseTask(taskId: string) {
-  const response = await axios.get(`${BASE_URL}/task/${taskId}`, { headers: getHeaders() });
-  return response.data;
+  // Use SDK retrieval per docs: https://docs.browser-use.com/api-reference/tasks/retrieve-task
+  const result = await buClient.tasks.retrieve(taskId);
+  return result;
 }
 
 // Get task status (status only)
@@ -102,7 +95,7 @@ export async function getBrowserUseTaskStatus(taskId: string) {
   return response.data;
 }
 
-// Get task screenshots (correct endpoint)
+// Get task screenshots (legacy v1 endpoint; steps now include screenshotUrl)
 export async function getBrowserUseTaskScreenshots(taskId: string) {
   const response = await axios.get(`${BASE_URL}/task/${taskId}/screenshots`, { headers: getHeaders() });
   return response.data;
@@ -114,38 +107,35 @@ export async function getBrowserUseTaskGif(taskId: string) {
   return response.data;
 }
 
-// Get task media
-export async function getBrowserUseTaskMedia(taskId: string) {
-  const response = await axios.get(`${BASE_URL}/task/${taskId}/media`, { headers: getHeaders() });
-  return response.data;
+// Get session info by sessionId via SDK
+export async function getBrowserUseSession(sessionId: string) {
+  return buClient.sessions.retrieve(sessionId);
+}
+
+// Get recording/public share via session (derive from task -> session)
+export async function getBrowserUseTaskMedia(taskId: string): Promise<{ recordUrl?: string; publicShareUrl?: string }> {
+  const task = await buClient.tasks.retrieve(taskId);
+  const sessionId = (task as any)?.sessionId as string | undefined;
+  if (!sessionId) return {};
+  const session = await buClient.sessions.retrieve(sessionId);
+  const s: any = session as any;
+  return { recordUrl: s?.recordUrl, publicShareUrl: s?.publicShareUrl };
 }
 
 // Stop a running task (correct endpoint)
 export async function stopBrowserUseTask(taskId: string) {
-  // API expects task_id in query string. No JSON body required.
-  return axios.put(
-    `${BASE_URL}/stop-task?task_id=${encodeURIComponent(taskId)}`,
-    null,
-    { headers: getHeaders() }
-  );
+  // SDK: https://docs.browser-use.com/api-reference/tasks/update-task
+  return buClient.tasks.update(taskId, { action: 'stop' });
 }
 
 // Pause a running task (correct endpoint)
 export async function pauseBrowserUseTask(taskId: string) {
-  return axios.put(
-    `${BASE_URL}/pause-task?task_id=${encodeURIComponent(taskId)}`,
-    null,
-    { headers: getHeaders() }
-  );
+  return buClient.tasks.update(taskId, { action: 'pause' });
 }
 
 // Resume a paused task (correct endpoint)
 export async function resumeBrowserUseTask(taskId: string) {
-  return axios.put(
-    `${BASE_URL}/resume-task?task_id=${encodeURIComponent(taskId)}`,
-    null,
-    { headers: getHeaders() }
-  );
+  return buClient.tasks.update(taskId, { action: 'resume' });
 }
 
 // Delete the stored browser profile for the authenticated Browser-Use user.
@@ -184,6 +174,40 @@ export async function deleteBrowserProfile(profileId: string) {
     { headers: getHeaders() }
   );
   return response.data;
+}
+
+// ------------------- Agent Profile Management -------------------
+
+/**
+ * Create a Browser-Use Agent Profile.
+ * Expected payload keys (per latest API spec):
+ *   name                            – string (required)
+ *   description                     – string (optional)
+ *   highlight_elements              – boolean
+ *   max_agent_steps                 – number
+ *   allowed_domains                 – string[]
+ *   flash_mode                      – boolean
+ *   thinking                        – boolean
+ *   vision                          – boolean
+ *   custom_system_prompt_extension  – string
+ */
+export async function createAgentProfile(payload: Record<string, any>) {
+  const req = mapAgentProfilePayloadToSdk(payload);
+  return buClient.agentProfiles.create(req);
+}
+
+/**
+ * Update a Browser-Use Agent Profile by ID.
+ * Only provided fields will be updated.
+ */
+export async function updateAgentProfile(profileId: string, payload: Record<string, any>) {
+  const req = mapAgentProfilePayloadToSdk(payload);
+  return buClient.agentProfiles.update(profileId, req);
+}
+
+// Delete an Agent Profile by ID
+export async function deleteAgentProfile(profileId: string) {
+  return buClient.agentProfiles.delete(profileId);
 }
 
 // ------------------- File Upload Management -------------------

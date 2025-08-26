@@ -42,7 +42,7 @@ export async function runBrowserUseTestRunCore({
 }) {
   // Create a fresh Browser-Use profile for this run so session data is
   // isolated. We fall back to no profile if creation fails.
-  let browserProfileId: string | undefined;
+  // let browserProfileId: string | undefined; // COMMENTED OUT – browser profile creation disabled for now
 
   // Fetch test, project, persona
   const test = await Test.findById(testId);
@@ -87,49 +87,43 @@ export async function runBrowserUseTestRunCore({
   if (persona.gender) personaDesc += `. Gender: ${persona.gender}`;
   if (persona.preferredDevices && persona.preferredDevices.length) personaDesc += `. Preferred devices: ${persona.preferredDevices.join(", ")}`;
 
-  // Allowed domains for Browser-Use security sandbox
-  let allowedDomains: string[] = [];
-  try {
-    const urlObj = new URL(project.url);
-    allowedDomains.push(urlObj.hostname);
-  } catch {}
-   // Include common OAuth provider domains so login redirects work
-   const oauthDomains = [
-     'accounts.google.com',
-     'www.facebook.com',
-     'github.com',
-     'login.microsoftonline.com'
-   ];
-   oauthDomains.forEach(d => {
-     if (!allowedDomains.includes(d)) allowedDomains.push(d);
-   });
+  // Allowed domains are managed on the persona's Agent Profile at test create/update time
 
-  // Add both auth and payment credentials to secrets
+  // Add both auth and payment credentials to secrets (max 10 pairs as per API)
   let secrets: Record<string,string> = {};
-  if (project.authCredentials && Object.keys(project.authCredentials).length) {
-    const decryptedAuth = Object.fromEntries(
-      Object.entries(project.authCredentials).map(([k, v]) => {
-        try {
-          return [k, decrypt(v)];
-        } catch {
-          return [k, ''];
-        }
-      })
-    );
-    secrets = { ...secrets, ...decryptedAuth };
-  }
-  if (project.paymentCredentials && Object.keys(project.paymentCredentials).length) {
-    const decryptedPayment = Object.fromEntries(
-      Object.entries(project.paymentCredentials).map(([k, v]) => {
-        try {
-          return [k, decrypt(v)];
-        } catch {
-          return [k, ''];
-        }
-      })
-    );
-    secrets = { ...secrets, ...decryptedPayment };
-  }
+  const secretsEntries: Array<[string, string]> = [];
+  const pushKey = (key: string, value: string) => {
+    if (!value || secretsEntries.length >= 10) return;
+    if (secretsEntries.some(([k]) => k === key)) return;
+    secretsEntries.push([key, value]);
+  };
+  const addDecrypted = (src: Record<string, unknown> | undefined) => {
+    if (!src || !Object.keys(src).length) return;
+    for (const [key, encVal] of Object.entries(src)) {
+      if (secretsEntries.length >= 10) break;
+      let value = '';
+      try {
+        value = typeof encVal === 'string' ? decrypt(encVal) : '';
+      } catch { value = ''; }
+      if (!value) continue;
+      const k = String(key);
+      const v = String(value);
+      // 1) Original key and upper-cased variant
+      pushKey(k, v);
+      pushKey(k.toUpperCase(), v);
+      // 2) Minimal, high-signal aliases only
+      if (['email', 'username', 'user'].includes(k.toLowerCase())) {
+        pushKey('USERNAME', v);
+        pushKey('EMAIL', v);
+      }
+      if (['password', 'pass', 'pwd'].includes(k.toLowerCase())) {
+        pushKey('PASSWORD', v);
+      }
+    }
+  };
+  addDecrypted(project.authCredentials as any);
+  addDecrypted(project.paymentCredentials as any);
+  secrets = Object.fromEntries(secretsEntries);
 
   // Use prompt from prompts/testrun.prompts.ts
   // Build structured task from descriptionBlocks if available (supports extra headings)
@@ -239,12 +233,9 @@ export async function runBrowserUseTestRunCore({
     project.url,
     structuredDesc || (test.description || '')
   );
-  const overrideSystemMessage = overrideSystemMessagePrompt();
+  // System message is now embedded in the persona's Agent Profile
 
-  // Determine Browser-Use tuning parameters (caller override, else from test)
-  const vpWidth = typeof browserViewportWidth === 'number' ? browserViewportWidth : (test as any).browserViewportWidth;
-  const vpHeight = typeof browserViewportHeight === 'number' ? browserViewportHeight : (test as any).browserViewportHeight;
-  const agentSteps = typeof maxAgentSteps === 'number' ? maxAgentSteps : (test as any).maxAgentSteps ?? 50;
+  // Determine model choice happens below; we'll derive agentLlm after that
 
   // Extract file names (if any) to pass to Browser-Use
   let includedFileNames: string[] | undefined;
@@ -253,23 +244,24 @@ export async function runBrowserUseTestRunCore({
     if (includedFileNames && !includedFileNames.length) includedFileNames = undefined;
   }
 
-  // Create a Browser-Use profile now that we know viewport sizes
-  try {
-    const isMobileViewport = (vpWidth ?? 0) === 360 && (vpHeight ?? 0) === 800;
-    const profileResp = await buCreateBrowserProfile({
-      profile_name: `run-${Date.now()}`,
-      persist: true,
-      ad_blocker: true,
-      proxy: true,
-      proxy_country_code: 'us',
-      browser_viewport_width: vpWidth ?? 1280,
-      browser_viewport_height: vpHeight ?? 960,
-      ...(isMobileViewport ? { mobile_browser: true } : {}),
-    });
-    browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
-  } catch (err) {
-    console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
-  }
+  // Optionally create a Browser-Use profile elsewhere; here we may pass an existing profileId if available
+  // COMMENTED OUT – browser profile creation disabled for now
+  // try {
+  //   const isMobileViewport = (vpWidth ?? 0) === 360 && (vpHeight ?? 0) === 800;
+  //   const profileResp = await buCreateBrowserProfile({
+  //     profile_name: `run-${Date.now()}`,
+  //     persist: true,
+  //     ad_blocker: true,
+  //     proxy: true,
+  //     proxy_country_code: 'us',
+  //     browser_viewport_width: vpWidth ?? 1280,
+  //     browser_viewport_height: vpHeight ?? 960,
+  //     ...(isMobileViewport ? { is_mobile: true } : {}),
+  //   });
+  //   browserProfileId = profileResp.profile_id || profileResp.id || profileResp._id;
+  // } catch (err) {
+  //   console.warn('Browser-Use profile creation failed, proceeding without profile:', (err as Error).message);
+  // }
 
   // Decide which LLM model to use based on billing – default gpt-4o-mini, upgrade if advanced_model feature allowed
   let modelToUse: string = 'gpt-4o-mini';
@@ -278,38 +270,39 @@ export async function runBrowserUseTestRunCore({
     if (permAdvanced.allowed) modelToUse = 'gpt-4o';
   } catch {/* ignore errors and keep default */}
 
+  const agentLlm = modelToUse;
+  const startUrl = project.url;
+
   // Start Browser Use task
   let browserUseTask;
   try {
     browserUseTask = await runBrowserUseTask({
       task,
-      model: modelToUse,
-      overrideSystemMessage,
+      llm: agentLlm,
+      startUrl,
+      agentProfileId: (persona as any).agentProfileId,
       secrets,
-      allowedDomains,
-      browserViewportWidth: vpWidth,
-      browserViewportHeight: vpHeight,
-      maxAgentSteps: agentSteps,
       includedFileNames,
-      browserProfileId,
     });
   } catch (err) {
     throw new Error("Failed to start Browser Use task: " + (err as Error).message);
   }
   const browserUseTaskId = browserUseTask.id;
+  const browserUseSessionId = (browserUseTask as any)?.sessionId as string | undefined;
   if (!browserUseTaskId) {
     throw new Error("No task ID returned from Browser Use");
   }
 
-  // Fetch Browser Use task status (lightweight)
-  let browserUseStatus = 'unknown';
+  // Fetch Browser Use task status (lightweight). Default to 'running' to satisfy enum
+  let browserUseStatus: string = 'running';
   try {
     const statusData = await getBrowserUseTaskStatus(browserUseTaskId ?? '');
     if (statusData && statusData.status) {
-      browserUseStatus = statusData.status;
+      const s = String(statusData.status).toLowerCase();
+      if (s === 'running' || s === 'paused' || s === 'finished' || s === 'stopped') browserUseStatus = s;
     }
   } catch (err) {
-    browserUseStatus = 'unknown';
+    // keep default 'running'
   }
 
   // Create TestRun with status 'pending' or 'running' and browserUseTaskId
@@ -320,7 +313,7 @@ export async function runBrowserUseTestRunCore({
     testRun.browserUseTaskId = browserUseTaskId;
     testRun.browserUseStatus = browserUseStatus;
     testRun.status = browserUseStatus === 'finished' ? 'succeeded' : 'running';
-    if (browserProfileId) (testRun as any).browserUseProfileId = browserProfileId;
+    // if (browserProfileId) (testRun as any).browserUseProfileId = browserProfileId; // COMMENTED OUT – no browser profile
     if (!testRun.workspace && (test as any).workspace) {
       testRun.workspace = (test as any).workspace;
     }
@@ -339,9 +332,17 @@ export async function runBrowserUseTestRunCore({
       browserUseStatus,
       browserUseCreatedAt: new Date(),
       workspace: (test as any).workspace || undefined,
-      ...(browserProfileId ? { browserUseProfileId: browserProfileId } : {}),
+      // ...(browserProfileId ? { browserUseProfileId: browserProfileId } : {}), // COMMENTED OUT – no browser profile
     });
   }
+
+  // Persist sessionId on the Test for later media retrieval
+  try {
+    if (browserUseSessionId) {
+      (test as any).browserUseSessionId = browserUseSessionId;
+      await test.save();
+    }
+  } catch {}
 
   // Add context memory immediately
   await addMemory({
@@ -416,12 +417,15 @@ async function finalizeTestRun(
   if (!testRun) { return; }
 
   // 1. Initialization: Set status and browserUseStatus to 'running' after first status fetch
-  let status = 'unknown';
+  let status: 'running' | 'paused' | 'finished' | 'stopped' = 'running';
   try {
     const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId ?? '');
-    if (statusData && statusData.status) status = statusData.status;
+    if (statusData && statusData.status) {
+      const s = String(statusData.status).toLowerCase();
+      if (s === 'running' || s === 'paused' || s === 'finished' || s === 'stopped') status = s;
+    }
   } catch (err) {
-    status = 'unknown';
+    status = 'running';
   }
   testRun.status = 'running';
   testRun.browserUseStatus = 'running';
@@ -439,9 +443,12 @@ async function finalizeTestRun(
     // Fetch latest status
     try {
       const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId ?? '');
-      if (statusData && statusData.status) status = statusData.status;
+      if (statusData && statusData.status) {
+        const s = String(statusData.status).toLowerCase();
+        if (s === 'running' || s === 'paused' || s === 'finished' || s === 'stopped') status = s;
+      }
     } catch (err) {
-      status = 'unknown';
+      // keep last known; default remains 'running'
     }
     testRun.browserUseStatus = status;
     if(!(await safeSave(testRun))) return;
@@ -450,43 +457,41 @@ async function finalizeTestRun(
 
     // Only fetch screenshots and steps if status is 'running'
     if (status === 'running') {
-      // --- Screenshots ---
-      let screenshots = [];
+      // (Screenshots endpoint is optional now since steps include screenshotUrl)
+      // We keep previous artifact pairing as a fallback if needed.
+      let screenshots = [] as string[];
       try {
         const screenshotsData = await getBrowserUseTaskScreenshots(testRun.browserUseTaskId ?? '');
-        if (Array.isArray(screenshotsData)) {
-          screenshots = screenshotsData;
-        } else if (screenshotsData && Array.isArray(screenshotsData.screenshots)) {
-          screenshots = screenshotsData.screenshots;
-        }
-      } catch (err) {
-        screenshots = [];
-      }
-      // Save new screenshot artifacts
+        if (Array.isArray(screenshotsData)) screenshots = screenshotsData as string[];
+        else if (screenshotsData && Array.isArray((screenshotsData as any).screenshots)) screenshots = (screenshotsData as any).screenshots as string[];
+      } catch {}
+      if (screenshots.length) {
       for (const url of screenshots) {
         if (!lastScreenshotUrls.has(url)) {
           try {
             const artifact = await Artifact.create({
               testRun: testRun._id,
-              type: "screenshot",
+                type: 'screenshot',
               url: url ?? '',
               createdBy: testRun && testRun.createdBy ? String(testRun.createdBy) : '',
-              source: "browseruse",
+                source: 'browseruse',
             });
             testRun.artifacts.push((artifact as any)._id);
             if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
             lastScreenshotUrls.add(url);
-          } catch (err) {}
+            } catch {}
         }
       }
       if(!(await safeSave(testRun))) return;
+      }
 
       // --- Steps processing ---
-      let steps = [];
+      let steps: any[] = [];
       try {
         const taskDetails = await getBrowserUseTask(testRun.browserUseTaskId ?? '');
-        if (taskDetails && Array.isArray(taskDetails.steps)) {
-          steps = taskDetails.steps;
+        const tdAny = taskDetails as any;
+        if (tdAny && Array.isArray(tdAny.steps)) {
+          steps = tdAny.steps as any[];
         }
       } catch {}
 
@@ -497,13 +502,19 @@ async function finalizeTestRun(
       let realStepIdx: number = stepsWithScreenshots.filter((s: any) => s && s.step && s.step.url && s.step.url !== 'about:blank').length;
 
       for (let i = 0; i < steps.length; i++) {
-        const step = steps[i];
+        const step = steps[i] as any;
         const stepHash = JSON.stringify(step);
         if (!lastStepHashes.has(stepHash)) {
           // Determine which screenshot (if any) corresponds to this step. Skip placeholder about:blank steps.
           let screenshotUrl: string | null = null;
-          if (step && step.url && step.url !== 'about:blank') {
-            screenshotUrl = (screenshotsArr[realStepIdx] && screenshotsArr[realStepIdx].url) ? String(screenshotsArr[realStepIdx].url) : null;
+          // Prefer SDK-provided screenshotUrl on the step itself
+          if (step && typeof step.screenshotUrl === 'string' && step.screenshotUrl.trim()) {
+            screenshotUrl = step.screenshotUrl as string;
+          } else if (step && step.url && step.url !== 'about:blank') {
+            // Fallback to previously saved screenshot artifacts if available
+            screenshotUrl = (screenshotsArr[realStepIdx] && (screenshotsArr[realStepIdx] as any).url)
+              ? String((screenshotsArr[realStepIdx] as any).url)
+              : null;
             realStepIdx++;
           }
           try {
@@ -519,7 +530,9 @@ async function finalizeTestRun(
             if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
             lastStepHashes.add(stepHash);
             // Memory
-            const stepText = step && step.evaluation_previous_goal ? step.evaluation_previous_goal : '';
+            const stepText = step
+              ? (step.evaluation_previous_goal || step.evaluationPreviousGoal || '')
+              : '';
             if (stepText) {
               await addMemory({
                 testId: test && test._id ? String(test._id) : '',
@@ -548,38 +561,43 @@ async function finalizeTestRun(
 
     // --- If status is 'finished', analyze output ---
     if (status === 'finished' && !analysisProcessed) {
-      let taskDetails = null;
+      let taskDetails: any = null;
       try {
         taskDetails = await getBrowserUseTask(testRun.browserUseTaskId ?? '');
       } catch (err) {
         taskDetails = null;
       }
-      if (taskDetails && taskDetails.output) {
+      const tdAny = taskDetails as any;
+      if (tdAny && typeof tdAny !== 'undefined' && tdAny !== null && typeof tdAny.output !== 'undefined') {
         // Add result memory
         if (!resultMemoryAdded) {
+          const rawOutput = typeof tdAny.output === 'string' ? tdAny.output : JSON.stringify(tdAny.output);
           await addMemory({
             testId: test && test._id ? String(test._id) : '',
             testRunId: testRun && testRun._id ? String(testRun._id) : '',
             personaId: persona && persona._id ? String(persona._id) : '',
-            text: typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
+            text: rawOutput,
             type: 'result',
             timestamp: new Date(),
           });
           resultMemoryAdded = true;
         }
         // Persist raw output
-        testRun.browserUseOutput = typeof taskDetails.output === 'string'
-          ? taskDetails.output
-          : JSON.stringify(taskDetails.output);
+        testRun.browserUseOutput = typeof tdAny.output === 'string'
+          ? tdAny.output
+          : JSON.stringify(tdAny.output);
 
         // Analyze
         const stepArtifacts = await Artifact.find({ testRun: testRun._id, type: 'step' });
         const personaContext = buildPersonaContext(persona);
         const stepsWithContext = stepArtifacts.map(artifact => ({
-          evaluation_previous_goal: artifact.metadata && artifact.metadata.evaluation_previous_goal ? artifact.metadata.evaluation_previous_goal : ''
+          evaluation_previous_goal:
+            artifact?.metadata?.evaluationPreviousGoal ||
+            artifact?.metadata?.evaluation_previous_goal ||
+            ''
         }));
         const analysis = await analyzeTestRunOutput(
-          typeof taskDetails.output === 'string' ? taskDetails.output : JSON.stringify(taskDetails.output),
+          typeof tdAny.output === 'string' ? tdAny.output : JSON.stringify(tdAny.output),
           personaContext,
           stepsWithContext
         );
@@ -1003,7 +1021,7 @@ export const stopTestRun = async (req: Request, res: Response) => {
     }
     
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
-    await stopBrowserUseTask(testRun.browserUseTaskId);
+    const updated = await stopBrowserUseTask(testRun.browserUseTaskId);
 
     // After stopping, delete the dedicated browser profile to free resources
     if ((testRun as any).browserUseProfileId) {
@@ -1011,15 +1029,8 @@ export const stopTestRun = async (req: Request, res: Response) => {
       catch {}
     }
 
-    // Fetch latest Browser-Use status after stopping
-    let buStatus = 'stopped';
-    try {
-      const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId);
-      if (statusData && typeof statusData === 'object' && 'status' in statusData) {
-        // @ts-ignore
-        buStatus = statusData.status as string;
-      }
-    } catch {}
+    // Use returned status from SDK update
+    let buStatus = (updated as any)?.status || 'stopped';
 
     testRun.status = 'cancelled'; // Use 'cancelled' for stopped
     testRun.browserUseStatus = buStatus;
@@ -1056,17 +1067,10 @@ export const pauseTestRun = async (req: Request, res: Response) => {
     }
     
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
-    await pauseBrowserUseTask(testRun.browserUseTaskId);
+    const updated = await pauseBrowserUseTask(testRun.browserUseTaskId);
 
-    // Fetch latest Browser-Use status after pausing
-    let buStatus = 'paused';
-    try {
-      const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId);
-      if (statusData && typeof statusData === 'object' && 'status' in statusData) {
-        // @ts-ignore
-        buStatus = statusData.status as string;
-      }
-    } catch {}
+    // Use returned status from SDK update
+    let buStatus = (updated as any)?.status || 'paused';
 
     testRun.status = 'paused';
     testRun.browserUseStatus = buStatus;
@@ -1101,17 +1105,10 @@ export const resumeTestRun = async (req: Request, res: Response) => {
     }
     
     if (!testRun.browserUseTaskId) return res.status(400).json({ error: "No Browser Use task ID on this test run" });
-    await resumeBrowserUseTask(testRun.browserUseTaskId);
+    const updated = await resumeBrowserUseTask(testRun.browserUseTaskId);
 
-    // Fetch current Browser-Use status after resume
-    let buStatus = 'running';
-    try {
-      const statusData = await getBrowserUseTaskStatus(testRun.browserUseTaskId);
-      if (statusData && typeof statusData === 'object' && 'status' in statusData) {
-        // @ts-ignore
-        buStatus = statusData.status as string;
-      }
-    } catch {}
+    // Use returned status from SDK update
+    let buStatus = (updated as any)?.status || 'running';
 
     testRun.status = 'running';
     testRun.browserUseStatus = buStatus;
@@ -1251,41 +1248,38 @@ export const getTestRunMedia = async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'No browserUseTaskId for this test run' });
     }
     const mediaData = await getBrowserUseTaskMedia(testRun.browserUseTaskId);
-
-    // Normalize media array
-    let mediaArr: string[] = [];
-    if (Array.isArray(mediaData)) mediaArr = mediaData;
-    else if (mediaData && Array.isArray((mediaData as any).media)) mediaArr = (mediaData as any).media;
-    else if (mediaData && Array.isArray((mediaData as any).recordings)) mediaArr = (mediaData as any).recordings;
+    const recordUrl = (mediaData as any)?.recordUrl as string | undefined;
+    const publicShareUrl = (mediaData as any)?.publicShareUrl as string | undefined;
 
     // If a recording artifact already exists for this test run, assume media is already saved
     const recordingExists = await Artifact.exists({ testRun: testRun._id, type: 'recording' });
     if (recordingExists) {
-      return res.json(mediaArr);
+      return res.json(recordUrl ? [recordUrl] : []);
     }
 
     const io = req.app.get('io');
 
-    for (const url of mediaArr) {
-      // avoid duplicates
-      const exists = await Artifact.findOne({ testRun: testRun._id, type: 'recording', url });
-      if (exists) continue;
+    if (recordUrl) {
+      const exists = await Artifact.findOne({ testRun: testRun._id, type: 'recording', url: recordUrl });
+      if (!exists) {
       try {
         const artifact = await Artifact.create({
           testRun: testRun._id,
           type: 'recording',
-          url,
+            url: recordUrl,
           createdBy: req.user._id,
           source: 'browseruse',
+            metadata: publicShareUrl ? { publicShareUrl } : undefined,
         });
         testRun.artifacts.push((artifact as any)._id);
         if (io) io.emit('testRun:artifact', { testRunId: testRun._id, artifact, workspace: String(testRun.workspace) });
       } catch {}
+      }
     }
 
     await testRun.save();
 
-    res.json(mediaArr);
+    res.json(recordUrl ? [recordUrl] : []);
   } catch (err) {
     handleUnexpectedError(res, err, 'Failed to get test run media');
   }

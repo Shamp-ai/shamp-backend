@@ -11,6 +11,9 @@ import {
   getWorkspacePersonas
 } from "../utils/permissions";
 import { OpenAIImageService } from '../services/openaiImage.service';
+import { createAgentProfile, updateAgentProfile, deleteAgentProfile } from '../services/browseruse.service';
+import { buildAgentProfileSystemPromptExtension } from '../prompts/agentProfile.prompts';
+import Project from '../models/project.model';
 
 // Create a new persona
 export const createPersona = async (req: Request, res: Response) => {
@@ -48,7 +51,43 @@ export const createPersona = async (req: Request, res: Response) => {
       avatarUrl = '';
     }
 
-    // 3. Create persona with avatarUrl
+    // No project linkage or allowed domain computation at persona level
+
+    // 3. Optionally create a Browser-Use Agent Profile for this persona
+    let agentProfileId: string | undefined;
+    try {
+      // Fetch workspace default maxAgentSteps
+      let maxAgentSteps = 50;
+      try {
+        const Workspace = (await import('../models/workspace.model')).default;
+        const workspace = await Workspace.findById(req.workspaceId);
+        if (workspace && workspace.maxAgentStepsDefault) {
+          maxAgentSteps = workspace.maxAgentStepsDefault;
+        }
+      } catch {}
+      const systemExtension = buildAgentProfileSystemPromptExtension({
+        name: capitalizedName,
+        description,
+        goals,
+        frustrations,
+        background,
+      });
+      const agentProfile = await createAgentProfile({
+        name: capitalizedName,
+        description: `Agent profile for persona ${capitalizedName}`,
+        highlight_elements: false,
+        thinking: true,
+        vision: true,
+        custom_system_prompt_extension: systemExtension,
+        max_agent_steps: maxAgentSteps,
+      });
+      agentProfileId = agentProfile?.id;
+    } catch (apErr) {
+      // Non-fatal: creation can proceed without an agent profile
+      console.warn('Failed to create Browser-Use agent profile:', apErr);
+    }
+
+    // 4. Create persona with avatarUrl and agentProfileId
     const persona = await Persona.create({
       name: capitalizedName,
       description,
@@ -61,6 +100,7 @@ export const createPersona = async (req: Request, res: Response) => {
       createdBy: req.user._id,
       workspace: req.workspaceId,
       avatarUrl,
+      ...(agentProfileId ? { agentProfileId } : {}),
     });
     // Emit Socket.IO event for real-time updates
     const io = req.app.get('io');
@@ -163,6 +203,8 @@ export const updatePersona = async (req: Request, res: Response) => {
     if (preferredDevices !== undefined) persona.preferredDevices = preferredDevices;
     if (gender !== undefined) persona.gender = gender;
 
+    // No project linkage or allowed domain computation at persona level
+
     // Backfill workspace for legacy personas
     if (!persona.workspace) {
       (persona as any).workspace = req.workspaceId;
@@ -194,6 +236,36 @@ export const updatePersona = async (req: Request, res: Response) => {
           persona.name.replace(/\s+/g, '_').toLowerCase() + '_' + Date.now()
         );
       } catch {}
+    }
+
+    // Update Browser-Use Agent Profile if present
+    try {
+      if ((persona as any).agentProfileId) {
+        // Fetch workspace default maxAgentSteps
+        let maxAgentSteps = 50;
+        try {
+          const Workspace = (await import('../models/workspace.model')).default;
+          const workspace = await Workspace.findById(req.workspaceId);
+          if (workspace && workspace.maxAgentStepsDefault) {
+            maxAgentSteps = workspace.maxAgentStepsDefault;
+          }
+        } catch {}
+        const systemExtension = buildAgentProfileSystemPromptExtension({
+          name: persona.name,
+          description: persona.description,
+          goals: persona.goals,
+          frustrations: persona.frustrations,
+          background: persona.background,
+        });
+        await updateAgentProfile((persona as any).agentProfileId, {
+          name: persona.name,
+          description: `Agent profile for persona ${persona.name}`,
+          custom_system_prompt_extension: systemExtension,
+          max_agent_steps: maxAgentSteps,
+        });
+      }
+    } catch (err) {
+      console.warn('Failed to update Browser-Use agent profile:', err);
     }
 
     await persona.save();
@@ -263,6 +335,15 @@ export const deletePersona = async (req: Request, res: Response) => {
         console.error('Failed to delete avatar from Cloudinary:', err);
       }
     }
+    // Attempt to delete Browser-Use Agent Profile if linked
+    if ((persona as any).agentProfileId) {
+      try {
+        await deleteAgentProfile((persona as any).agentProfileId);
+      } catch (err) {
+        console.warn('Failed to delete Browser-Use agent profile:', err);
+      }
+    }
+
     // Before deleting persona, remove reference from any batch persona
     const BatchPersona = (await import('../models/batchPersona.model')).default;
     const batch = await BatchPersona.findOne({ personas: persona._id });

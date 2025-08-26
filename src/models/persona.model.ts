@@ -14,6 +14,7 @@ export interface IPersona extends Document {
   gender?: Gender;
   createdBy: mongoose.Types.ObjectId;
   avatarUrl?: string;
+  agentProfileId?: string;
   // ElevenLabs integration fields
   elevenLabsVoiceId?: string;
   elevenLabsVoiceSettings?: {
@@ -39,6 +40,7 @@ const PersonaSchema: Schema = new Schema(
     gender: { type: String, enum: ["Male", "Female", "Prefer not to say"], required: false },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     avatarUrl: { type: String },
+    agentProfileId: { type: String },
     elevenLabsVoiceId: { type: String },
     elevenLabsVoiceSettings: {
       stability: { type: Number, min: 0, max: 1 },
