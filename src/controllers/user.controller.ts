@@ -762,7 +762,13 @@ export const handleGoogleCallback = async (req: Request, res: Response) => {
       return res.redirect(checkoutUrl);
     }
 
-    return res.redirect(redirectUrl);
+    // The frontend is served from a different site (vercel.app) than the API
+    // (onrender.com), so the auth cookie set above never reaches it: browsers
+    // reject Domain=.onrender.com (public suffix) and SameSite=Lax cookies are
+    // not sent cross-site. Hand the token to the SPA in the URL fragment —
+    // fragments are never sent to servers or logged — mirroring how email
+    // login delivers it via the set-auth-token header.
+    return res.redirect(`${redirectUrl}#auth_token=${encodeURIComponent(token)}`);
   } catch (err) {
     console.error('Google OAuth error:', err);
     res.status(500).send('Google authentication failed');
